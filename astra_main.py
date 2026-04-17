@@ -445,10 +445,8 @@ def process_research():
             print(f"  ├─ Confidence       : {analysis.get('Gatekeeper_Confidence')}%")
             print(f"  └─ Time             : {duration}s")
 
-        # Save final Excel output — timestamped filename
-        timestamp   = datetime.now().strftime("%Y%m%d_%H%M%S")
-        output_file = f"AstraPub_Final_Report_{timestamp}.xlsx"
-        save_to_excel(final_results, output_file)
+        # Save final Excel output — timestamped audit trail + simple report
+        save_to_excel(final_results, "AstraPub_Report.xlsx")
 
         # Clean up checkpoint on success
         if os.path.exists(CHECKPOINT_FILE):
@@ -463,7 +461,7 @@ def process_research():
         ])
 
         print(f"\n{'='*70}")
-        print(f"🏆 COMPLETE — Audit trail saved to: {output_file}")
+        print(f"🏆 COMPLETE — Report saved to: AstraPub_Report.xlsx")
         print(f"{'='*70}")
         print(f"  ├─ Records Processed : {total}")
         print(f"  ├─ Total Time        : {total_time}s")
