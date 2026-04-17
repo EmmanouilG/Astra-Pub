@@ -1,0 +1,16 @@
+{
+  "study_type": "STROBE",
+  "research_topic": "cardiovascular risk in type 2 diabetes",
+  "analysis_type": "Observational / Cohort Analysis",
+  "primary_tests": [
+    "Cox proportional hazards regression (time-to-event)",
+    "Logistic regression (binary outcomes)",
+    "Hazard Ratio with 95% CI",
+    "Kaplan-Meier survival curves"
+  ],
+  "outcome_type": "time-to-event",
+  "sample_size": 5102,
+  "methods_section": "## Statistical Methods\n\nAll statistical analyses were performed using R version 4.3.0 (R Foundation for Statistical Computing, Vienna, Austria). Baseline characteristics were summarized using descriptive statistics. Kaplan-Meier curves were constructed to visualize time-to-event outcomes, with log-rank tests employed for group comparisons. Multivariable Cox proportional hazards regression models were fitted to estimate hazard ratios (HR) with 95% confidence intervals (CI) for cardiovascular events, adjusting for relevant covariates. The proportional hazards assumption was verified using Schoenfeld residuals. Logistic regression was utilized for binary secondary outcomes, reporting odds ratios with 95% CI. Effect sizes were quantified using hazard ratios for primary time-to-event analyses and Cohen's *d* for continuous variables where applicable. Missing data were handled using multiple imputation by chained equations when appropriate. A two-sided significance threshold of α = 0.05 was applied throughout. Model diagnostics included assessment of multicollinearity and influential observations.",
+  "reporting_standard": "Report: HR [95% CI], adjusted and unadjusted estimates, Kaplan-Meier curves, log-rank test p-value. Include Table 1 baseline characteristics with SMD. STROBE 2007 compliant.",
+  "generated_at": "2026-04-17 03:24:32"
+}

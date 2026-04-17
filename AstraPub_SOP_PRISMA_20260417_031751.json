@@ -1,0 +1,115 @@
+{
+  "study_type": "PRISMA",
+  "checklist": "PRISMA 2020",
+  "research_topic": "mindfulness-based interventions for anxiety in adolescents",
+  "generated_at": "2026-04-17 03:17:51",
+  "total_phases": 6,
+  "total_tools": 13,
+  "phases": [
+    {
+      "phase": 1,
+      "name": "Search & Discovery",
+      "tools": [
+        "PubMed",
+        "Scopus",
+        "Web of Science",
+        "Cochrane Library"
+      ],
+      "steps": [
+        "Define PICO framework (Population, Intervention, Comparison, Outcome)",
+        "Build search string using MeSH terms and Boolean operators (AND/OR/NOT)",
+        "Run search in PubMed: pubmed.ncbi.nlm.nih.gov",
+        "Run search in Scopus: scopus.com",
+        "Run search in Web of Science: webofscience.com",
+        "Run search in Cochrane Library: cochranelibrary.com",
+        "Export all results to RIS/CSV format",
+        "Record search date and number of hits per database in vFINAL Excel"
+      ]
+    },
+    {
+      "phase": 2,
+      "name": "Reference Management",
+      "tools": [
+        "Zotero"
+      ],
+      "steps": [
+        "Import all exported RIS files into Zotero",
+        "Run automatic duplicate detection in Zotero (Tools → Find Duplicates)",
+        "Merge confirmed duplicates and record count in vFINAL Excel",
+        "Export deduplicated library to CSV for Rayyan import",
+        "Record: total records after deduplication in vFINAL Excel"
+      ]
+    },
+    {
+      "phase": 3,
+      "name": "Screening",
+      "tools": [
+        "Rayyan"
+      ],
+      "steps": [
+        "Import deduplicated CSV into Rayyan: rayyan.ai",
+        "Set up blind screening with two independent reviewers",
+        "Phase 3a — Title/Abstract screening: apply inclusion/exclusion criteria",
+        "Resolve conflicts between reviewers using Rayyan conflict resolution",
+        "Phase 3b — Full-text screening: retrieve and screen full texts",
+        "Record final included/excluded counts in vFINAL Excel (PRISMA flow)",
+        "Export Rayyan decisions to CSV and save in vFINAL Excel"
+      ]
+    },
+    {
+      "phase": 4,
+      "name": "Quality Assessment",
+      "tools": [
+        "scite",
+        "GRADE",
+        "Cochrane RoB 2"
+      ],
+      "steps": [
+        "For each included study: check citation context in scite.ai",
+        "Verify each DOI is cited supportingly vs contradictingly (scite Smart Citations)",
+        "Assess risk of bias using Cochrane RoB 2 tool for RCTs",
+        "Apply GRADE framework to assess certainty of evidence",
+        "Record quality scores in vFINAL Excel Quality column"
+      ]
+    },
+    {
+      "phase": 5,
+      "name": "Data Extraction",
+      "tools": [
+        "vFINAL Excel"
+      ],
+      "steps": [
+        "vFINAL Excel is the SINGLE SOURCE OF TRUTH for all extraction",
+        "Extract per study: Authors, Year, DOI, Design, Sample, Intervention, Outcome",
+        "Extract effect sizes: OR, RR, SMD, MD with 95% CI",
+        "Record heterogeneity measures: I², tau², Q-statistic",
+        "Flag studies with high risk of bias in dedicated column",
+        "Lock vFINAL Excel — no further structural changes after extraction complete"
+      ]
+    },
+    {
+      "phase": 6,
+      "name": "Reporting",
+      "tools": [
+        "PRISMA Flow Diagram",
+        "RevMan",
+        "R (meta package)"
+      ],
+      "steps": [
+        "Generate PRISMA 2020 flow diagram using extraction counts from vFINAL Excel",
+        "Run meta-analysis in RevMan or R (meta/metafor package)",
+        "Generate forest plot and funnel plot",
+        "Write manuscript following PRISMA 2020 checklist sections",
+        "Submit to Astra-Pub Publication Packager (Objective 7)"
+      ]
+    }
+  ],
+  "ai_tips": {
+    "Search & Discovery": "Search both clinical databases (PubMed, PsycINFO) and education databases (ERIC) using combined terms like 'mindfulness' OR 'MBSR' OR 'meditation' AND 'anxiety' AND 'adolescent*' OR 'teen*' to capture interventions delivered in both healthcare and school settings.",
+    "Reference Management": "Create custom tags distinguishing between different mindfulness intervention types (MBSR, MBCT, school-based programs) and anxiety measurement tools (GAD-7, SCARED, MASC) to facilitate subgroup analyses during your review.",
+    "Screening": "Establish clear age range criteria (typically 10-19 years) upfront and create a decision rule for studies with mixed age samples, such as requiring ≥80% adolescent participants or separate adolescent subgroup data.",
+    "Quality Assessment": "Use the ROBINS-I or Cochrane RoB 2 tools appropriate to study design, paying particular attention to blinding feasibility challenges inherent to mindfulness interventions and active versus waitlist control comparisons.",
+    "Data Extraction": "Extract intervention dosage details (session frequency, duration, home practice requirements) and anxiety measure timepoints separately, as mindfulness effects in adolescents often show different trajectories than adult populations.",
+    "Reporting": "Follow PRISMA guidelines and include a detailed supplementary file with your complete search strategies for each database and any modifications made for adolescent-specific filters or mindfulness terminology variants."
+  }
+}

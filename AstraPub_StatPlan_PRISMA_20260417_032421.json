@@ -1,0 +1,15 @@
+{
+  "study_type": "PRISMA",
+  "research_topic": "mindfulness-based interventions for anxiety in adolescents",
+  "analysis_type": "Meta-Analysis",
+  "primary_tests": [
+    "Pooled effect size (OR/SMD/MD)",
+    "Heterogeneity (I², Q-test, tau²)",
+    "Publication bias (Egger's test, funnel plot)"
+  ],
+  "outcome_type": "continuous",
+  "sample_size": null,
+  "methods_section": "A random-effects meta-analysis was conducted to synthesize effect sizes across included studies. Standardized mean differences (SMD) with 95% confidence intervals were calculated to quantify the effects of mindfulness-based interventions on adolescent anxiety. Between-study heterogeneity was assessed using Cochran's Q-test, I² statistic, and tau² estimation. I² values of 25%, 50%, and 75% were interpreted as low, moderate, and high heterogeneity, respectively. Publication bias was evaluated through visual inspection of funnel plot asymmetry and quantitatively assessed using Egger's regression test. Subgroup analyses and meta-regression were performed when sufficient studies were available to explore potential moderators of treatment effects. Statistical significance was set at α = 0.05 for all analyses. All computations were performed using the metafor package in R software, version 4.3.0. Sensitivity analyses examined the robustness of findings by sequentially removing individual studies.",
+  "reporting_standard": "Report: pooled SMD/OR [95% CI], I² (%), tau², Q-test p-value, Egger's test. Interpret I²: <25% low, 25-75% moderate, >75% high heterogeneity. PRISMA 2020 compliant.",
+  "generated_at": "2026-04-17 03:24:21"
+}

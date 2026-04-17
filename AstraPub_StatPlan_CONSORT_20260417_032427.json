@@ -1,0 +1,16 @@
+{
+  "study_type": "CONSORT",
+  "research_topic": "CBT vs mindfulness for depression",
+  "analysis_type": "RCT Analysis",
+  "primary_tests": [
+    "Primary outcome: t-test or ANCOVA",
+    "Effect size: Cohen's d",
+    "NNT (Number Needed to Treat)",
+    "Power analysis"
+  ],
+  "outcome_type": "continuous",
+  "sample_size": 120,
+  "methods_section": "# Statistical Analysis\n\nAll analyses were conducted using R version 4.3.0 with a two-tailed significance threshold of α = 0.05. An a priori power analysis determined that 120 participants provided 80% power to detect medium effect sizes (Cohen's d = 0.5). The primary outcome was analyzed using analysis of covariance (ANCOVA) with post-treatment depression scores as the dependent variable, treatment group as the independent variable, and baseline depression scores as a covariate. Independent samples t-tests were conducted for secondary analyses. Effect sizes were calculated using Cohen's d with 95% confidence intervals. Number needed to treat (NNT) was computed to estimate clinical meaningfulness. Missing data were handled using multiple imputation with five imputed datasets. Assumptions of normality and homogeneity of variance were assessed using Shapiro-Wilk and Levene's tests, respectively. All analyses followed intention-to-treat principles.",
+  "reporting_standard": "Report: group means ± SD, mean difference [95% CI], p-value, Cohen's d. Use ANCOVA adjusting for baseline. Report power and sample size justification. CONSORT 2010 compliant.",
+  "generated_at": "2026-04-17 03:24:27"
+}
