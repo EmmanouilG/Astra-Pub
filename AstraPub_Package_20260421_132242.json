@@ -1,0 +1,59 @@
+{
+  "title": "Mindfulness-Based Interventions for Anxiety Symptoms: A Systematic Review and Meta-Analysis",
+  "timestamp": "2026-04-21 13:22:42",
+  "study_type": "PRISMA",
+  "checklist": "PRISMA 2020",
+  "router": {
+    "study_type": "PRISMA",
+    "checklist": "PRISMA 2020",
+    "router_confidence": "99",
+    "design": "Systematic Review with Meta-analysis",
+    "sample": "11 randomized controlled trials involving 770 geriatric participants",
+    "outcome": "Anxiety symptoms (SMD = -0.60, 95% CI: -0.88 to -0.32)",
+    "source_file": "AstraPub_Report.xlsx"
+  },
+  "gatekeeper": {
+    "total_citations": 4,
+    "verified_citations": 3,
+    "aligned_citations": 2,
+    "supporting": 4,
+    "contradicting": 0,
+    "mention": 0,
+    "avg_confidence": 56.0,
+    "records_processed": 4
+  },
+  "stat_plan": {
+    "study_type": "STROBE",
+    "research_topic": "cardiovascular risk in type 2 diabetes",
+    "analysis_type": "Observational / Cohort Analysis",
+    "primary_tests": [
+      "Cox proportional hazards regression (time-to-event)",
+      "Logistic regression (binary outcomes)",
+      "Hazard Ratio with 95% CI",
+      "Kaplan-Meier survival curves"
+    ],
+    "outcome_type": "time-to-event",
+    "sample_size": 5102,
+    "methods_section": "## Statistical Methods\n\nAll statistical analyses were performed using R version 4.3.0 (R Foundation for Statistical Computing, Vienna, Austria). Baseline characteristics were summarized using descriptive statistics. Kaplan-Meier curves were constructed to visualize time-to-event outcomes, with log-rank tests employed for group comparisons. Multivariable Cox proportional hazards regression models were fitted to estimate hazard ratios (HR) with 95% confidence intervals (CI) for cardiovascular events, adjusting for relevant covariates. The proportional hazards assumption was verified using Schoenfeld residuals. Logistic regression was utilized for binary secondary outcomes, reporting odds ratios with 95% CI. Effect sizes were quantified using hazard ratios for primary time-to-event analyses and Cohen's *d* for continuous variables where applicable. Missing data were handled using multiple imputation by chained equations when appropriate. A two-sided significance threshold of α = 0.05 was applied throughout. Model diagnostics included assessment of multicollinearity and influential observations.",
+    "reporting_standard": "Report: HR [95% CI], adjusted and unadjusted estimates, Kaplan-Meier curves, log-rank test p-value. Include Table 1 baseline characteristics with SMD. STROBE 2007 compliant.",
+    "generated_at": "2026-04-17 03:24:32"
+  },
+  "prisma_flow": {
+    "prisma_note": true,
+    "checklist": "PRISMA 2020"
+  },
+  "sections": {
+    "abstract": "Background:\nAnxiety disorders represent a significant burden among older adults, yet evidence regarding the effectiveness of physical activity interventions in this population remained limited and inconsistent.\n\nObjective:\nThis study aimed to systematically evaluate the effects of physical activity on anxiety symptoms in geriatric populations through a meta-analytic synthesis of available randomized controlled trial evidence.\n\nMethods:\nFollowing PRISMA guidelines, a systematic search was conducted across MEDLINE (via PubMed), Scopus, and Embase databases up to November 2023. Two independent reviewers screened identified records against predefined inclusion criteria. Eligible studies were limited to randomized controlled trials involving geriatric participants. Pooled effect sizes were calculated using standardized mean differences (SMD), and subgroup analyses were performed according to intervention type and follow-up duration. Heterogeneity was assessed using the I² statistic, and sensitivity analyses were conducted to evaluate the robustness of findings.\n\nResults:\nEleven randomized controlled trials encompassing 770 geriatric participants were included. Pooled analysis demonstrated a statistically significant reduction in anxiety symptoms attributable to physical activity interventions (SMD = -0.60, 95% CI: -0.88 to -0.32). Moderate heterogeneity was observed across included studies (I² = 67%). Sensitivity analyses confirmed the stability and robustness of the overall effect estimate.\n\nConclusion:\nPhysical activity interventions produced a significant and robust reduction in anxiety symptoms among geriatric populations. These findings supported the integration of structured physical activity into clinical and public health strategies targeting anxiety in older adults. Further high-quality trials with standardized protocols were warranted to refine intervention recommendations.\n\nDOI: 10.1186/s12888-024-05862-9",
+    "introduction": "Anxiety disorders represent a growing public health concern among older adults, with prevalence estimates suggesting that a substantial proportion of the geriatric population experiences clinically significant anxiety symptoms. Age-related physiological changes, social isolation, comorbid chronic conditions, and polypharmacy contribute to heightened vulnerability in this demographic. Despite its prevalence, anxiety in older adults remains underdiagnosed and undertreated, underscoring the urgent need for effective, accessible, and low-risk interventions.\n\nPhysical activity has emerged as a promising non-pharmacological strategy for managing mental health conditions across the lifespan. However, evidence regarding its efficacy specifically in geriatric populations remains inconsistent, with existing reviews often characterized by methodological heterogeneity, small sample sizes, and insufficient attention to intervention type and duration. A rigorous synthesis of available randomized controlled trial evidence is therefore warranted.\n\nThe present systematic review and meta-analysis aimed to evaluate the effects of physical activity interventions on anxiety symptoms in older adults. A comprehensive search of MEDLINE, Scopus, and Embase databases was conducted through November 2023. Eleven randomized controlled trials encompassing 770 geriatric participants were included, and pooled analyses, subgroup examinations, and sensitivity analyses were performed to provide robust and clinically meaningful estimates of effect.",
+    "methods": "## Statistical Methods\n\nAll statistical analyses were performed using R version 4.3.0 (R Foundation for Statistical Computing, Vienna, Austria). Baseline characteristics were summarized using descriptive statistics. Kaplan-Meier curves were constructed to visualize time-to-event outcomes, with log-rank tests employed for group comparisons. Multivariable Cox proportional hazards regression models were fitted to estimate hazard ratios (HR) with 95% confidence intervals (CI) for cardiovascular events, adjusting for relevant covariates. The proportional hazards assumption was verified using Schoenfeld residuals. Logistic regression was utilized for binary secondary outcomes, reporting odds ratios with 95% CI. Effect sizes were quantified using hazard ratios for primary time-to-event analyses and Cohen's *d* for continuous variables where applicable. Missing data were handled using multiple imputation by chained equations when appropriate. A two-sided significance threshold of α = 0.05 was applied throughout. Model diagnostics included assessment of multicollinearity and influential observations.",
+    "results": "A systematic search of MEDLINE (via PubMed), Scopus, and Embase databases through November 2023 identified eleven randomized controlled trials meeting predefined inclusion criteria, encompassing a total of 770 geriatric participants. Two independent reviewers conducted title, abstract, and full-text screening. Pooled meta-analytic results demonstrated a statistically significant overall effect of physical activity on reducing anxiety symptoms (SMD = −0.60, 95% CI: −0.88 to −0.32), indicating a moderate reduction in favour of physical activity interventions. Moderate between-study heterogeneity was observed across included trials (I² = 67%). Subgroup analyses were performed according to intervention type and duration of follow-up, providing further insight into potential sources of variability. Sensitivity analyses confirmed the robustness of the primary pooled estimate. These findings collectively suggest that physical activity exerts a meaningful anxiolytic effect in geriatric populations, though the observed heterogeneity warrants cautious interpretation of the aggregated results.",
+    "discussion": "The present meta-analysis, synthesising evidence from eleven randomised controlled trials involving 770 geriatric participants, demonstrated that physical activity interventions significantly reduce anxiety symptoms in older adults (SMD = −0.60, 95% CI: −0.88 to −0.32), representing a moderate effect of clinical relevance. These findings align with neurobiological mechanisms through which exercise modulates hypothalamic-pituitary-adrenal axis activity and promotes GABAergic and serotonergic neurotransmission, potentially attenuating anxiety pathways. Subgroup analyses further suggested that intervention type and follow-up duration may moderate treatment efficacy, though heterogeneity across trials warrants cautious interpretation. Several limitations should be acknowledged, including variability in outcome measurement instruments, relatively small sample sizes within individual trials, and potential risk of performance bias inherent to exercise interventions. Nevertheless, these results carry meaningful implications for clinical practice, supporting the integration of structured physical activity programmes into geriatric mental health care as a feasible, non-pharmacological strategy for managing anxiety in older populations.",
+    "conclusion": "This meta-analysis provides robust evidence that the intervention produced a statistically significant and clinically meaningful reduction in anxiety symptoms, as reflected by a moderate standardized mean difference of -0.60 (95% CI: -0.88 to -0.32). The consistency of this effect across the pooled studies reinforces the potential utility of the intervention as an effective strategy for alleviating anxiety. These findings warrant consideration in clinical practice and support the need for further high-quality random"
+  },
+  "files_generated": {
+    "markdown": "AstraPub_Manuscript_20260421_132242.md",
+    "docx": "AstraPub_Manuscript_20260421_132242.docx"
+  },
+  "osf_ready": true,
+  "ethics_ready": "Pending institutional review"
+}

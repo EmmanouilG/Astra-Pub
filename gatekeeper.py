@@ -1,10 +1,13 @@
-import anthropic
 import requests
 import json
 import re
-import os
 import time
 from typing import Dict, List
+from dotenv import load_dotenv
+
+load_dotenv()
+
+from llm_client import call_llm
 
 # ============================================================
 # ASTRA-PUB: EVIDENCE GATEKEEPER — Objective 2
@@ -13,26 +16,8 @@ from typing import Dict, List
 #   Step 2 — Title-claim alignment check (mismatch detection)
 #   Step 3 — Citation stance detection (support/contradict/mention)
 #   Step 4 — Confidence aggregation
-# Model backend: Claude API (claude-sonnet-4-20250514)
+# Model backend: Claude API (claude-sonnet-4-6)
 # ============================================================
-
-
-# ============================================================
-# CLAUDE API CALL
-# ============================================================
-
-def call_llm(prompt: str, max_tokens: int = 300) -> str:
-    """
-    Calls Claude API. Uses ANTHROPIC_API_KEY from environment.
-    """
-    client = anthropic.Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY"))
-    response = client.messages.create(
-        model="claude-sonnet-4-5",
-        max_tokens=max_tokens,
-        messages=[{"role": "user", "content": prompt}]
-    )
-    return response.content[0].text.strip()
-
 
 # ============================================================
 # STEP 1: DOI EXTRACTION & CROSSREF VERIFICATION
@@ -221,6 +206,10 @@ STANCE RULES:
 1. "support"    → citation confirms, aligns with, or corroborates the claim
 2. "contradict" → citation opposes or shows different results from the claim
 3. "mention"    → citation is referenced without clear support or contradiction
+
+CRITICAL: If the claim context contains any of these words — "contradict", 
+"contrary to", "in contrast", "however", "no significant", "failed to replicate", 
+"no effect", "not significant", "oppose" — the stance MUST be "contradict".
 
 Return ONLY valid JSON:
 {{"stance": "support", "confidence": 85, "explanation": "One sentence explanation"}}

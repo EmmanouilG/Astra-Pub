@@ -1,11 +1,15 @@
-import anthropic
+import json
 import re
-import os
+from dotenv import load_dotenv
+
+load_dotenv()
+
+from llm_client import call_llm
 
 # ============================================================
 # ASTRA-PUB: PUBLICATION ROUTER — Objective 1
 # Identifies study type from OVERALL methodology, not keywords.
-# Model backend: Claude API (claude-sonnet-4-20250514)
+# Model backend: Claude API (claude-sonnet-4-6)
 # ============================================================
 
 SUPPORTED_TYPES = [
@@ -67,23 +71,6 @@ PLAYBOOKS = {
 
 
 # ============================================================
-# CLAUDE API CALL
-# ============================================================
-
-def call_llm(prompt: str, max_tokens: int = 100) -> str:
-    """
-    Calls Claude API. Uses ANTHROPIC_API_KEY from environment.
-    """
-    client = anthropic.Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY"))
-    response = client.messages.create(
-        model="claude-sonnet-4-5",
-        max_tokens=max_tokens,
-        messages=[{"role": "user", "content": prompt}]
-    )
-    return response.content[0].text.strip()
-
-
-# ============================================================
 # PUBLICATION ROUTER
 # ============================================================
 
@@ -137,7 +124,6 @@ And confidence is 0-100 (your certainty in the classification).
         # Parse JSON response
         json_match = re.search(r'\{.*\}', raw, re.DOTALL)
         if json_match:
-            import json
             data = json.loads(json_match.group())
             detected = data.get("type", "").upper().strip()
             confidence = int(data.get("confidence", 70))
@@ -245,8 +231,6 @@ def _keyword_fallback(text: str) -> dict:
 # ============================================================
 
 if __name__ == "__main__":
-    import json
-
     test_cases = [
         {
             "label": "Systematic Review + Meta-Analysis (PRISMA)",

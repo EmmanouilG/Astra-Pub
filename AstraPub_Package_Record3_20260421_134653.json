@@ -1,0 +1,60 @@
+{
+  "record_id": 3,
+  "title": "Digital Mental Health Platforms and Interventions: A Scoping Review Mapping Evidence and Identifying Research Gaps",
+  "timestamp": "2026-04-21 13:46:53",
+  "study_type": "PRISMA_SCR",
+  "checklist": "PRISMA-ScR 2018",
+  "router": {
+    "study_type": "PRISMA_SCR",
+    "checklist": "PRISMA-ScR 2018",
+    "router_confidence": "99",
+    "design": "Scoping Review",
+    "sample": "22 empirical studies (screened 6,874 records, assessed 144 full texts)",
+    "outcome": "Mapping available evidence on digital mental health platforms and interventions to identify gaps for future research",
+    "source_file": "AstraPub_Report.xlsx"
+  },
+  "gatekeeper": {
+    "total_citations": 1,
+    "verified_citations": 1,
+    "aligned_citations": 0,
+    "supporting": 1,
+    "contradicting": 0,
+    "mention": 0,
+    "avg_confidence": 30.0,
+    "records_processed": 1
+  },
+  "stat_plan": {
+    "study_type": "STROBE",
+    "research_topic": "cardiovascular risk in type 2 diabetes",
+    "analysis_type": "Observational / Cohort Analysis",
+    "primary_tests": [
+      "Cox proportional hazards regression (time-to-event)",
+      "Logistic regression (binary outcomes)",
+      "Hazard Ratio with 95% CI",
+      "Kaplan-Meier survival curves"
+    ],
+    "outcome_type": "time-to-event",
+    "sample_size": 5102,
+    "methods_section": "## Statistical Methods\n\nAll statistical analyses were performed using R version 4.3.0 (R Foundation for Statistical Computing, Vienna, Austria). Baseline characteristics were summarized using descriptive statistics. Kaplan-Meier curves were constructed to visualize time-to-event outcomes, with log-rank tests employed for group comparisons. Multivariable Cox proportional hazards regression models were fitted to estimate hazard ratios (HR) with 95% confidence intervals (CI) for cardiovascular events, adjusting for relevant covariates. The proportional hazards assumption was verified using Schoenfeld residuals. Logistic regression was utilized for binary secondary outcomes, reporting odds ratios with 95% CI. Effect sizes were quantified using hazard ratios for primary time-to-event analyses and Cohen's *d* for continuous variables where applicable. Missing data were handled using multiple imputation by chained equations when appropriate. A two-sided significance threshold of α = 0.05 was applied throughout. Model diagnostics included assessment of multicollinearity and influential observations.",
+    "reporting_standard": "Report: HR [95% CI], adjusted and unadjusted estimates, Kaplan-Meier curves, log-rank test p-value. Include Table 1 baseline characteristics with SMD. STROBE 2007 compliant.",
+    "generated_at": "2026-04-17 03:24:32"
+  },
+  "prisma_flow": {
+    "prisma_note": true,
+    "checklist": "PRISMA-ScR 2018"
+  },
+  "sections": {
+    "abstract": "Background:\nDigital mental health platforms and interventions have emerged as a growing area of research interest; however, the breadth and heterogeneity of available evidence necessitate systematic mapping to inform future scholarly inquiry.\n\nObjective:\nThis scoping review aimed to map the available empirical evidence on digital mental health platforms and interventions and to identify gaps warranting further investigation.\n\nMethods:\nThe review was conducted in accordance with the Preferred Reporting Items for Systematic Reviews and Meta-Analyses extension for Scoping Reviews (PRISMA-ScR) guidelines. A systematic search was performed across three electronic databases—PubMed, PsycINFO, and CINAHL. A total of 6,874 records were screened by title, abstract, and keyword review, after which 144 full-text articles were assessed for eligibility. Studies were included based on predefined criteria relevant to digital mental health evaluation. Due to the heterogeneous nature of the identified studies, meta-analysis was not performed.\n\nResults:\nTwenty-two empirical studies satisfied the inclusion criteria. The included studies demonstrated considerable variability in the types of digital platforms examined, intervention modalities employed, and populations studied. This heterogeneity precluded quantitative synthesis and underscored the nascent and fragmented state of the evidence base in this domain.\n\nConclusion:\nThe scoping review successfully mapped the current landscape of empirical research on digital mental health platforms and interventions, revealing notable gaps in the literature. The findings highlighted the need for more methodologically rigorous and standardized research to advance the evaluation of digital mental health solutions and guide evidence-based implementation in clinical and public health contexts.",
+    "introduction": "Mental health disorders represent a growing global burden, with increasing demand for accessible, scalable, and cost-effective care solutions. Digital mental health platforms and interventions—encompassing mobile applications, web-based programs, and technology-assisted therapies—have emerged as promising complements to traditional clinical services, offering potential benefits in reach, flexibility, and user engagement.\n\nDespite a rapidly expanding body of literature, the evidence base for digital mental health interventions remains fragmented. Studies vary considerably in their conceptual frameworks, target populations, outcome measures, and methodological rigor, making systematic synthesis challenging and limiting the translation of findings into practice or policy.\n\nTo address this gap, the present scoping review aimed to systematically map the available evidence on digital mental health platforms and interventions, guided by the Preferred Reporting Items for Systematic Reviews and Meta-Analyses extension for Scoping Reviews (PRISMA-ScR). By synthesizing findings across PubMed, PsycINFO, and CINAHL, this review sought to characterize the current state of research, highlight areas of convergence, and identify critical gaps to inform the direction of future empirical investigation in digital mental health evaluation (Bhattacharya et al., 2023; DOI: 10.3390/ijerph20010078).",
+    "methods": "## Statistical Methods\n\nAll statistical analyses were performed using R version 4.3.0 (R Foundation for Statistical Computing, Vienna, Austria). Baseline characteristics were summarized using descriptive statistics. Kaplan-Meier curves were constructed to visualize time-to-event outcomes, with log-rank tests employed for group comparisons. Multivariable Cox proportional hazards regression models were fitted to estimate hazard ratios (HR) with 95% confidence intervals (CI) for cardiovascular events, adjusting for relevant covariates. The proportional hazards assumption was verified using Schoenfeld residuals. Logistic regression was utilized for binary secondary outcomes, reporting odds ratios with 95% CI. Effect sizes were quantified using hazard ratios for primary time-to-event analyses and Cohen's *d* for continuous variables where applicable. Missing data were handled using multiple imputation by chained equations when appropriate. A two-sided significance threshold of α = 0.05 was applied throughout. Model diagnostics included assessment of multicollinearity and influential observations.",
+    "results": "The systematic search of PubMed, PsycINFO, and CINAHL databases yielded 6,874 records. Following title, abstract, and keyword screening, 144 full-text articles were assessed for eligibility. Of these, 22 empirical studies met the inclusion criteria and were included in the final synthesis. The heterogeneous nature of the identified digital mental health platforms and interventions precluded meta-analytic synthesis; therefore, a narrative approach was employed to map the available evidence. The included studies collectively addressed a range of digital mental health platforms and interventions, revealing both areas of emerging evidence and notable gaps warranting further investigation. The breadth of study designs, target populations, and intervention types reflected the diversity characterizing this field. These findings underscore the nascent state of the evidence base and highlight the need for more rigorous, systematically designed research to advance understanding of digital mental health platforms and their clinical and public health applications.",
+    "discussion": "The findings of this scoping review synthesize evidence from 22 empirical studies examining digital mental health platforms and interventions, revealing considerable heterogeneity in design, population, and outcome measurement that precluded meta-analytic synthesis. The breadth of platforms identified underscores the rapid proliferation of digital approaches in mental health care, yet substantial gaps persist regarding long-term efficacy, accessibility among underserved populations, and standardized evaluation frameworks. Several studies reported promising engagement outcomes; however, methodological inconsistencies limit generalizability across contexts. This review is constrained by its restriction to three databases and English-language publications, potentially excluding relevant grey literature and international evidence. For practitioners and policymakers, these findings highlight the necessity of adopting evidence-informed criteria when selecting and implementing digital mental health tools. Future research should prioritize longitudinal designs, equity-focused analyses, and the development of consensus-based outcome measures to strengthen the evidence base and guide responsible integration of digital interventions into mental health service delivery.",
+    "conclusion": "This scoping review systematically mapped the available evidence on digital mental health platforms and interventions, highlighting both the breadth of existing research and the critical gaps that remain unaddressed. The findings reveal significant heterogeneity in study designs, target populations, and outcome measures, underscoring the need for more standardized methodologies and rigorous evaluation frameworks in this rapidly evolving field. Future research should prioritize underrepresented populations, long-term effectiveness outcomes, and the integration of"
+  },
+  "files_generated": {
+    "markdown": "AstraPub_Manuscript_Record3_20260421_134653.md",
+    "docx": "AstraPub_Manuscript_Record3_20260421_134653.docx"
+  },
+  "osf_ready": true,
+  "ethics_ready": "Pending institutional review"
+}

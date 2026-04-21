@@ -1,4 +1,3 @@
-import anthropic
 import pandas as pd
 import json
 import re
@@ -6,10 +5,13 @@ import os
 import time
 from typing import List, Dict
 from datetime import datetime
+from dotenv import load_dotenv
 
-# Import improved modules
+load_dotenv()
+
+from llm_client import call_llm
 from router import publication_router
-from gatekeeper import evidence_gatekeeper, extract_doi
+from gatekeeper import evidence_gatekeeper
 
 # ============================================================
 # ASTRA-PUB: MAIN ORCHESTRATOR — Objectives 1, 2, 4, 6
@@ -17,27 +19,10 @@ from gatekeeper import evidence_gatekeeper, extract_doi
 # Output:   AstraPub_Final_Report_<timestamp>.xlsx (2 sheets)
 #           Sheet 1 — Summary per abstract
 #           Sheet 2 — Citation-level gatekeeper details
-# Model backend: Claude API (claude-sonnet-4-20250514)
+# Model backend: Claude API (claude-sonnet-4-6)
 # ============================================================
 
 CHECKPOINT_FILE = "astra_checkpoint.json"
-
-
-# ============================================================
-# CLAUDE API CALL
-# ============================================================
-
-def call_llm(prompt: str, max_tokens: int = 500) -> str:
-    """
-    Calls Claude API. Uses ANTHROPIC_API_KEY from environment.
-    """
-    client = anthropic.Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY"))
-    response = client.messages.create(
-        model="claude-sonnet-4-5",
-        max_tokens=max_tokens,
-        messages=[{"role": "user", "content": prompt}]
-    )
-    return response.content[0].text.strip()
 
 
 # ============================================================
@@ -217,10 +202,15 @@ def astra_full_analysis(abstract: str) -> Dict:
             # Improved context matching: use author+year pattern
             author_year = re.search(r'[A-Z][a-z]+.*?\d{4}', cit)
             pattern = author_year.group()[:15] if author_year else cit[:20]
-            context = next(
-                (s for s in sentences if pattern in s),
-                abstract[:500]
+            matching_idx = next(
+                (i for i, s in enumerate(sentences) if pattern in s),
+                None
             )
+            if matching_idx is not None:
+                start = max(0, matching_idx - 1)
+                context = " ".join(sentences[start:matching_idx + 1])
+            else:
+                context = abstract[:500]
 
             try:
                 gate_result = evidence_gatekeeper(context, cit)
@@ -352,7 +342,7 @@ def process_research():
     print("=" * 70)
     print(f"  ├─ router.py       ✅ loaded")
     print(f"  ├─ gatekeeper.py   ✅ loaded")
-    print(f"  └─ Model backend   ✅ Claude API (claude-sonnet-4-20250514)")
+    print(f"  └─ Model backend   ✅ Claude API (claude-sonnet-4-6)")
     print("=" * 70)
 
     try:

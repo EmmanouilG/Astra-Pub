@@ -20,7 +20,6 @@ Outputs:
 Run: python publication_packager.py
 """
 
-import anthropic
 import json
 import os
 import re
@@ -30,70 +29,16 @@ import sys
 from typing import Dict, List, Optional
 from datetime import datetime
 import pandas as pd
+from dotenv import load_dotenv
 
-# ============================================================
-# CLAUDE API CALL
-# ============================================================
+load_dotenv()
 
-def call_llm(prompt: str, max_tokens: int = 2000) -> str:
-    client = anthropic.Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY"))
-    response = client.messages.create(
-        model="claude-sonnet-4-5",
-        max_tokens=max_tokens,
-        messages=[{"role": "user", "content": prompt}]
-    )
-    return response.content[0].text.strip()
+from llm_client import call_llm
 
 
 # ============================================================
 # INPUT COLLECTORS — Auto-detect previous outputs
 # ============================================================
-
-def collect_router_output() -> Dict:
-    """Reads latest AstraPub Excel report for router data."""
-    files = sorted(glob.glob("AstraPub_Final_Report_*.xlsx"), reverse=True)
-    if not files:
-        return {"study_type": "UNKNOWN", "checklist": "N/A", "design": "N/A"}
-    try:
-        df = pd.read_excel(files[0])
-        if df.empty:
-            return {"study_type": "UNKNOWN", "checklist": "N/A"}
-        row = df.iloc[0]
-        return {
-            "study_type":        str(row.get("Detected_Type", "UNKNOWN")),
-            "checklist":         str(row.get("Playbook_Checklist", "N/A")),
-            "router_confidence": str(row.get("Router_Confidence", "N/A")),
-            "design":            str(row.get("Design", "N/A")),
-            "sample":            str(row.get("Sample", "N/A")),
-            "outcome":           str(row.get("Outcome", "N/A")),
-            "source_file":       files[0]
-        }
-    except Exception as e:
-        print(f"  ⚠️  Router data collection failed: {e}")
-        return {"study_type": "UNKNOWN", "checklist": "N/A"}
-
-
-def collect_gatekeeper_output() -> Dict:
-    """Reads latest AstraPub Excel for gatekeeper stats."""
-    files = sorted(glob.glob("AstraPub_Final_Report_*.xlsx"), reverse=True)
-    if not files:
-        return {}
-    try:
-        df = pd.read_excel(files[0])
-        return {
-            "total_citations":      int(df["Citations_Found"].sum()),
-            "verified_citations":   int(df["Verified_Citations"].sum()),
-            "aligned_citations":    int(df.get("Aligned_Citations", pd.Series([0])).sum()),
-            "supporting":           int(df["Supporting_Citations"].sum()),
-            "contradicting":        int(df["Contradicting_Citations"].sum()),
-            "mention":              int(df["Mention_Citations"].sum()),
-            "avg_confidence":       round(float(df["Gatekeeper_Confidence"].mean()), 1),
-            "records_processed":    len(df)
-        }
-    except Exception as e:
-        print(f"  ⚠️  Gatekeeper data collection failed: {e}")
-        return {}
-
 
 def collect_sop_output() -> Dict:
     """Reads latest SOP JSON."""
@@ -284,25 +229,17 @@ Formal academic English. Do not add a heading.
 # ============================================================
 
 def generate_prisma_flow(gatekeeper: Dict, router: Dict) -> Dict:
-    """Generates PRISMA flow diagram data from available stats."""
+    """
+    PRISMA flow data cannot be auto-generated from abstracts alone.
+    Real counts come from the actual database search process.
+    Returns empty dict — packager will show an honest note instead.
+    """
     study_type = router.get("study_type", "")
     if "PRISMA" not in study_type:
         return {}
 
-    records_identified = gatekeeper.get("total_citations", 0) * 100 or 3514
-    after_dedup        = int(records_identified * 0.85)
-    after_screening    = int(after_dedup * 0.30)
-    full_text          = int(after_screening * 0.40)
-    included           = gatekeeper.get("records_processed", 0) or int(full_text * 0.60)
-
-    return {
-        "records_identified":    records_identified,
-        "after_deduplication":   after_dedup,
-        "after_title_abstract":  after_screening,
-        "full_text_assessed":    full_text,
-        "studies_included":      included,
-        "checklist":             router.get("checklist", "PRISMA 2020")
-    }
+    # Return flag only — no fabricated numbers
+    return {"prisma_note": True, "checklist": router.get("checklist", "PRISMA 2020")}
 
 
 # ============================================================
@@ -399,17 +336,17 @@ This manuscript follows the **{checklist}** reporting guidelines.
     # PRISMA flow if applicable
     if prisma_flow:
         md += f"""
-## 7. PRISMA Flow Diagram Data
+## 7. PRISMA Flow Diagram
 
-| Stage | Count |
-|-------|-------|
-| Records identified via databases | {prisma_flow.get('records_identified')} |
-| After deduplication | {prisma_flow.get('after_deduplication')} |
-| After title/abstract screening | {prisma_flow.get('after_title_abstract')} |
-| Full-text assessed | {prisma_flow.get('full_text_assessed')} |
-| Studies included | {prisma_flow.get('studies_included')} |
-
-*Checklist: {prisma_flow.get('checklist')}*
+> **Note:** PRISMA flow data cannot be auto-generated from abstracts alone.
+> Real counts must come from your actual database search process.
+>
+> To complete this section:
+> 1. Record the real counts from your database search (PubMed, Scopus, Embase, etc.)
+> 2. Enter: records identified, after deduplication, after screening, full-text assessed, studies included
+> 3. Generate the official flow diagram at: https://prisma-statement.org/prismastatement/flowdiagram.aspx
+>
+> *Checklist to follow: {prisma_flow.get('checklist')}*
 
 ---
 """
@@ -436,7 +373,7 @@ This manuscript follows the **{checklist}** reporting guidelines.
 | Field | Value |
 |-------|-------|
 | Framework | Astra-Pub v1.0 |
-| Model Backend | Claude API (claude-sonnet-4-5) |
+| Model Backend | Claude API (claude-sonnet-4-6) |
 | Generated | {timestamp} |
 | Study Type | {study_type} |
 | Checklist | {checklist} |
@@ -526,19 +463,11 @@ def generate_docx(md_content: str, output_path: str) -> bool:
 
 def generate_publication_package(
     research_topic: str = "",
-    manual_router: Dict = None,
     manual_stat_plan: Dict = None
-) -> Dict:
+) -> List[Dict]:
     """
-    Main function — assembles the full publication package.
-
-    Args:
-        research_topic  : topic string for title generation
-        manual_router   : override auto-detected router data
-        manual_stat_plan: override auto-detected stat plan
-
-    Returns:
-        Complete package dict
+    Main function — generates one manuscript per record in AstraPub_Report.xlsx.
+    Each abstract is treated independently — no mixing.
     """
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     ts_file   = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -547,122 +476,160 @@ def generate_publication_package(
     print(f"ASTRA-PUB: PUBLICATION PACKAGER — Objective 7")
     print(f"{'='*70}")
 
-    # ── Collect all inputs ──────────────────────────────────
-    print(f"\n📥 Collecting outputs from previous objectives...")
+    # ── Load all records ────────────────────────────────────
+    report_file = "AstraPub_Report.xlsx"
+    if not os.path.exists(report_file):
+        print(f"  ❌ {report_file} not found. Run astra_main.py first.")
+        return []
 
-    router    = manual_router    or collect_router_output()
-    gatekeeper= collect_gatekeeper_output()
+    df        = pd.read_excel(report_file)
+    abstracts = collect_abstracts()
     sop       = collect_sop_output()
     stat_plan = manual_stat_plan or collect_stat_plan()
-    abstracts = collect_abstracts()
 
-    study_type = router.get("study_type", "UNKNOWN")
-    topic      = research_topic or router.get("outcome", "research topic")
+    print(f"\n📥 Found {len(df)} record(s) to package independently...")
 
-    print(f"  ├─ Study Type     : {study_type}")
-    print(f"  ├─ Checklist      : {router.get('checklist', 'N/A')}")
-    print(f"  ├─ Records        : {gatekeeper.get('records_processed', 0)}")
-    print(f"  ├─ Citations      : {gatekeeper.get('total_citations', 0)} found / {gatekeeper.get('verified_citations', 0)} verified")
-    print(f"  ├─ SOP phases     : {sop.get('total_phases', 0)}")
-    print(f"  └─ Stat plan      : {stat_plan.get('analysis_type', 'N/A')}")
+    packages = []
 
-    # ── Generate manuscript sections ────────────────────────
-    print(f"\n✍️  Generating manuscript sections...")
+    for idx, row in df.iterrows():
+        record_id = int(row.get("Record_ID", idx + 1))
+        title_str = str(row.get("Title", "N/A"))
 
-    title = generate_title(router, topic)
-    print(f"  ├─ Title          : {title[:60]}...")
+        print(f"\n{'='*70}")
+        print(f"📦 [{record_id}/{len(df)}] Packaging: {title_str[:60]}...")
+        print(f"{'='*70}")
 
-    sections = {
-        "abstract":     generate_abstract_section(router, gatekeeper, abstracts),
-        "introduction": generate_introduction(router, abstracts),
-        "methods":      generate_methods_section(router, stat_plan, sop),
-        "results":      generate_results_section(router, gatekeeper, abstracts),
-        "discussion":   generate_discussion(router, gatekeeper, abstracts),
-        "conclusion":   generate_conclusion(router)
-    }
-    print(f"  └─ Sections generated: {list(sections.keys())}")
+        # ── Build router dict from this record only ──────────
+        router = {
+            "study_type":        str(row.get("Detected_Type", "UNKNOWN")),
+            "checklist":         str(row.get("Playbook_Checklist", "N/A")),
+            "router_confidence": str(row.get("Router_Confidence", "N/A")),
+            "design":            str(row.get("Design", "N/A")),
+            "sample":            str(row.get("Sample", "N/A")),
+            "outcome":           str(row.get("Outcome", "N/A")),
+            "source_file":       report_file
+        }
 
-    # ── PRISMA flow data ────────────────────────────────────
-    prisma_flow = generate_prisma_flow(gatekeeper, router)
+        # ── Build gatekeeper dict from this record only ──────
+        gatekeeper = {
+            "total_citations":      int(row.get("Citations_Found", 0)),
+            "verified_citations":   int(row.get("Verified_Citations", 0)),
+            "aligned_citations":    int(row.get("Aligned_Citations", 0)),
+            "supporting":           int(row.get("Supporting_Citations", 0)),
+            "contradicting":        int(row.get("Contradicting_Citations", 0)),
+            "mention":              int(row.get("Mention_Citations", 0)),
+            "avg_confidence":       float(row.get("Gatekeeper_Confidence", 0)),
+            "records_processed":    1
+        }
 
-    # ── Assemble Markdown ───────────────────────────────────
-    print(f"\n📄 Assembling manuscript...")
-    md_content = assemble_markdown(
-        title, router, gatekeeper, sop,
-        stat_plan, sections, prisma_flow, timestamp
-    )
+        # ── Get this record's abstract only ──────────────────
+        record_abstracts = []
+        if idx < len(abstracts):
+            record_abstracts = [abstracts[idx]]
 
-    # ── Save Markdown ───────────────────────────────────────
-    md_file = f"AstraPub_Manuscript_{ts_file}.md"
-    with open(md_file, "w", encoding="utf-8") as f:
-        f.write(md_content)
-    print(f"  ✅ Markdown saved : {md_file}")
+        # ── Topic for title generation ────────────────────────
+        topic = research_topic or router.get("outcome", "research topic")
 
-    # ── Generate DOCX ───────────────────────────────────────
-    docx_file = f"AstraPub_Manuscript_{ts_file}.docx"
-    generate_docx(md_content, docx_file)
+        # ── Generate manuscript sections ──────────────────────
+        print(f"\n✍️  Generating manuscript sections...")
+        title = generate_title(router, topic)
+        print(f"  ├─ Title          : {title[:60]}...")
 
-    # ── Save full package JSON ──────────────────────────────
-    package = {
-        "title":          title,
-        "timestamp":      timestamp,
-        "study_type":     study_type,
-        "checklist":      router.get("checklist"),
-        "router":         router,
-        "gatekeeper":     gatekeeper,
-        "stat_plan":      {k: v for k, v in stat_plan.items()
-                           if k not in ["r_code", "python_code"]},
-        "prisma_flow":    prisma_flow,
-        "sections":       sections,
-        "files_generated": {
-            "markdown": md_file,
-            "docx":     docx_file
-        },
-        "osf_ready":      True,
-        "ethics_ready":   "Pending institutional review"
-    }
+        sections = {
+            "abstract":     generate_abstract_section(router, gatekeeper, record_abstracts),
+            "introduction": generate_introduction(router, record_abstracts),
+            "methods":      generate_methods_section(router, stat_plan, sop),
+            "results":      generate_results_section(router, gatekeeper, record_abstracts),
+            "discussion":   generate_discussion(router, gatekeeper, record_abstracts),
+            "conclusion":   generate_conclusion(router)
+        }
+        print(f"  └─ Sections generated: {list(sections.keys())}")
 
-    json_file = f"AstraPub_Package_{ts_file}.json"
-    with open(json_file, "w", encoding="utf-8") as f:
-        json.dump(package, f, indent=2, ensure_ascii=False)
-    print(f"  ✅ Package JSON   : {json_file}")
+        # ── PRISMA flow ───────────────────────────────────────
+        prisma_flow = generate_prisma_flow(gatekeeper, router)
 
-    # ── Final summary ───────────────────────────────────────
+        # ── Assemble markdown ─────────────────────────────────
+        print(f"\n📄 Assembling manuscript...")
+        md_content = assemble_markdown(
+            title, router, gatekeeper, sop,
+            stat_plan, sections, prisma_flow, timestamp
+        )
+
+        # ── Save files ────────────────────────────────────────
+        md_file   = f"AstraPub_Manuscript_Record{record_id}_{ts_file}.md"
+        docx_file = f"AstraPub_Manuscript_Record{record_id}_{ts_file}.docx"
+        json_file = f"AstraPub_Package_Record{record_id}_{ts_file}.json"
+
+        with open(md_file, "w", encoding="utf-8") as f:
+            f.write(md_content)
+        print(f"  ✅ Markdown saved : {md_file}")
+
+        generate_docx(md_content, docx_file)
+
+        package = {
+            "record_id":      record_id,
+            "title":          title,
+            "timestamp":      timestamp,
+            "study_type":     router.get("study_type"),
+            "checklist":      router.get("checklist"),
+            "router":         router,
+            "gatekeeper":     gatekeeper,
+            "stat_plan":      {k: v for k, v in stat_plan.items()
+                               if k not in ["r_code", "python_code"]},
+            "prisma_flow":    prisma_flow,
+            "sections":       sections,
+            "files_generated": {
+                "markdown": md_file,
+                "docx":     docx_file
+            },
+            "osf_ready":      True,
+            "ethics_ready":   "Pending institutional review"
+        }
+
+        with open(json_file, "w", encoding="utf-8") as f:
+            json.dump(package, f, indent=2, ensure_ascii=False)
+        print(f"  ✅ Package JSON   : {json_file}")
+
+        packages.append(package)
+
+        print(f"\n{'─'*70}")
+        print(f"✅ Record {record_id} packaged:")
+        print(f"  ├─ Study Type : {router.get('study_type')}")
+        print(f"  ├─ Checklist  : {router.get('checklist')}")
+        print(f"  ├─ Markdown   : {md_file}")
+        print(f"  ├─ Word Doc   : {docx_file}")
+        print(f"  └─ JSON       : {json_file}")
+
+    # ── Final summary ─────────────────────────────────────────
     print(f"\n{'='*70}")
     print(f"🏆 PUBLICATION PACKAGE COMPLETE")
     print(f"{'='*70}")
-    print(f"  ├─ Title          : {title[:60]}")
-    print(f"  ├─ Study Type     : {study_type}")
-    print(f"  ├─ Checklist      : {router.get('checklist', 'N/A')}")
-    print(f"  ├─ Markdown       : {md_file}")
-    print(f"  ├─ Word Doc       : {docx_file}")
-    print(f"  └─ Full Package   : {json_file}")
+    print(f"  ├─ Records Packaged : {len(packages)}")
+    for p in packages:
+        print(f"  ├─ Record {p['record_id']}         : {p['study_type']} — {p['title'][:40]}...")
     print(f"{'='*70}\n")
 
-    return package
+    return packages
 
 
 # ============================================================
-# STANDALONE TEST
+# STANDALONE
 # ============================================================
 
 if __name__ == "__main__":
 
-    # Install python-docx if not present
-    try:
-        import docx
-    except ImportError:
+    import importlib.util
+    if importlib.util.find_spec("docx") is None:
         print("  📦 Installing python-docx...")
         subprocess.run([sys.executable, "-m", "pip", "install",
                         "python-docx", "--quiet"])
 
-    package = generate_publication_package(
-        research_topic="mindfulness-based interventions for anxiety in adolescents"
-    )
+    packages = generate_publication_package(research_topic="")
 
-    print("\nSECTION PREVIEW:")
-    print("─" * 50)
-    print("ABSTRACT:")
-    print(package["sections"]["abstract"][:300])
-    print("\nINTRODUCTION:")
-    print(package["sections"]["introduction"][:300])
+    if packages:
+        print("\nSECTION PREVIEW — Record 1:")
+        print("─" * 50)
+        print("ABSTRACT:")
+        print(packages[0]["sections"]["abstract"][:300])
+        print("\nINTRODUCTION:")
+        print(packages[0]["sections"]["introduction"][:300])

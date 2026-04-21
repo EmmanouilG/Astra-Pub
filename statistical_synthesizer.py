@@ -20,25 +20,15 @@ Output per analysis:
 Run: python statistical_synthesizer.py
 """
 
-import anthropic
 import json
-import os
 import re
 from typing import Dict
 from datetime import datetime
+from dotenv import load_dotenv
 
-# ============================================================
-# CLAUDE API CALL
-# ============================================================
+load_dotenv()
 
-def call_llm(prompt: str, max_tokens: int = 2000) -> str:
-    client = anthropic.Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY"))
-    response = client.messages.create(
-        model="claude-sonnet-4-5",
-        max_tokens=max_tokens,
-        messages=[{"role": "user", "content": prompt}]
-    )
-    return response.content[0].text.strip()
+from llm_client import call_llm
 
 
 # ============================================================
