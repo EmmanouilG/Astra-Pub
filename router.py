@@ -1,229 +1,477 @@
 import json
 import re
-from dotenv import load_dotenv
-
-load_dotenv()
-
+from typing import Dict
 from llm_client import call_llm
 
 # ============================================================
-# ASTRA-PUB: PUBLICATION ROUTER — Objective 1
-# Identifies study type from OVERALL methodology, not keywords.
-# Model backend: Claude API (claude-sonnet-4-6)
+# ASTRA-PUB: ROUTER — Phase 4
+# Two-level selection:
+#   Level 1: Framework (Publication / BSc / MSc / PhD / Grant)
+#   Level 2: Research Type (Systematic Review / RCT / etc.)
+# Loads the appropriate combined playbook for the selection.
 # ============================================================
 
-SUPPORTED_TYPES = [
-    "PRISMA",       # Systematic Review / Meta-Analysis
-    "PRISMA_SCR",   # Scoping Review (PRISMA-ScR)
-    "CONSORT",      # Randomized Controlled Trial
-    "STROBE",       # Observational / Cohort / Case-Control
-    "HORIZON",      # Grant Proposal
-    "UNKNOWN"
-]
+# ============================================================
+# LEVEL 1 — FRAMEWORKS
+# ============================================================
 
-# Playbooks: required sections per study type (Objective 1 — structural compliance)
-PLAYBOOKS = {
-    "PRISMA": {
+FRAMEWORKS = {
+    "1": {
+        "id":          "PUBLICATION",
+        "label":       "Publication",
+        "description": "Independent research intended for journal submission"
+    },
+    "2": {
+        "id":          "BSC",
+        "label":       "BSc Senior Project",
+        "description": "Undergraduate thesis or final year project"
+    },
+    "3": {
+        "id":          "MSC",
+        "label":       "MSc Thesis",
+        "description": "Master's degree thesis or research project"
+    },
+    "4": {
+        "id":          "PHD",
+        "label":       "PhD Dissertation",
+        "description": "Doctoral research dissertation"
+    },
+    "5": {
+        "id":          "GRANT",
+        "label":       "Grant Application",
+        "description": "Funding application (e.g., Horizon Europe, NIH, etc.)"
+    }
+}
+
+# ============================================================
+# LEVEL 2 — RESEARCH TYPES + PLAYBOOKS
+# ============================================================
+
+RESEARCH_TYPES = {
+    "1": {
+        "id":        "SYSTEMATIC_REVIEW",
+        "label":     "Systematic Review",
         "checklist": "PRISMA 2020",
-        "sections": [
-            "Title", "Abstract", "Introduction", "Eligibility Criteria",
-            "Information Sources", "Search Strategy", "Study Selection",
-            "Data Extraction", "Risk of Bias", "Results",
-            "PRISMA Flow Diagram", "Discussion", "Conclusions"
-        ]
+        "playbook": {
+            "checklist": "PRISMA 2020",
+            "sections": [
+                "Title",
+                "Abstract",
+                "Introduction — Rationale & Objectives",
+                "Eligibility Criteria (PICO)",
+                "Information Sources (databases searched)",
+                "Search Strategy (full search string)",
+                "Study Selection (screening process)",
+                "Data Extraction (extraction form)",
+                "Risk of Bias Assessment",
+                "Results — Study Selection (PRISMA flow diagram)",
+                "Results — Study Characteristics",
+                "Results — Risk of Bias",
+                "Results — Synthesis",
+                "Discussion",
+                "Conclusions",
+                "Registration & Protocol"
+            ],
+            "steps": [
+                "Define PICO (Population, Intervention, Comparison, Outcome)",
+                "Register protocol on PROSPERO before starting",
+                "Build search string using MeSH terms and Boolean operators",
+                "Search: PubMed, Scopus, Web of Science, Cochrane Library",
+                "Import results to Zotero — remove duplicates",
+                "Screen titles/abstracts in Rayyan (two independent reviewers)",
+                "Resolve conflicts between reviewers",
+                "Full-text screening of remaining records",
+                "Extract data using standardised extraction form into vFINAL Excel",
+                "Assess risk of bias using Cochrane RoB 2 tool",
+                "Synthesise results (narrative or meta-analysis)",
+                "Generate PRISMA 2020 flow diagram",
+                "Write manuscript following PRISMA 2020 checklist",
+                "Submit for peer review"
+            ]
+        }
     },
-    "PRISMA_SCR": {
+    "2": {
+        "id":        "META_ANALYSIS",
+        "label":     "Meta-Analysis",
+        "checklist": "PRISMA 2020 + MOOSE",
+        "playbook": {
+            "checklist": "PRISMA 2020 + MOOSE",
+            "sections": [
+                "Title",
+                "Abstract",
+                "Introduction",
+                "Eligibility Criteria",
+                "Search Strategy",
+                "Study Selection",
+                "Data Extraction",
+                "Statistical Methods (heterogeneity, pooled effects)",
+                "Risk of Bias",
+                "Results — Forest Plot",
+                "Results — Funnel Plot (publication bias)",
+                "Sensitivity Analysis",
+                "Discussion",
+                "Conclusions"
+            ],
+            "steps": [
+                "Define PICO and inclusion/exclusion criteria",
+                "Register on PROSPERO",
+                "Search multiple databases systematically",
+                "Screen and select studies (PRISMA flow)",
+                "Extract effect sizes: OR, RR, SMD, MD with 95% CI",
+                "Assess heterogeneity (I², Q-test, tau²)",
+                "Run random-effects meta-analysis (DerSimonian-Laird)",
+                "Generate forest plot and funnel plot",
+                "Test for publication bias (Egger's test)",
+                "Conduct sensitivity and subgroup analyses",
+                "Write manuscript following PRISMA 2020 + MOOSE"
+            ]
+        }
+    },
+    "3": {
+        "id":        "SCOPING_REVIEW",
+        "label":     "Scoping Review",
         "checklist": "PRISMA-ScR 2018",
-        "sections": [
-            "Title", "Abstract", "Introduction", "Protocol Registration",
-            "Eligibility Criteria", "Information Sources", "Search Strategy",
-            "Charting the Data", "Results", "Summary of Evidence",
-            "Limitations", "Conclusions"
-        ]
+        "playbook": {
+            "checklist": "PRISMA-ScR 2018",
+            "sections": [
+                "Title",
+                "Abstract",
+                "Introduction",
+                "Protocol & Registration",
+                "Eligibility Criteria (PCC framework)",
+                "Information Sources",
+                "Search Strategy",
+                "Charting the Data",
+                "Results — Study Selection",
+                "Results — Characteristics of Sources",
+                "Summary of Evidence",
+                "Limitations",
+                "Conclusions"
+            ],
+            "steps": [
+                "Define research question using PCC (Population, Concept, Context)",
+                "Build broad search string — scoping reviews use wider criteria",
+                "Search PubMed, Scopus, Web of Science + grey literature",
+                "Import to Zotero, remove duplicates",
+                "Screen in Rayyan (one or two reviewers)",
+                "Chart data using standardised extraction form",
+                "No formal quality assessment required",
+                "Narrative synthesis only — no pooled statistics",
+                "Generate PRISMA-ScR flow diagram",
+                "Write manuscript following PRISMA-ScR 2018 checklist"
+            ]
+        }
     },
-    "CONSORT": {
+    "4": {
+        "id":        "UMBRELLA_REVIEW",
+        "label":     "Umbrella Review",
+        "checklist": "PRIOR 2022",
+        "playbook": {
+            "checklist": "PRIOR 2022",
+            "sections": [
+                "Title",
+                "Abstract",
+                "Introduction",
+                "Eligibility Criteria",
+                "Search Strategy",
+                "Study Selection",
+                "Data Extraction",
+                "Quality Assessment (AMSTAR-2)",
+                "Results — Overlap Assessment",
+                "Results — Synthesis",
+                "Discussion",
+                "Conclusions"
+            ],
+            "steps": [
+                "Define review question — umbrella reviews synthesise systematic reviews",
+                "Search for existing systematic reviews and meta-analyses only",
+                "Assess quality using AMSTAR-2 tool",
+                "Assess overlap between reviews (corrected covered area)",
+                "Synthesise evidence across reviews",
+                "Write manuscript following PRIOR 2022 guidelines"
+            ]
+        }
+    },
+    "5": {
+        "id":        "RCT",
+        "label":     "Randomized Controlled Trial (RCT)",
         "checklist": "CONSORT 2010",
-        "sections": [
-            "Title", "Abstract", "Trial Design", "Participants",
-            "Interventions", "Outcomes", "Randomization",
-            "Blinding", "Statistical Methods", "Results",
-            "Adverse Events", "Discussion", "Registration"
-        ]
+        "playbook": {
+            "checklist": "CONSORT 2010",
+            "sections": [
+                "Title",
+                "Abstract",
+                "Introduction — Background & Objectives",
+                "Trial Design",
+                "Participants — Eligibility Criteria",
+                "Interventions",
+                "Outcomes — Primary & Secondary",
+                "Sample Size Calculation",
+                "Randomization — Sequence Generation",
+                "Randomization — Allocation Concealment",
+                "Blinding",
+                "Statistical Methods",
+                "Results — Participant Flow (CONSORT diagram)",
+                "Results — Baseline Data",
+                "Results — Outcomes",
+                "Results — Adverse Events",
+                "Discussion",
+                "Registration & Protocol"
+            ],
+            "steps": [
+                "Register trial BEFORE recruitment on ClinicalTrials.gov",
+                "Obtain ethics approval",
+                "Calculate sample size with power analysis (α=0.05, power=0.80)",
+                "Generate allocation sequence (sealedenvelope.com)",
+                "Implement allocation concealment",
+                "Recruit and randomise participants",
+                "Collect outcome data at defined timepoints",
+                "Record all adverse events",
+                "Analyse using ANCOVA adjusting for baseline",
+                "Generate CONSORT participant flow diagram",
+                "Write manuscript following CONSORT 2010 checklist"
+            ]
+        }
     },
-    "STROBE": {
+    "6": {
+        "id":        "COHORT_STUDY",
+        "label":     "Cohort Study",
         "checklist": "STROBE 2007",
-        "sections": [
-            "Title", "Abstract", "Introduction", "Study Design",
-            "Setting", "Participants", "Variables",
-            "Statistical Methods", "Results", "Discussion",
-            "Limitations", "Conclusions", "Funding"
+        "playbook": {
+            "checklist": "STROBE 2007",
+            "sections": [
+                "Title",
+                "Abstract",
+                "Introduction",
+                "Study Design",
+                "Setting",
+                "Participants",
+                "Variables",
+                "Data Sources & Measurement",
+                "Bias",
+                "Statistical Methods",
+                "Results — Participants",
+                "Results — Descriptive Data",
+                "Results — Outcome Data",
+                "Results — Main Results",
+                "Discussion",
+                "Limitations",
+                "Conclusions",
+                "Funding"
+            ],
+            "steps": [
+                "Define study design: prospective or retrospective cohort",
+                "Define exposure variables and outcome measures",
+                "Define and document all potential confounders",
+                "Collect data at baseline and follow-up timepoints",
+                "Analyse using Cox regression or logistic regression",
+                "Generate Kaplan-Meier curves if time-to-event outcome",
+                "Report adjusted and unadjusted estimates",
+                "Write manuscript following STROBE 2007 checklist"
+            ]
+        }
+    }
+}
+
+# ============================================================
+# FRAMEWORK-SPECIFIC REQUIREMENTS
+# ============================================================
+
+FRAMEWORK_REQUIREMENTS = {
+    "PUBLICATION": {
+        "extra_steps": [
+            "Select target journal and review author guidelines",
+            "Format manuscript according to journal requirements",
+            "Prepare cover letter",
+            "Submit via journal submission system"
         ]
     },
-    "HORIZON": {
-        "checklist": "Horizon Europe Guidelines",
-        "sections": [
-            "Excellence", "Impact", "Implementation",
-            "Work Packages", "Milestones", "Budget Justification",
-            "Ethics", "Team", "Dissemination Plan"
+    "BSC": {
+        "extra_steps": [
+            "Follow university/department formatting guidelines",
+            "Submit interim report to supervisor",
+            "Find panel member for presentation",
+            "Submit draft report 10 weeks before presentation",
+            "Prepare 25-minute presentation + Q&A"
+        ]
+    },
+    "MSC": {
+        "extra_steps": [
+            "Follow university/department formatting guidelines",
+            "Submit interim report to supervisor",
+            "Find panel member for presentation",
+            "Submit draft report 10 weeks before presentation",
+            "Prepare 25-minute presentation + Q&A"
+        ]
+    },
+    "PHD": {
+        "extra_steps": [
+            "Follow university doctoral guidelines",
+            "Submit to supervisory committee",
+            "Ethics approval (institutional review board)",
+            "Prepare for viva voce examination",
+            "Submit final bound thesis"
+        ]
+    },
+    "GRANT": {
+        "extra_steps": [
+            "Identify funding call and eligibility criteria",
+            "Form consortium if required",
+            "Register on funding portal (e.g., Funding & Tenders Portal)",
+            "Write Excellence, Impact, and Implementation sections",
+            "Prepare budget justification",
+            "Submit before deadline"
         ]
     }
 }
 
 
 # ============================================================
-# PUBLICATION ROUTER
+# DISPLAY FUNCTIONS
 # ============================================================
 
-def publication_router(research_description: str) -> dict:
-    """
-    Identifies publication type based on OVERALL methodology.
-
-    Returns a dict with:
-      - type        : e.g. "PRISMA"
-      - confidence  : 0–100 (LLM-reported or fallback estimate)
-      - source      : "llm" or "fallback"
-      - playbook    : loaded checklist and required sections
-    """
-    if not research_description or len(research_description.strip()) < 50:
-        return _build_result("UNKNOWN", 0, "fallback")
-
-    # Warn if truncated
-    if len(research_description) > 2000:
-        print("  ⚠️  Abstract truncated to 2000 characters for routing.")
-
-    prompt = f"""
-You are Astra-Pub Methodological Analyst. Identify the study type based on OVERALL methodology.
-
-STUDY TYPE RULES:
-1. PRISMA     → study SEARCHES databases, SCREENS records, SYNTHESIZES multiple existing studies
-               (systematic review / meta-analysis WITH pooled statistics)
-2. PRISMA_SCR → study MAPS available evidence broadly WITHOUT meta-analysis or pooled effect sizes
-               (scoping review — uses PRISMA-ScR checklist, NOT standard PRISMA)
-3. CONSORT    → study RANDOMIZES participants to interventions (new RCT being conducted)
-4. STROBE     → study FOLLOWS a cohort/group WITHOUT intervention (observational / cohort / case-control)
-5. HORIZON    → study is a GRANT PROPOSAL or funding application
-
-KEY DISTINCTIONS:
-- "15 RCTs met inclusion criteria, pooled OR=1.4" → PRISMA (reviewing existing studies with meta-analysis)
-- "We mapped 42 studies to describe the landscape" → PRISMA_SCR (scoping, no pooled stats)
-- "We randomly assigned 1,842 participants" → CONSORT (conducting a new RCT)
-- "We followed 5,000 participants over 10 years" → STROBE
-
-Abstract:
-{research_description[:2000]}
-
-Return ONLY valid JSON in this exact format:
-{{"type": "PRISMA", "confidence": 92}}
-
-Where type is one of: PRISMA, PRISMA_SCR, CONSORT, STROBE, HORIZON
-And confidence is 0-100 (your certainty in the classification).
-"""
-    try:
-        raw = call_llm(prompt, max_tokens=60)
-
-        # Parse JSON response
-        json_match = re.search(r'\{.*\}', raw, re.DOTALL)
-        if json_match:
-            data = json.loads(json_match.group())
-            detected = data.get("type", "").upper().strip()
-            confidence = int(data.get("confidence", 70))
-
-            # Validate
-            if detected in SUPPORTED_TYPES and detected != "UNKNOWN":
-                return _build_result(detected, confidence, "llm")
-
-        # If LLM response is unparseable, try extracting type word directly
-        for study_type in SUPPORTED_TYPES:
-            if study_type in raw.upper():
-                return _build_result(study_type, 65, "llm_partial")
-
-        return _keyword_fallback(research_description)
-
-    except Exception as e:
-        print(f"  ⚠️  Router LLM error: {e}")
-        return _keyword_fallback(research_description)
+def display_frameworks():
+    """Displays Level 1 framework options."""
+    print(f"\n{'='*60}")
+    print(f"SELECT YOUR RESEARCH FRAMEWORK")
+    print(f"{'='*60}")
+    for key, fw in FRAMEWORKS.items():
+        print(f"  {key}. {fw['label']}")
+        print(f"     {fw['description']}")
+    print(f"{'='*60}")
 
 
-def _build_result(study_type: str, confidence: int, source: str) -> dict:
-    """Builds the standardized router result with playbook loaded."""
-    playbook = PLAYBOOKS.get(study_type, {})
-    return {
-        "type": study_type,
-        "confidence": confidence,
-        "source": source,
-        "playbook": playbook
-    }
+def display_research_types():
+    """Displays Level 2 research type options."""
+    print(f"\n{'='*60}")
+    print(f"SELECT YOUR RESEARCH TYPE")
+    print(f"{'='*60}")
+    for key, rt in RESEARCH_TYPES.items():
+        print(f"  {key}. {rt['label']}")
+        print(f"     Checklist: {rt['checklist']}")
+    print(f"{'='*60}")
 
 
-def load_playbook(study_type: str) -> dict:
-    """
-    Loads the methodological playbook for a given study type.
-    Raises ValueError if type is UNKNOWN or unsupported.
-    """
-    if study_type == "UNKNOWN" or study_type not in PLAYBOOKS:
-        raise ValueError(
-            f"Cannot load playbook: study type '{study_type}' is unidentified. "
-            f"Please refine the abstract."
-        )
-    return PLAYBOOKS[study_type]
+def display_playbook(combined: Dict):
+    """Displays the loaded combined playbook."""
+    print(f"\n{'='*60}")
+    print(f"PLAYBOOK LOADED")
+    print(f"{'='*60}")
+    print(f"  Framework  : {combined['framework_label']}")
+    print(f"  Research   : {combined['research_label']}")
+    print(f"  Checklist  : {combined['checklist']}")
+    print(f"\n📋 REQUIRED SECTIONS ({len(combined['sections'])}):")
+    for i, section in enumerate(combined['sections'], 1):
+        print(f"  {i:2}. {section}")
+    print(f"\n📌 STEPS TO FOLLOW ({len(combined['steps'])}):")
+    for i, step in enumerate(combined['steps'], 1):
+        print(f"  {i:2}. {step}")
+    if combined.get("framework_steps"):
+        print(f"\n🏛️  FRAMEWORK-SPECIFIC REQUIREMENTS:")
+        for step in combined["framework_steps"]:
+            print(f"    → {step}")
+    print(f"{'='*60}\n")
 
 
 # ============================================================
-# KEYWORD FALLBACK
+# CORE ROUTER FUNCTION
 # ============================================================
 
-def _keyword_fallback(text: str) -> dict:
+def load_playbook(framework_key: str, research_type_key: str) -> Dict:
     """
-    Rule-based fallback when LLM fails.
-    Uses weighted keyword scoring with tie-break protection.
-    """
-    text_lower = text.lower()
+    Loads the combined playbook for a framework + research type combination.
 
-    keyword_map = {
-        "PRISMA": [
-            'systematic review', 'meta-analysis', 'literature search',
-            'two independent reviewers', 'screened records', 'pooled effect',
-            'heterogeneity', 'i²', 'cochrane', 'included studies', 'prisma'
-        ],
-        "PRISMA_SCR": [
-            'scoping review', 'prisma-scr', 'map the evidence',
-            'charting the data', 'broad synthesis', 'evidence mapping'
-        ],
-        "CONSORT": [
-            'randomly assigned', 'randomized controlled', 'randomised controlled',
-            'parallel-group', 'double-blind', 'placebo-controlled',
-            'allocation concealment', 'consort'
-        ],
-        "STROBE": [
-            'cohort study', 'prospective cohort', 'retrospective cohort',
-            'followed participants', 'person-years', 'hazard ratio',
-            'cox proportional', 'observational study', 'case-control', 'strobe'
-        ],
-        "HORIZON": [
-            'grant proposal', 'funding application', 'horizon europe',
-            'research proposal', 'project proposal', 'work package'
-        ]
+    Args:
+        framework_key    : "1"-"5" (from FRAMEWORKS)
+        research_type_key: "1"-"6" (from RESEARCH_TYPES)
+
+    Returns:
+        Combined playbook dict with all sections and steps
+    """
+    framework     = FRAMEWORKS.get(framework_key)
+    research_type = RESEARCH_TYPES.get(research_type_key)
+
+    if not framework:
+        return {"error": f"Invalid framework selection: {framework_key}"}
+    if not research_type:
+        return {"error": f"Invalid research type selection: {research_type_key}"}
+
+    # Get framework-specific extra steps
+    fw_requirements = FRAMEWORK_REQUIREMENTS.get(framework["id"], {})
+    framework_steps = fw_requirements.get("extra_steps", [])
+
+    combined = {
+        "framework_id":    framework["id"],
+        "framework_label": framework["label"],
+        "research_id":     research_type["id"],
+        "research_label":  research_type["label"],
+        "checklist":       research_type["checklist"],
+        "sections":        research_type["playbook"]["sections"],
+        "steps":           research_type["playbook"]["steps"],
+        "framework_steps": framework_steps
     }
 
-    scores = {
-        stype: sum(1 for kw in kws if kw in text_lower)
-        for stype, kws in keyword_map.items()
-    }
+    return combined
 
-    best_score = max(scores.values())
 
-    if best_score == 0:
-        return _build_result("UNKNOWN", 0, "fallback")
+def run_router(summary: Dict = None) -> Dict:
+    """
+    Interactive router — guides user through Level 1 + Level 2 selection.
 
-    # Tie-break protection — if two types score equally, return UNKNOWN
-    top_types = [t for t, s in scores.items() if s == best_score]
-    if len(top_types) > 1:
-        print(f"  ⚠️  Ambiguous routing: {top_types} tied at score {best_score}. Returning UNKNOWN.")
-        return _build_result("UNKNOWN", 0, "fallback_ambiguous")
+    Args:
+        summary: research summary from dialogue.py (optional)
+                 Used to pre-fill framework if already known.
 
-    # Estimate confidence from score
-    confidence = min(40 + (best_score * 10), 70)  # cap fallback confidence at 70
-    return _build_result(top_types[0], confidence, "fallback")
+    Returns:
+        Combined playbook dict
+    """
+    print(f"\n{'='*60}")
+    print(f"ASTRA-PUB: RESEARCH TYPE ROUTER — Phase 4")
+    print(f"{'='*60}")
+
+    # Check if framework already known from dialogue
+    framework_key = None
+    if summary and summary.get("framework"):
+        fw_map = {
+            "publication": "1",
+            "bsc":         "2",
+            "msc":         "3",
+            "phd":         "4",
+            "grant":       "5"
+        }
+        detected = summary["framework"].lower()
+        for keyword, key in fw_map.items():
+            if keyword in detected:
+                framework_key = key
+                print(f"\n  ✅ Framework detected from input: {FRAMEWORKS[key]['label']}")
+                break
+
+    # Level 1 — Framework selection
+    if not framework_key:
+        display_frameworks()
+        while True:
+            framework_key = input("\nYour choice (1-5): ").strip()
+            if framework_key in FRAMEWORKS:
+                break
+            print("  ⚠️  Please enter a number between 1 and 5.")
+
+    # Level 2 — Research type selection
+    display_research_types()
+    while True:
+        research_type_key = input("\nYour choice (1-6): ").strip()
+        if research_type_key in RESEARCH_TYPES:
+            break
+        print("  ⚠️  Please enter a number between 1 and 6.")
+
+    # Load combined playbook
+    combined = load_playbook(framework_key, research_type_key)
+
+    if "error" in combined:
+        print(f"  ❌ {combined['error']}")
+        return combined
+
+    display_playbook(combined)
+    return combined
 
 
 # ============================================================
@@ -231,47 +479,16 @@ def _keyword_fallback(text: str) -> dict:
 # ============================================================
 
 if __name__ == "__main__":
-    test_cases = [
-        {
-            "label": "Systematic Review + Meta-Analysis (PRISMA)",
-            "text": "A systematic review and meta-analysis was conducted. We searched MEDLINE, Cochrane, and Scopus. "
-                    "Two independent reviewers screened 3,847 records. 18 RCTs met inclusion criteria. "
-                    "Pooled OR was 1.42 with significant heterogeneity (I²=67%)."
-        },
-        {
-            "label": "Scoping Review (PRISMA-ScR)",
-            "text": "We conducted a scoping review to map the available evidence on digital health interventions. "
-                    "Following PRISMA-ScR guidelines, 42 studies were charted. No meta-analysis was performed. "
-                    "The aim was to identify gaps in the literature rather than synthesize effect sizes."
-        },
-        {
-            "label": "RCT (CONSORT)",
-            "text": "We randomly assigned 1,842 participants to either mindfulness-based stress reduction or a control group. "
-                    "The trial was double-blind and placebo-controlled with allocation concealment."
-        },
-        {
-            "label": "Cohort Study (STROBE)",
-            "text": "We followed 5,000 participants prospectively over 10 years. "
-                    "Cox proportional hazards models were used to calculate hazard ratios for cardiovascular events."
-        },
-        {
-            "label": "Grant Proposal (HORIZON)",
-            "text": "This grant proposal outlines a Horizon Europe funding application. "
-                    "The project proposes three work packages with defined milestones and a budget justification."
-        }
-    ]
+    print("=" * 60)
+    print("ROUTER TEST — Phase 4")
+    print("=" * 60)
 
-    print("=" * 60)
-    print("ROUTER TEST — Claude API Backend")
-    print("=" * 60)
-    for case in test_cases:
-        result = publication_router(case["text"])
-        status = "✅" if result["type"] != "UNKNOWN" else "❌"
-        print(f"\n{status} [{case['label']}]")
-        print(f"   Type       : {result['type']}")
-        print(f"   Confidence : {result['confidence']}%")
-        print(f"   Source     : {result['source']}")
-        if result["playbook"]:
-            print(f"   Checklist  : {result['playbook'].get('checklist')}")
-            print(f"   Sections   : {len(result['playbook'].get('sections', []))} required")
-    print("\n" + "=" * 60)
+    test_summary = {
+        "framework": "Publication"
+    }
+
+    result = run_router(test_summary)
+    print(f"\nPlaybook loaded for: {result.get('framework_label')} + {result.get('research_label')}")
+    print(f"Checklist: {result.get('checklist')}")
+    print(f"Sections : {len(result.get('sections', []))}")
+    print(f"Steps    : {len(result.get('steps', []))}")

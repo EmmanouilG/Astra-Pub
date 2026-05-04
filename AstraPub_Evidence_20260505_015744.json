@@ -1,0 +1,152 @@
+{
+  "generated_at": "2026-05-05 01:57:44",
+  "framework": "Astra-Pub v1.0",
+  "model_backend": "Claude API (claude-sonnet-4-6)",
+  "zero_hallucination": true,
+  "research": {
+    "title": "Mediterranean Diet and Cardiovascular Disease Risk Reduction in Long COVID Patients",
+    "keywords": [
+      "Mediterranean diet",
+      "Long COVID",
+      "cardiovascular risk",
+      "post-acute sequelae SARS-CoV-2",
+      "C-reactive protein",
+      "interleukin-6",
+      "TNF-alpha",
+      "LDL cholesterol",
+      "blood pressure",
+      "randomized controlled trial",
+      "dietary intervention",
+      "inflammation biomarkers"
+    ],
+    "framework": "Publication",
+    "goal": "To determine whether the Mediterranean diet significantly reduces inflammatory and lipid-related cardiovascular risk markers in adults with active Long COVID symptoms compared to a Western diet control group",
+    "value": "Provides evidence-based dietary intervention strategies for managing cardiovascular complications in the growing Long COVID population, potentially informing clinical dietary guidelines for post-COVID care"
+  },
+  "innovation_audit": {
+    "innovation_score": 28,
+    "papers_found": 4,
+    "existing_research": "The proposed research has substantial overlap with already published work. Paper 1 (2025, BioICOPER Study) directly examines the association of the Mediterranean diet with cardiovascular risk factors in Long COVID subjects, covering inflammatory and metabolic markers — nearly identical to the proposed study's goal. Paper 4 (2025, BioICOPER Study) further investigates Mediterranean diet scores in Long COVID patients, measuring vascular function, uric acid, HDL cholesterol, waist circumference, and MetS components. Paper 2 (2022) is a cross-sectional study of 305 Long COVID subjects using the MEDAS tool to assess Mediterranean Diet adherence, examining metabolic consequences post-COVID. Paper 3 (2024) evaluates a cardiovascular health programme measuring Mediterranean Diet adherence alongside biomarkers including MetS in a similar age group. Collectively, the intersection of Mediterranean diet, Long COVID, cardiovascular risk markers (lipids, inflammation), and metabolic syndrome is already an active and published research area, with at least two studies from 2025 directly targeting this population and outcome set.",
+    "assessment": "The proposed study is operating in a well-populated research space. Two papers published in 2025 from the same BioICOPER study cohort already directly examine Mediterranean diet adherence and cardiovascular/metabolic risk markers in Long COVID patients, and a 2022 cross-sectional study covers the same population with MEDAS-based dietary assessment. The core hypothesis — that Mediterranean diet reduces inflammatory (CRP, IL-6, TNF-alpha) and lipid (LDL, blood pressure) markers in Long COVID — is largely anticipated by existing literature. The RCT design adds some methodological value over the observational BioICOPER studies, but this advantage alone is insufficient to claim high novelty. To be competitive, the researcher should substantially reframe the study around a mechanistic or subgroup angle not yet covered, such as microbiome pathways, autonomic dysfunction, or symptom-phenotype stratification, rather than proceeding with the current design as proposed.",
+    "databases_searched": [
+      "PubMed",
+      "Semantic Scholar"
+    ]
+  },
+  "paper_verification": {
+    "total_papers": 4,
+    "verified": 4,
+    "unverified": 0,
+    "verification_rate": "100.0%",
+    "papers": [
+      {
+        "verified": true,
+        "method": "Title search",
+        "doi": "10.3390/nu17040656",
+        "title": "Association of Mediterranean Diet with Cardiovascular Risk Factors and with Metabolic Syndrome in Subjects with Long COVID: BioICOPER Study",
+        "authors": [
+          "Suárez-Moreno",
+          "Gómez-Sánchez",
+          "Navarro-Caceres"
+        ],
+        "journal": "Nutrients",
+        "year": "2025",
+        "reason": "Verified via title search (similarity: 94%)"
+      },
+      {
+        "verified": true,
+        "method": "Title search",
+        "doi": "10.1007/s13679-022-00475-z",
+        "title": "From the Ketogenic Diet to the Mediterranean Diet: The Potential Dietary Therapy in Patients with Obesity after CoVID-19 Infection (Post CoVID Syndrome)",
+        "authors": [
+          "Barrea",
+          "Vetrani",
+          "Caprio"
+        ],
+        "journal": "Current Obesity Reports",
+        "year": "2022",
+        "reason": "Verified via title search (similarity: 95%)"
+      },
+      {
+        "verified": true,
+        "method": "Title search",
+        "doi": "10.1136/bmjnph-2023-000790",
+        "title": "Evaluation of a 4-week interdisciplinary primary care cardiovascular health programme: impact on knowledge, Mediterranean Diet adherence and biomarkers",
+        "authors": [
+          "Mosher",
+          "Bizerra",
+          "Davies"
+        ],
+        "journal": "BMJ Nutrition, Prevention &amp; Health",
+        "year": "2024",
+        "reason": "Verified via title search (similarity: 94%)"
+      },
+      {
+        "verified": true,
+        "method": "Title search",
+        "doi": "10.3390/nu17203226",
+        "title": "Relationship of Mediterranean Diet and Its Components with Parameters of Structure, Vascular Function, and Vascular Aging in Subjects Diagnosed with Long COVID: BioICOPER Study",
+        "authors": [
+          "Navarro-Cáceres",
+          "Gómez-Sánchez",
+          "Arroyo-Romero"
+        ],
+        "journal": "Nutrients",
+        "year": "2025",
+        "reason": "Verified via title search (similarity: 95%)"
+      }
+    ]
+  },
+  "innovation_fields_verification": {
+    "total_fields": 4,
+    "grounded": 2,
+    "ungrounded": 2,
+    "fields": [
+      {
+        "field": "Gut microbiome mediation analysis: Investigate whether the Mediterranean diet's effect on cardiovascular risk markers in Long COVID patients is mediated by specific gut microbiome composition changes, which none of the found papers measure or address as a mechanistic pathway.",
+        "grounded": false,
+        "supporting_papers": [],
+        "confidence": 92,
+        "reason": "The suggestion correctly identifies that none of the listed papers measure gut microbiome composition as a mechanistic pathway, but the innovation claim itself is not derived from evidence within those papers — it is an externally introduced hypothesis not grounded in any content found in the listed studies."
+      },
+      {
+        "field": "Longitudinal dose-response relationship: Rather than a binary Mediterranean vs. Western diet comparison, design the intervention around quantified adherence tiers (low/moderate/high MEDAS scores) to establish a dose-response curve for inflammatory marker reduction specifically in Long COVID, an angl",
+        "grounded": false,
+        "supporting_papers": [],
+        "confidence": 0,
+        "reason": "Verification failed"
+      },
+      {
+        "field": "Stratification by Long COVID symptom phenotype: Examine whether the cardiovascular benefit of the Mediterranean diet differs across distinct Long COVID symptom clusters (e.g., primarily neurological vs. cardiopulmonary vs. fatigue-dominant), as none of the identified papers segment outcomes by sympt",
+        "grounded": true,
+        "supporting_papers": [
+          "Association of Mediterranean Diet with Cardiovascular Risk Factors and with Metabolic Syndrome in Subjects with Long COVID: BioICOPER Study.",
+          "Relationship of Mediterranean Diet and Its Components with Parameters of Structure, Vascular Function, and Vascular Aging in Subjects Diagnosed with Long COVID: BioICOPER Study."
+        ],
+        "confidence": 78,
+        "reason": "The two BioICOPER papers study Mediterranean diet effects in Long COVID populations without segmenting outcomes by symptom subtype clusters, making the gap identification reasonable, though the suggestion extrapolates beyond what the papers explicitly state by naming specific phenotype categories (neurological, cardiopulmonary, fatigue-dominant) not discussed in the listed papers."
+      },
+      {
+        "field": "Autonomic nervous system and vascular aging co-measurement: Incorporate heart rate variability and arterial stiffness indices alongside the inflammatory and lipid markers to capture autonomic dysfunction — a documented Long COVID feature not combined with dietary intervention measurement in the pape",
+        "grounded": true,
+        "supporting_papers": [
+          "Relationship of Mediterranean Diet and Its Components with Parameters of Structure, Vascular Function, and Vascular Aging in Subjects Diagnosed with Long COVID: BioICOPER Study."
+        ],
+        "confidence": 72,
+        "reason": "Paper 4 confirms vascular structure and aging measurement in Long COVID with Mediterranean Diet context, and the gap claim — that HRV and autonomic dysfunction metrics are absent from dietary intervention studies in these papers — is a reasonable inference, though the suggestion slightly overstates certainty about autonomic dysfunction being a 'documented Long COVID feature' without direct citation support from the listed papers."
+      }
+    ]
+  },
+  "quality_flags": [
+    {
+      "severity": "WARNING",
+      "flag": "UNGROUNDED_SUGGESTION",
+      "detail": "Suggestion not clearly grounded: Gut microbiome mediation analysis: Investigate whether the Mediterranean diet's "
+    },
+    {
+      "severity": "WARNING",
+      "flag": "UNGROUNDED_SUGGESTION",
+      "detail": "Suggestion not clearly grounded: Longitudinal dose-response relationship: Rather than a binary Mediterranean vs. "
+    }
+  ]
+}

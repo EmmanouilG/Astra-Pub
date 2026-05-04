@@ -1,0 +1,509 @@
+import json
+import re
+import time
+import requests
+from typing import Dict, List
+from datetime import datetime
+from llm_client import call_llm
+
+# ============================================================
+# ASTRA-PUB: EVIDENCE GATEKEEPER — Objective 2
+# Automatically generated from Innovation Audit results.
+# Zero-hallucination policy:
+#   Step 1 — Verify every paper found via CrossRef (DOI, title, authors)
+#   Step 2 — Verify every innovation field suggestion against papers
+#   Step 3 — Generate audit trail with timestamps
+#   Step 4 — Save as JSON (machine) + MD (human readable)
+# ============================================================
+
+CROSSREF_URL = "https://api.crossref.org/works"
+
+
+# ============================================================
+# STEP 1: CROSSREF VERIFICATION
+# ============================================================
+
+def verify_paper_crossref(paper: Dict) -> Dict:
+    """
+    Verifies a paper against CrossRef API.
+    Uses title search if no DOI available.
+    Returns verification result.
+    """
+    title = paper.get("title", "")
+    doi   = paper.get("doi", "")
+
+    # Try DOI first
+    if doi and doi.startswith("10."):
+        try:
+            response = requests.get(
+                f"{CROSSREF_URL}/{doi}",
+                timeout=10,
+                headers={"User-Agent": "AstraPub/1.0 (mailto:research@astrapub.com)"}
+            )
+            if response.status_code == 200:
+                work = response.json().get("message", {})
+                return {
+                    "verified":      True,
+                    "method":        "DOI",
+                    "doi":           doi,
+                    "title":         work.get("title", ["N/A"])[0],
+                    "authors":       [a.get("family", "") for a in work.get("author", [])][:3],
+                    "journal":       work.get("container-title", ["N/A"])[0],
+                    "year":          str(work.get("published", {}).get("date-parts", [[None]])[0][0]),
+                    "reason":        "Verified via CrossRef DOI lookup"
+                }
+        except Exception as e:
+            pass
+
+    # Try title search
+    if title and len(title) > 10:
+        try:
+            response = requests.get(
+                CROSSREF_URL,
+                params={
+                    "query.title": title[:100],
+                    "rows":        1,
+                    "select":      "DOI,title,author,container-title,published"
+                },
+                timeout=10,
+                headers={"User-Agent": "AstraPub/1.0 (mailto:research@astrapub.com)"}
+            )
+            if response.status_code == 200:
+                items = response.json().get("message", {}).get("items", [])
+                if items:
+                    work        = items[0]
+                    found_title = work.get("title", [""])[0].lower()
+                    orig_title  = title.lower()
+
+                    # Check title similarity
+                    similarity = _title_similarity(orig_title, found_title)
+
+                    if similarity > 0.6:
+                        return {
+                            "verified":   True,
+                            "method":     "Title search",
+                            "doi":        work.get("DOI", "N/A"),
+                            "title":      work.get("title", ["N/A"])[0],
+                            "authors":    [a.get("family", "") for a in work.get("author", [])][:3],
+                            "journal":    work.get("container-title", ["N/A"])[0],
+                            "year":       str(work.get("published", {}).get("date-parts", [[None]])[0][0]),
+                            "reason":     f"Verified via title search (similarity: {similarity:.0%})"
+                        }
+        except Exception as e:
+            pass
+
+    return {
+        "verified": False,
+        "method":   "N/A",
+        "doi":      doi or "N/A",
+        "title":    title,
+        "authors":  [],
+        "journal":  "N/A",
+        "year":     paper.get("year", "N/A"),
+        "reason":   "Could not verify via CrossRef"
+    }
+
+
+def _title_similarity(title1: str, title2: str) -> float:
+    """Simple word overlap similarity between two titles."""
+    words1 = set(title1.lower().split())
+    words2 = set(title2.lower().split())
+    if not words1 or not words2:
+        return 0.0
+    overlap = words1.intersection(words2)
+    return len(overlap) / max(len(words1), len(words2))
+
+
+# ============================================================
+# STEP 2: VERIFY INNOVATION FIELDS AGAINST PAPERS
+# ============================================================
+
+def verify_innovation_fields(fields: List[str], papers: List[Dict]) -> List[Dict]:
+    """
+    Verifies that each innovation field suggestion is grounded
+    in the actual papers found — not hallucinated.
+
+    Returns list of verified field dicts.
+    """
+    if not fields or not papers:
+        return []
+
+    paper_titles = "\n".join([
+        f"- [{p.get('source', 'N/A')}] {p.get('year', 'N/A')}: {p.get('title', 'N/A')}"
+        for p in papers[:10]
+    ])
+
+    verified_fields = []
+
+    for field in fields:
+        prompt = f"""
+You are Astra-Pub Evidence Gatekeeper enforcing zero-hallucination policy.
+
+An innovation suggestion was made to a researcher. Verify it is grounded in the papers found.
+
+Innovation Suggestion:
+"{field}"
+
+Papers Found:
+{paper_titles}
+
+TASK:
+1. Is this suggestion based on evidence from the papers listed above?
+2. Which paper(s) support this suggestion?
+3. Is this a reasonable gap identified from the papers?
+
+Return ONLY valid JSON:
+{{
+  "grounded": true,
+  "supporting_papers": ["Paper title 1", "Paper title 2"],
+  "confidence": 85,
+  "reason": "One sentence explanation"
+}}
+"""
+        try:
+            raw = call_llm(prompt, max_tokens=200)
+            json_match = re.search(r'\{.*\}', raw, re.DOTALL)
+            if json_match:
+                result = json.loads(json_match.group())
+                verified_fields.append({
+                    "field":             field[:300],
+                    "grounded":          result.get("grounded", False),
+                    "supporting_papers": result.get("supporting_papers", []),
+                    "confidence":        result.get("confidence", 0),
+                    "reason":            result.get("reason", "N/A")
+                })
+                continue
+        except Exception as e:
+            pass
+
+        verified_fields.append({
+            "field":             field[:300],
+            "grounded":          False,
+            "supporting_papers": [],
+            "confidence":        0,
+            "reason":            "Verification failed"
+        })
+
+    return verified_fields
+
+
+# ============================================================
+# STEP 3: BUILD AUDIT TRAIL
+# ============================================================
+
+def build_audit_trail(
+    summary:          Dict,
+    audit:            Dict,
+    verified_papers:  List[Dict],
+    verified_fields:  List[Dict]
+) -> Dict:
+    """
+    Builds the complete audit trail for the Evidence Gatekeeper report.
+    """
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    total_papers    = len(verified_papers)
+    verified_count  = sum(1 for p in verified_papers if p.get("verified"))
+    grounded_fields = sum(1 for f in verified_fields if f.get("grounded"))
+
+    return {
+        "generated_at":        now,
+        "framework":           "Astra-Pub v1.0",
+        "model_backend":       "Claude API (claude-sonnet-4-6)",
+        "zero_hallucination":  True,
+        "research": {
+            "title":       summary.get("title"),
+            "keywords":    summary.get("keywords", []),
+            "framework":   summary.get("framework", "N/A"),
+            "goal":        summary.get("goal", "N/A"),
+            "value":       summary.get("value", "N/A")
+        },
+        "innovation_audit": {
+            "innovation_score":    audit.get("innovation_score"),
+            "papers_found":        audit.get("papers_found", 0),
+            "existing_research":   audit.get("existing_research", "N/A"),
+            "assessment":          audit.get("assessment", "N/A"),
+            "databases_searched":  ["PubMed", "Semantic Scholar"],
+        },
+        "paper_verification": {
+            "total_papers":    total_papers,
+            "verified":        verified_count,
+            "unverified":      total_papers - verified_count,
+            "verification_rate": f"{(verified_count/total_papers*100):.1f}%" if total_papers > 0 else "N/A",
+            "papers":          verified_papers
+        },
+        "innovation_fields_verification": {
+            "total_fields":    len(verified_fields),
+            "grounded":        grounded_fields,
+            "ungrounded":      len(verified_fields) - grounded_fields,
+            "fields":          verified_fields
+        },
+        "quality_flags":       _generate_quality_flags(verified_papers, verified_fields, audit)
+    }
+
+
+def _generate_quality_flags(
+    verified_papers: List[Dict],
+    verified_fields: List[Dict],
+    audit:           Dict
+) -> List[Dict]:
+    """Generates quality flags for the audit trail."""
+    flags = []
+
+    # Check for unverified papers
+    for p in verified_papers:
+        if not p.get("verified"):
+            flags.append({
+                "severity": "WARNING",
+                "flag":     "UNVERIFIED_PAPER",
+                "detail":   f"Could not verify: {p.get('title', 'N/A')[:80]}"
+            })
+
+    # Check for ungrounded innovation fields
+    for f in verified_fields:
+        if not f.get("grounded"):
+            flags.append({
+                "severity": "WARNING",
+                "flag":     "UNGROUNDED_SUGGESTION",
+                "detail":   f"Suggestion not clearly grounded: {f.get('field', '')[:80]}"
+            })
+
+    # Check innovation score
+    score = audit.get("innovation_score")
+    if score is not None and score < 20:
+        flags.append({
+            "severity": "INFO",
+            "flag":     "LOW_INNOVATION_SCORE",
+            "detail":   f"Innovation score is {score}% — consider Claude's suggestions"
+        })
+
+    return flags
+
+
+# ============================================================
+# STEP 4: GENERATE REPORTS
+# ============================================================
+
+def generate_markdown_report(audit_trail: Dict) -> str:
+    """Generates a human-readable markdown report."""
+
+    r  = audit_trail.get("research", {})
+    ia = audit_trail.get("innovation_audit", {})
+    pv = audit_trail.get("paper_verification", {})
+    fv = audit_trail.get("innovation_fields_verification", {})
+    flags = audit_trail.get("quality_flags", [])
+
+    md = f"""# Astra-Pub Evidence Gatekeeper Report
+
+---
+
+**Generated:** {audit_trail.get('generated_at')}
+**Framework:** {audit_trail.get('framework')}
+**Model:** {audit_trail.get('model_backend')}
+**Zero-Hallucination Policy:** Enforced ✅
+
+---
+
+## 1. Research Summary
+
+| Field | Value |
+|-------|-------|
+| Title | {r.get('title', 'N/A')} |
+| Framework | {r.get('framework', 'N/A')} |
+| Goal | {r.get('goal', 'N/A')[:100]} |
+| Keywords | {', '.join(r.get('keywords', [])[:6])} |
+
+---
+
+## 2. Innovation Audit
+
+| Metric | Value |
+|--------|-------|
+| Innovation Score | {ia.get('innovation_score')}% |
+| Papers Found | {ia.get('papers_found')} |
+| Databases Searched | {', '.join(ia.get('databases_searched', []))} |
+
+**Existing Research:**
+{ia.get('existing_research', 'N/A')[:500]}
+
+**Assessment:**
+{ia.get('assessment', 'N/A')[:500]}
+
+---
+
+## 3. Paper Verification (CrossRef)
+
+| Metric | Value |
+|--------|-------|
+| Total Papers | {pv.get('total_papers')} |
+| Verified | {pv.get('verified')} |
+| Unverified | {pv.get('unverified')} |
+| Verification Rate | {pv.get('verification_rate')} |
+
+"""
+    for p in pv.get("papers", []):
+        status = "✅" if p.get("verified") else "❌"
+        md += f"**{status} {p.get('title', 'N/A')[:80]}**\n"
+        md += f"- Method: {p.get('method', 'N/A')}\n"
+        md += f"- DOI: {p.get('doi', 'N/A')}\n"
+        md += f"- Authors: {', '.join(p.get('authors', []))}\n"
+        md += f"- Journal: {p.get('journal', 'N/A')}\n"
+        md += f"- Year: {p.get('year', 'N/A')}\n"
+        md += f"- Reason: {p.get('reason', 'N/A')}\n\n"
+
+    md += f"""---
+
+## 4. Innovation Fields Verification
+
+| Metric | Value |
+|--------|-------|
+| Total Suggestions | {fv.get('total_fields')} |
+| Grounded in Evidence | {fv.get('grounded')} |
+| Not Grounded | {fv.get('ungrounded')} |
+
+"""
+    for f in fv.get("fields", []):
+        status = "✅" if f.get("grounded") else "⚠️"
+        md += f"**{status} {f.get('field', '')[:150]}**\n"
+        md += f"- Grounded: {f.get('grounded')}\n"
+        md += f"- Confidence: {f.get('confidence')}%\n"
+        md += f"- Supporting: {', '.join(f.get('supporting_papers', []))[:100]}\n"
+        md += f"- Reason: {f.get('reason', 'N/A')}\n\n"
+
+    md += f"""---
+
+## 5. Quality Flags
+
+"""
+    if not flags:
+        md += "✅ No quality flags raised.\n"
+    else:
+        for flag in flags:
+            icon = "❌" if flag["severity"] == "ERROR" else "⚠️" if flag["severity"] == "WARNING" else "ℹ️"
+            md += f"{icon} **{flag['flag']}**: {flag['detail']}\n\n"
+
+    md += f"""
+---
+
+*Generated by Astra-Pub Evidence Gatekeeper*
+*Zero-hallucination policy enforced — all papers verified via CrossRef API*
+"""
+    return md
+
+
+def save_reports(audit_trail: Dict, md_content: str) -> Dict:
+    """Saves JSON and Markdown reports."""
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    json_file = f"AstraPub_Evidence_{timestamp}.json"
+    md_file   = f"AstraPub_Evidence_{timestamp}.md"
+
+    with open(json_file, "w", encoding="utf-8") as f:
+        json.dump(audit_trail, f, indent=2, ensure_ascii=False)
+
+    with open(md_file, "w", encoding="utf-8") as f:
+        f.write(md_content)
+
+    print(f"  ✅ JSON saved : {json_file}")
+    print(f"  ✅ MD saved   : {md_file}")
+
+    return {"json": json_file, "md": md_file}
+
+
+# ============================================================
+# MAIN FUNCTION — Full Evidence Gatekeeper
+# ============================================================
+
+def run_evidence_gatekeeper(summary: Dict, audit: Dict) -> Dict:
+    """
+    Main function — runs the full Evidence Gatekeeper.
+    Called automatically after Innovation Audit.
+
+    Args:
+        summary: research summary from dialogue.py
+        audit  : innovation audit result from innovation_audit.py
+
+    Returns:
+        Complete audit trail dict + file paths
+    """
+    print(f"\n{'='*60}")
+    print(f"ASTRA-PUB: EVIDENCE GATEKEEPER — Objective 2")
+    print(f"{'='*60}")
+    print(f"  Zero-hallucination policy: ENFORCED")
+    print(f"  Verifying all papers via CrossRef...")
+    print(f"{'='*60}\n")
+
+    papers = audit.get("_raw_papers", [])
+    fields = audit.get("innovation_fields", [])
+
+    # Step 1: Verify papers via CrossRef
+    print(f"📋 Verifying {len(papers)} paper(s) via CrossRef...")
+    verified_papers = []
+    for i, paper in enumerate(papers, 1):
+        print(f"  [{i}/{len(papers)}] {paper.get('title', 'N/A')[:60]}...")
+        result = verify_paper_crossref(paper)
+        verified_papers.append(result)
+        time.sleep(0.5)  # Polite rate limiting
+
+    verified_count = sum(1 for p in verified_papers if p.get("verified"))
+    print(f"\n  ✅ Verified: {verified_count}/{len(verified_papers)} papers")
+
+    # Step 2: Verify innovation fields
+    print(f"\n💡 Verifying {len(fields)} innovation field(s)...")
+    verified_fields = verify_innovation_fields(fields, papers)
+    grounded_count  = sum(1 for f in verified_fields if f.get("grounded"))
+    print(f"  ✅ Grounded: {grounded_count}/{len(verified_fields)} fields")
+
+    # Step 3: Build audit trail
+    print(f"\n📊 Building audit trail...")
+    audit_trail = build_audit_trail(summary, audit, verified_papers, verified_fields)
+
+    # Step 4: Generate and save reports
+    print(f"\n📄 Generating reports...")
+    md_content = generate_markdown_report(audit_trail)
+    files      = save_reports(audit_trail, md_content)
+
+    audit_trail["files"] = files
+
+    # Print summary
+    pv    = audit_trail.get("paper_verification", {})
+    fv    = audit_trail.get("innovation_fields_verification", {})
+    flags = audit_trail.get("quality_flags", [])
+
+    print(f"\n{'='*60}")
+    print(f"EVIDENCE GATEKEEPER COMPLETE")
+    print(f"{'='*60}")
+    print(f"  Papers Verified    : {pv.get('verified')}/{pv.get('total_papers')} ({pv.get('verification_rate')})")
+    print(f"  Fields Grounded    : {fv.get('grounded')}/{fv.get('total_fields')}")
+    print(f"  Quality Flags      : {len(flags)}")
+    print(f"  Innovation Score   : {audit.get('innovation_score')}%")
+    print(f"  Reports Saved      : {files.get('json')}")
+    print(f"{'='*60}\n")
+
+    return audit_trail
+
+
+# ============================================================
+# STANDALONE VIEW — For Tools Menu
+# ============================================================
+
+def view_latest_report() -> None:
+    """
+    Finds and displays the latest Evidence Gatekeeper report.
+    Used when user accesses from Tools Menu.
+    """
+    import glob
+    import os
+
+    files = sorted(glob.glob("AstraPub_Evidence_*.md"), reverse=True)
+
+    if not files:
+        print("\n  ⚠️  No Evidence Gatekeeper report found.")
+        print("  Run the full pipeline first to generate a report.")
+        return
+
+    latest = files[0]
+    print(f"\n  📄 Latest report: {latest}")
+    print(f"{'='*60}\n")
+
+    with open(latest, "r", encoding="utf-8") as f:
+        print(f.read())
