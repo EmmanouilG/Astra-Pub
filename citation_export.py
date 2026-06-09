@@ -1,0 +1,219 @@
+"""
+ASTRA-PUB: CITATION EXPORT MODULE
+Generates a single-sheet "Verified Citations" Excel workbook from the
+Evidence Gatekeeper audit trail (Objective 2 deliverable).
+
+Columns:
+    #, Title, Authors, Journal, Year, DOI, Source Database,
+    Verified, Verification Method
+
+The workbook is self-documenting: a small header block records the
+research title, generation timestamp, and verification rate so an
+examiner can read the file standalone.
+"""
+
+import io
+from datetime import datetime
+from typing import Dict, List, Optional
+
+from openpyxl import Workbook
+from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+from openpyxl.utils import get_column_letter
+
+
+# Column order for the citations table
+COLUMNS = [
+    "#",
+    "Title",
+    "Authors",
+    "Journal",
+    "Year",
+    "DOI",
+    "Source Database",
+    "Verified",
+    "Verification Method",
+]
+
+
+def _source_list(audit_trail: Dict) -> List[str]:
+    """
+    Return source databases as a list, positionally aligned with the
+    verified papers.
+
+    We map by INDEX, not by title: verify_paper_crossref may replace a
+    paper's title with CrossRef's official title, so title matching is
+    unreliable. The gatekeeper builds the verified list in the same order
+    as _raw_papers, so position N corresponds to the same paper.
+    """
+    raw_papers = audit_trail.get("_raw_papers", [])
+    return [p.get("source", "N/A") for p in raw_papers]
+
+
+def build_citations_workbook(audit_trail: Dict, raw_papers: Optional[List[Dict]] = None) -> Workbook:
+    """
+    Build an openpyxl Workbook of verified citations from a gatekeeper
+    audit trail.
+
+    Args:
+        audit_trail: the dict returned by run_evidence_gatekeeper(...)
+        raw_papers : optional original search papers (with `source`),
+                     used to attach the source database to each row.
+                     If not given, we try audit_trail["_raw_papers"].
+
+    Returns:
+        openpyxl Workbook (caller saves it to disk or a buffer)
+    """
+    research   = audit_trail.get("research", {})
+    pv         = audit_trail.get("paper_verification", {})
+    papers     = pv.get("papers", [])
+
+    # Build a positional list of source databases (index-aligned with papers).
+    # Prefer explicitly passed raw_papers; otherwise read from the audit trail.
+    if raw_papers:
+        source_by_index = [p.get("source", "N/A") for p in raw_papers]
+    else:
+        source_by_index = _source_list(audit_trail)
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Verified Citations"
+
+    # ---- Styles ----
+    title_font   = Font(bold=True, size=14, color="1F3864")
+    meta_font    = Font(size=10, color="595959")
+    header_font  = Font(bold=True, color="FFFFFF")
+    header_fill  = PatternFill("solid", fgColor="1F3864")
+    verified_fill   = PatternFill("solid", fgColor="E2EFDA")  # light green
+    unverified_fill = PatternFill("solid", fgColor="FCE4E4")  # light red
+    thin = Side(style="thin", color="BFBFBF")
+    border = Border(left=thin, right=thin, top=thin, bottom=thin)
+    wrap_top = Alignment(vertical="top", wrap_text=True)
+
+    # ---- Header block (rows 1-4) ----
+    ws["A1"] = "Astra-Pub — Verified Citations"
+    ws["A1"].font = title_font
+
+    ws["A2"] = f"Research: {research.get('title', 'N/A')}"
+    ws["A2"].font = meta_font
+
+    generated = audit_trail.get("generated_at") or datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    rate = pv.get("verification_rate", "N/A")
+    verified_n = pv.get("verified", 0)
+    total_n = pv.get("total_papers", len(papers))
+    ws["A3"] = f"Generated: {generated}    |    Verified: {verified_n}/{total_n} ({rate})"
+    ws["A3"].font = meta_font
+
+    ws["A4"] = "Citations verified against CrossRef (DOI / title). 'Source Database' is where the record was found."
+    ws["A4"].font = meta_font
+
+    # ---- Table header (row 6) ----
+    header_row = 6
+    for col_idx, col_name in enumerate(COLUMNS, start=1):
+        cell = ws.cell(row=header_row, column=col_idx, value=col_name)
+        cell.font = header_font
+        cell.fill = header_fill
+        cell.border = border
+        cell.alignment = Alignment(vertical="center", horizontal="center", wrap_text=True)
+
+    # ---- Data rows ----
+    row = header_row + 1
+    for i, p in enumerate(papers, start=1):
+        title    = p.get("title", "N/A")
+        authors  = ", ".join(p.get("authors", [])) if p.get("authors") else "N/A"
+        journal  = p.get("journal", "N/A")
+        year     = p.get("year", "N/A")
+        doi      = p.get("doi", "N/A")
+        verified = "Yes" if p.get("verified") else "No"
+        method   = p.get("method", "N/A")
+        # i is 1-based; the positional source list is 0-based
+        source   = source_by_index[i - 1] if (i - 1) < len(source_by_index) else "N/A"
+
+        values = [i, title, authors, journal, year, doi, source, verified, method]
+        for col_idx, val in enumerate(values, start=1):
+            cell = ws.cell(row=row, column=col_idx, value=val)
+            cell.border = border
+            cell.alignment = wrap_top
+
+        # Shade the whole row green/red by verification status
+        fill = verified_fill if p.get("verified") else unverified_fill
+        for col_idx in range(1, len(COLUMNS) + 1):
+            ws.cell(row=row, column=col_idx).fill = fill
+
+        row += 1
+
+    # ---- Column widths ----
+    widths = [5, 50, 28, 28, 8, 26, 18, 10, 18]
+    for col_idx, w in enumerate(widths, start=1):
+        ws.column_dimensions[get_column_letter(col_idx)].width = w
+
+    # Freeze the header row so the table scrolls under it
+    ws.freeze_panes = ws.cell(row=header_row + 1, column=1)
+
+    return wb
+
+
+def save_citations_excel(audit_trail: Dict, path: str, raw_papers: Optional[List[Dict]] = None) -> str:
+    """Build the workbook and save it to `path`. Returns the path."""
+    wb = build_citations_workbook(audit_trail, raw_papers=raw_papers)
+    wb.save(path)
+    return path
+
+
+def citations_excel_bytes(audit_trail: Dict, raw_papers: Optional[List[Dict]] = None) -> bytes:
+    """Build the workbook and return it as raw bytes (for HTTP download)."""
+    wb = build_citations_workbook(audit_trail, raw_papers=raw_papers)
+    buffer = io.BytesIO()
+    wb.save(buffer)
+    buffer.seek(0)
+    return buffer.read()
+
+
+# ============================================================
+# STANDALONE TEST — run `python citation_export.py`
+# ============================================================
+
+if __name__ == "__main__":
+    # Minimal fake audit trail to prove the Excel generates correctly,
+    # without needing the network.
+    fake_audit_trail = {
+        "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "research": {"title": "Mediterranean Diet and Cardiovascular Risk (TEST)"},
+        "_raw_papers": [
+            {"title": "Mediterranean diet and CVD outcomes", "source": "PubMed"},
+            {"title": "Olive oil RCT on blood pressure",      "source": "Scopus"},
+            {"title": "A made-up unverifiable paper",          "source": "Semantic Scholar"},
+        ],
+        "paper_verification": {
+            "total_papers": 3,
+            "verified": 2,
+            "unverified": 1,
+            "verification_rate": "66.7%",
+            "papers": [
+                {
+                    "verified": True, "method": "DOI",
+                    "doi": "10.1000/example1",
+                    "title": "Mediterranean diet and CVD outcomes",
+                    "authors": ["Smith", "Jones"],
+                    "journal": "Journal of Nutrition", "year": "2024",
+                },
+                {
+                    "verified": True, "method": "Title search",
+                    "doi": "10.1000/example2",
+                    "title": "Olive oil RCT on blood pressure",
+                    "authors": ["Garcia"],
+                    "journal": "Hypertension", "year": "2023",
+                },
+                {
+                    "verified": False, "method": "N/A",
+                    "doi": "N/A",
+                    "title": "A made-up unverifiable paper",
+                    "authors": [],
+                    "journal": "N/A", "year": "N/A",
+                },
+            ],
+        },
+    }
+
+    out = save_citations_excel(fake_audit_trail, "TEST_verified_citations.xlsx")
+    print(f"OK: wrote {out}")
+    print("Open it in Excel to verify formatting and data.")

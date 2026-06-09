@@ -1,0 +1,45 @@
+{
+  "generated_at": "2026-06-09 21:50:17",
+  "framework": "Astra-Pub v1.0",
+  "model_backend": "Claude API (claude-sonnet-4-6)",
+  "zero_hallucination": true,
+  "research": {
+    "title": "The Effect of Mediterranean Diet on Cardiovascular Disease Risk in Adults: A Systematic Review",
+    "keywords": [
+      "Mediterranean diet",
+      "cardiovascular disease risk",
+      "LDL cholesterol",
+      "blood pressure",
+      "BMI",
+      "dietary adherence",
+      "randomised controlled trials"
+    ],
+    "framework": "",
+    "goal": "To synthesise evidence from RCTs and cohort studies on the impact of Mediterranean diet adherence on cardiovascular risk markers to inform dietary guidelines.",
+    "value": "Provides an evidence-based synthesis to support or update dietary guidelines for cardiovascular disease prevention in middle-aged to older adults."
+  },
+  "innovation_audit": {
+    "innovation_score": 22,
+    "papers_found": 29,
+    "existing_research": "The papers found reveal substantial existing research that directly overlaps with the proposed systematic review. Multiple 2025-2026 studies already examine Mediterranean diet effects on cardiovascular risk markers including LDL cholesterol, blood pressure, and BMI. Paper 1 directly reviews landmark trials (PREDIMED, CORDIOPREV, Lyon Diet Heart Study) on Mediterranean diet and cardiovascular protection. Paper 2 explicitly investigates Mediterranean diet adherence and its association with lipid profiles including atherogenic indices. Paper 4 examines Mediterranean diet adherence and lipidemic control in adults. Paper 5 is a randomised controlled trial on cardiovascular effects of a Mediterranean diet component (EVOO) measuring cardiovascular risk markers. Paper 3 covers nutritional interventions and metabolic syndrome risk markers in older adults via controlled trials. Paper 8 is itself a systematic review and meta-analysis on Mediterranean diet interventions. Collectively, these papers demonstrate that systematic reviews, RCTs, and cohort-style observational studies on Mediterranean diet and cardiovascular risk markers (LDL, blood pressure, BMI) in adults are already well-published and recently updated, including at least one direct systematic review with meta-analysis (Paper 8) published in the same research period.",
+    "assessment": "The proposed systematic review is a well-trodden research area with significant overlap with already-published literature. The papers found include at least one directly competing systematic review and meta-analysis on Mediterranean diet interventions (Paper 8, 2026), multiple RCTs measuring the same cardiovascular markers (LDL, blood pressure, BMI), and several observational and cohort-style studies on Mediterranean diet adherence and lipidemic or cardiovascular outcomes. The research goal of synthesising RCT and cohort evidence to inform dietary guidelines closely mirrors what these existing studies already accomplish. As proposed, this systematic review would likely be considered redundant by peer reviewers unless it introduces a clearly differentiated angle — such as a specific subpopulation, a novel mechanistic endpoint, or an underexplored moderating variable. The researcher is strongly advised to reframe the scope around one of the specific innovative angles suggested above to achieve meaningful academic contribution.",
+    "databases_searched": [
+      "PubMed",
+      "Semantic Scholar"
+    ]
+  },
+  "paper_verification": {
+    "total_papers": 0,
+    "verified": 0,
+    "unverified": 0,
+    "verification_rate": "N/A",
+    "papers": []
+  },
+  "innovation_fields_verification": {
+    "total_fields": 0,
+    "grounded": 0,
+    "ungrounded": 0,
+    "fields": []
+  },
+  "quality_flags": []
+}

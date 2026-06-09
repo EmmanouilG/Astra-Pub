@@ -1,0 +1,619 @@
+'use client'
+import { useState, useEffect, useRef } from 'react'
+import { useRouter } from 'next/navigation'
+import {
+  getResearch,
+  saveStepData,
+  markStepComplete,
+  saveStepReview,
+} from '../lib/researchStore'
+
+function EditableList({ label, items, onSave, addLabel, hint }) {
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft]     = useState([...items])
+  const [newItem, setNewItem] = useState('')
+
+  const addItem = () => {
+    const t = newItem.trim()
+    if (!t) return
+    setDraft(p => [...p, t])
+    setNewItem('')
+  }
+  const remove = (i) => setDraft(p => p.filter((_, idx) => idx !== i))
+  const save   = () => { onSave(draft.filter(Boolean)); setEditing(false) }
+
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between">
+        <p className="text-xs font-medium text-gray-400">{label} ({items.length})</p>
+        {!editing && (
+          <button onClick={() => { setDraft([...items]); setEditing(true) }}
+            className="text-xs text-blue-500 hover:text-blue-300 transition">Edit</button>
+        )}
+      </div>
+      {editing ? (
+        <div className="space-y-2 bg-gray-800 rounded-xl p-4">
+          {hint && <p className="text-gray-500 text-xs mb-2">{hint}</p>}
+          {draft.map((item, i) => (
+            <div key={i} className="flex gap-2 items-start">
+              <p className="flex-1 text-gray-200 text-xs leading-relaxed bg-gray-700 rounded-lg px-3 py-2">{item}</p>
+              <button onClick={() => remove(i)} className="text-red-500 hover:text-red-300 text-xs mt-1.5 shrink-0">✕</button>
+            </div>
+          ))}
+          <div className="flex gap-2 mt-2">
+            <input value={newItem} onChange={e => setNewItem(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addItem() } }}
+              placeholder={addLabel}
+              className="flex-1 bg-gray-700 border border-gray-600 rounded-lg px-3 py-2 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
+            />
+            <button onClick={addItem}
+              className="bg-blue-600 hover:bg-blue-500 text-white text-xs px-3 py-2 rounded-lg transition">
+              Add
+            </button>
+          </div>
+          <div className="flex gap-2 pt-1">
+            <button onClick={save}
+              className="bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium px-4 py-1.5 rounded-lg transition">
+              Save
+            </button>
+            <button onClick={() => setEditing(false)}
+              className="text-gray-500 hover:text-white text-xs transition">
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-1.5">
+          {items.map((item, i) => (
+            <div key={i} className="flex gap-2 items-start bg-gray-800 rounded-lg px-3 py-2">
+              <span className="text-gray-600 text-xs shrink-0 mt-0.5">{i + 1}.</span>
+              <p className="text-gray-300 text-xs leading-relaxed">{item}</p>
+            </div>
+          ))}
+          {items.length === 0 && (
+            <p className="text-gray-600 text-xs italic px-3">None defined yet — click Edit to add</p>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function CountField({ label, value, onChange, hint, warning }) {
+  return (
+    <div className="space-y-1">
+      <label className="block text-xs font-medium text-gray-400">{label}</label>
+      <input type="number" min="0" value={value ?? ''}
+        onChange={e => onChange(parseInt(e.target.value) || 0)}
+        className="w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-blue-500"
+      />
+      {hint    && <p className="text-gray-500 text-xs">{hint}</p>}
+      {warning && <p className="text-yellow-400 text-xs">⚠ {warning}</p>}
+    </div>
+  )
+}
+
+export default function ScreeningPage() {
+  const [research, setResearch]           = useState(null)
+
+  // Criteria (pre-populated from PICO if available)
+  const [inclusionCriteria, setInclusionCriteria] = useState([])
+  const [exclusionCriteria, setExclusionCriteria] = useState([])
+
+  // Screening counts
+  const [titleAbstractScreened, setTitleAbstractScreened] = useState(0)
+  const [titleAbstractExcluded, setTitleAbstractExcluded] = useState(0)
+  const [fullTextAssessed, setFullTextAssessed]           = useState(0)
+  const [fullTextExcluded, setFullTextExcluded]           = useState(0)
+  const [finalIncluded, setFinalIncluded]                 = useState(0)
+
+  // Exclusion reasons
+  const [exclusionReasons, setExclusionReasons] = useState([])
+
+  // Screening tool
+  const [screeningTool, setScreeningTool] = useState('')
+  const [singleReviewer, setSingleReviewer] = useState(true)
+  const [notes, setNotes]                 = useState('')
+
+  const [checks, setChecks] = useState({
+    criteriaReviewed:   false,
+    titleAbstractDone:  false,
+    fullTextDone:       false,
+    reasonsRecorded:    false,
+    limitationAcknowledged: false,
+  })
+
+  const [reviewing, setReviewing]   = useState(false)
+  const [reviewResult, setReviewResult] = useState(null)
+  const [activeTab, setActiveTab]   = useState('criteria')
+
+  const router = useRouter()
+  const hasRun = useRef(false)
+
+  useEffect(() => {
+    if (hasRun.current) return
+    hasRun.current = true
+
+    const id = sessionStorage.getItem('active_research_id')
+    if (!id) { router.push('/'); return }
+
+    const r = getResearch(id)
+    if (!r) { router.push('/'); return }
+    setResearch(r)
+
+    // Restore saved screening data
+    if (r.data?.screening) {
+      const d = r.data.screening
+      setInclusionCriteria(d.inclusionCriteria || [])
+      setExclusionCriteria(d.exclusionCriteria || [])
+      setTitleAbstractScreened(d.titleAbstractScreened || 0)
+      setTitleAbstractExcluded(d.titleAbstractExcluded || 0)
+      setFullTextAssessed(d.fullTextAssessed || 0)
+      setFullTextExcluded(d.fullTextExcluded || 0)
+      setFinalIncluded(d.finalIncluded || 0)
+      setExclusionReasons(d.exclusionReasons || [])
+      setScreeningTool(d.screeningTool || '')
+      setSingleReviewer(d.singleReviewer ?? true)
+      setNotes(d.notes || '')
+      if (r.reviews?.[6]) setReviewResult(r.reviews[6])
+      return
+    }
+
+    // Pre-populate criteria from PICO
+    const pico = r.data?.pico
+    if (pico) {
+      setInclusionCriteria(generateInclusionFromPico(pico))
+    }
+
+    // Pre-populate counts from literature step
+    const lit = r.data?.literature
+    if (lit) {
+      setTitleAbstractScreened(lit.afterDedup || 0)
+    }
+  }, [])
+
+  const generateInclusionFromPico = (pico) => {
+    const criteria = []
+    if (pico.population)    criteria.push(`Studies involving: ${pico.population}`)
+    if (pico.intervention)  criteria.push(`Studies examining: ${pico.intervention}`)
+    if (pico.outcome)       criteria.push(`Studies reporting: ${pico.outcome}`)
+    criteria.push('Peer-reviewed journal articles')
+    criteria.push('Published in English')
+    return criteria
+  }
+
+  // ── Computed values ───────────────────────────────────────────
+  const afterTitleAbstract = titleAbstractScreened - titleAbstractExcluded
+  const afterFullText      = fullTextAssessed - fullTextExcluded
+
+  const flowConsistent =
+    afterTitleAbstract >= 0 &&
+    fullTextAssessed <= titleAbstractScreened &&
+    afterFullText >= 0 &&
+    finalIncluded <= fullTextAssessed
+
+  // ── Save ──────────────────────────────────────────────────────
+  const saveData = () => {
+    const id = sessionStorage.getItem('active_research_id')
+    if (!id) return
+    const data = {
+      inclusionCriteria,
+      exclusionCriteria,
+      titleAbstractScreened,
+      titleAbstractExcluded,
+      afterTitleAbstract,
+      fullTextAssessed,
+      fullTextExcluded,
+      afterFullText,
+      finalIncluded,
+      exclusionReasons,
+      screeningTool,
+      singleReviewer,
+      notes,
+    }
+    saveStepData(id, 'screening', data)
+    sessionStorage.setItem('screening', JSON.stringify(data))
+  }
+
+  const toggleCheck = (key) => {
+    setChecks(prev => ({ ...prev, [key]: !prev[key] }))
+    setReviewResult(null)
+  }
+
+  const allChecked = Object.values(checks).every(Boolean)
+  const hasMinData = inclusionCriteria.length > 0 &&
+    exclusionCriteria.length > 0 &&
+    titleAbstractScreened > 0 &&
+    finalIncluded >= 0
+
+  const canReview = allChecked && hasMinData && flowConsistent
+
+  // ── Claude review ─────────────────────────────────────────────
+  const requestReview = async () => {
+    setReviewing(true)
+    saveData()
+    const id = sessionStorage.getItem('active_research_id')
+    const r  = id ? getResearch(id) : null
+
+    const prompt = `You are a strict systematic review methodology expert following PRISMA 2020.
+Reviewing Step 6 (Screening & Eligibility).
+
+Research Title : ${r?.data?.setup?.title || 'Unknown'}
+Review Type    : ${r?.data?.setup?.reviewTypeLabel || 'Unknown'}
+
+Research Question: ${r?.data?.pico?.researchQuestion || 'Unknown'}
+
+Inclusion Criteria (${inclusionCriteria.length}):
+${inclusionCriteria.map((c, i) => `${i + 1}. ${c}`).join('\n') || 'None defined'}
+
+Exclusion Criteria (${exclusionCriteria.length}):
+${exclusionCriteria.map((c, i) => `${i + 1}. ${c}`).join('\n') || 'None defined'}
+
+Screening Flow:
+- Records after deduplication (entered screening): ${titleAbstractScreened}
+- Excluded at title/abstract stage: ${titleAbstractExcluded}
+- Records to full-text review: ${afterTitleAbstract}
+- Full-text articles assessed: ${fullTextAssessed}
+- Excluded at full-text stage: ${fullTextExcluded}
+- Final studies included: ${finalIncluded}
+
+Exclusion reasons recorded: ${exclusionReasons.length > 0 ? exclusionReasons.join('; ') : 'Not recorded'}
+Screening tool used: ${screeningTool || 'Not specified'}
+Single reviewer: ${singleReviewer ? 'Yes (limitation acknowledged)' : 'No (dual screening)'}
+
+Notes: ${notes || 'None'}
+
+Check per PRISMA 2020:
+1. Are inclusion criteria specific, operationalizable, and based on PICO?
+2. Are exclusion criteria justified and non-overlapping with inclusion?
+3. Were title/abstract and full-text screening done as two separate stages?
+4. Are reasons for full-text exclusion recorded? (PRISMA 2020 Item 17)
+5. Are the screening flow numbers mathematically consistent?
+6. Is the single reviewer limitation acknowledged? (required if applicable)
+7. Is the final number of included studies plausible for this review type?
+
+End with exactly one of:
+VERDICT: APPROVED
+VERDICT: NEEDS WORK`
+
+    try {
+      const res = await fetch('http://localhost:8000/review/step', {
+        method:  'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body:    JSON.stringify({ prompt })
+      })
+      const data   = await res.json()
+      const result = {
+        stepNumber: 6,
+        stepLabel:  'Screening & Eligibility',
+        verdict:    data.verdict,
+        feedback:   data.feedback,
+        timestamp:  Date.now(),
+      }
+      setReviewResult(result)
+      if (id) saveStepReview(id, 6, result)
+    } catch {
+      setReviewResult({ verdict: 'ERROR', feedback: 'Could not connect to API.', timestamp: Date.now() })
+    }
+    setReviewing(false)
+  }
+
+  const confirmComplete = () => {
+    saveData()
+    const id = sessionStorage.getItem('active_research_id')
+    if (id) markStepComplete(id, 6)
+    router.push('/quality')
+  }
+
+  return (
+    <main className="min-h-screen bg-gray-950 text-white px-4 py-10">
+      <div className="max-w-2xl mx-auto space-y-6">
+
+        <div>
+          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 6 of 9</p>
+          <h1 className="text-2xl font-bold mb-1">Screening & Eligibility</h1>
+          <p className="text-gray-400 text-sm">
+            Define your eligibility criteria, apply them in two stages (title/abstract then full-text),
+            and record the counts for your PRISMA flow diagram.
+          </p>
+        </div>
+
+        {/* Tabs */}
+        <div className="flex gap-2 flex-wrap">
+          {['criteria', 'screening counts', 'exclusion reasons'].map(tab => (
+            <button key={tab} onClick={() => setActiveTab(tab)}
+              className={`px-4 py-2 rounded-xl text-sm font-medium transition capitalize ${
+                activeTab === tab ? 'bg-blue-600 text-white' : 'bg-gray-900 text-gray-400 hover:text-white border border-gray-800'
+              }`}>
+              {tab}
+            </button>
+          ))}
+        </div>
+
+        {/* ── Criteria tab ── */}
+        {activeTab === 'criteria' && (
+          <div className="space-y-5">
+            <div className="bg-blue-950 border border-blue-800 rounded-xl px-4 py-3">
+              <p className="text-blue-300 text-xs leading-relaxed">
+                ✦ Criteria are pre-populated from your PICO (Step 2). Review and edit them —
+                they must be specific enough to apply to any candidate study.
+              </p>
+            </div>
+
+            <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6">
+              <EditableList
+                label="Inclusion Criteria"
+                items={inclusionCriteria}
+                onSave={v => { setInclusionCriteria(v); setReviewResult(null) }}
+                addLabel="Add inclusion criterion..."
+                hint="Each criterion must be operationalizable — apply it to any paper to decide yes/no."
+              />
+            </div>
+
+            <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6">
+              <EditableList
+                label="Exclusion Criteria"
+                items={exclusionCriteria}
+                onSave={v => { setExclusionCriteria(v); setReviewResult(null) }}
+                addLabel="Add exclusion criterion..."
+                hint="Must not overlap with inclusion criteria. Each criterion needs a clear justification."
+              />
+            </div>
+
+            {/* Screening tool */}
+            <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
+              <h2 className="text-sm font-medium text-white">Screening Setup</h2>
+              <div>
+                <label className="block text-xs text-gray-400 mb-1">Screening tool used</label>
+                <input type="text" value={screeningTool}
+                  onChange={e => setScreeningTool(e.target.value)}
+                  placeholder="e.g. Rayyan, Covidence, Excel, manual"
+                  className="w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
+                />
+              </div>
+              <div>
+                <p className="text-xs text-gray-400 mb-2">Number of reviewers</p>
+                <div className="flex gap-2">
+                  <button onClick={() => setSingleReviewer(true)}
+                    className={`flex-1 py-2.5 rounded-xl text-sm font-medium transition border ${
+                      singleReviewer ? 'bg-yellow-900 border-yellow-700 text-yellow-200' : 'bg-gray-800 border-gray-700 text-gray-400 hover:text-white'
+                    }`}>
+                    1 reviewer (thesis)
+                  </button>
+                  <button onClick={() => setSingleReviewer(false)}
+                    className={`flex-1 py-2.5 rounded-xl text-sm font-medium transition border ${
+                      !singleReviewer ? 'bg-green-900 border-green-700 text-green-200' : 'bg-gray-800 border-gray-700 text-gray-400 hover:text-white'
+                    }`}>
+                    2+ reviewers (standard)
+                  </button>
+                </div>
+                {singleReviewer && (
+                  <p className="text-yellow-400 text-xs mt-2">
+                    ⚠ Single-reviewer screening is a limitation that must be disclosed in your manuscript.
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ── Screening counts tab ── */}
+        {activeTab === 'screening counts' && (
+          <div className="space-y-5">
+            <div className="bg-gray-800 border border-gray-700 rounded-xl px-4 py-3">
+              <p className="text-gray-400 text-xs leading-relaxed">
+                These counts feed directly into your PRISMA flow diagram. They must be
+                mathematically consistent across all stages.
+              </p>
+            </div>
+
+            {/* Stage 1 */}
+            <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
+              <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">
+                Stage 1 — Title &amp; Abstract Screening
+              </p>
+              <CountField
+                label="Records screened (title & abstract)"
+                value={titleAbstractScreened}
+                onChange={v => { setTitleAbstractScreened(v); setReviewResult(null) }}
+                hint="Should equal records after deduplication from Step 5"
+              />
+              <CountField
+                label="Records excluded at title/abstract stage"
+                value={titleAbstractExcluded}
+                onChange={v => { setTitleAbstractExcluded(v); setReviewResult(null) }}
+              />
+              <div className="bg-gray-800 rounded-xl px-4 py-3 flex items-center justify-between">
+                <span className="text-gray-400 text-sm">Remaining for full-text review</span>
+                <span className={`font-bold text-lg ${afterTitleAbstract < 0 ? 'text-red-400' : 'text-white'}`}>
+                  {afterTitleAbstract}
+                </span>
+              </div>
+            </div>
+
+            {/* Stage 2 */}
+            <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
+              <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">
+                Stage 2 — Full-Text Eligibility
+              </p>
+              <CountField
+                label="Full-text articles assessed for eligibility"
+                value={fullTextAssessed}
+                onChange={v => { setFullTextAssessed(v); setReviewResult(null) }}
+                hint={`Should equal ${afterTitleAbstract} (records remaining after title/abstract screening)`}
+                warning={fullTextAssessed > afterTitleAbstract && afterTitleAbstract > 0 ? 'Cannot exceed records remaining from title/abstract screening' : ''}
+              />
+              <CountField
+                label="Full-text articles excluded"
+                value={fullTextExcluded}
+                onChange={v => { setFullTextExcluded(v); setReviewResult(null) }}
+              />
+              <div className="bg-gray-800 rounded-xl px-4 py-3 flex items-center justify-between">
+                <span className="text-gray-400 text-sm">Studies included in review</span>
+                <span className={`font-bold text-lg ${afterFullText < 0 ? 'text-red-400' : 'text-green-400'}`}>
+                  {afterFullText}
+                </span>
+              </div>
+            </div>
+
+            {/* Final count */}
+            <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-3">
+              <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">
+                Final — Included Studies
+              </p>
+              <CountField
+                label="Studies included in the final review"
+                value={finalIncluded}
+                onChange={v => { setFinalIncluded(v); setReviewResult(null) }}
+                hint="This is the number that enters your data extraction and synthesis"
+              />
+            </div>
+
+            {/* Consistency check */}
+            <div className={`rounded-xl px-4 py-3 text-xs ${
+              flowConsistent && titleAbstractScreened > 0
+                ? 'bg-green-950 border border-green-800 text-green-300'
+                : titleAbstractScreened === 0
+                ? 'bg-gray-800 border border-gray-700 text-gray-500'
+                : 'bg-red-950 border border-red-800 text-red-300'
+            }`}>
+              {titleAbstractScreened === 0
+                ? 'Enter your screening counts above.'
+                : flowConsistent
+                ? '✓ Screening counts are mathematically consistent.'
+                : '✕ Numbers are inconsistent — check each stage.'}
+            </div>
+          </div>
+        )}
+
+        {/* ── Exclusion reasons tab ── */}
+        {activeTab === 'exclusion reasons' && (
+          <div className="space-y-4">
+            <div className="bg-gray-800 border border-gray-700 rounded-xl px-4 py-3">
+              <p className="text-gray-400 text-xs leading-relaxed">
+                PRISMA 2020 Item 17 requires you to report the reasons for excluding
+                full-text articles. List each reason used during your full-text review.
+              </p>
+            </div>
+            <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6">
+              <EditableList
+                label="Full-text exclusion reasons"
+                items={exclusionReasons}
+                onSave={v => { setExclusionReasons(v); setReviewResult(null) }}
+                addLabel="Add exclusion reason..."
+                hint="e.g. 'Does not report the outcome of interest', 'Conference abstract only', 'Duplicate publication'"
+              />
+            </div>
+            <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6">
+              <label className="block text-xs text-gray-400 mb-2">Additional Notes</label>
+              <textarea value={notes} onChange={e => setNotes(e.target.value)} rows={3}
+                placeholder="Any observations or decisions made during the screening process..."
+                className="w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 resize-none"
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Checklist */}
+        {hasMinData && (
+          <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
+            <div>
+              <h2 className="text-sm font-medium text-white mb-1">Step 6 — Researcher Checklist</h2>
+              <p className="text-gray-500 text-xs">Confirm each item before requesting Claude's review.</p>
+            </div>
+            <div className="space-y-3">
+              {[
+                { key: 'criteriaReviewed',       label: `I have reviewed all ${inclusionCriteria.length} inclusion and ${exclusionCriteria.length} exclusion criteria — they are specific and operationalizable` },
+                { key: 'titleAbstractDone',       label: `Title/abstract screening is complete — ${titleAbstractScreened} screened, ${titleAbstractExcluded} excluded, ${afterTitleAbstract} to full-text` },
+                { key: 'fullTextDone',            label: `Full-text review is complete — ${fullTextAssessed} assessed, ${fullTextExcluded} excluded, ${finalIncluded} included` },
+                { key: 'reasonsRecorded',         label: `Reasons for full-text exclusion are recorded (${exclusionReasons.length} reasons) per PRISMA 2020 Item 17` },
+                { key: 'limitationAcknowledged',  label: singleReviewer
+                    ? 'I acknowledge the single-reviewer limitation and will disclose it in my manuscript'
+                    : 'Dual screening was conducted — inter-rater reliability will be reported' },
+              ].map(item => (
+                <div key={item.key} onClick={() => toggleCheck(item.key)}
+                  className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition ${
+                    checks[item.key] ? 'border-green-700 bg-green-950/40' : 'border-gray-700 bg-gray-800 hover:border-gray-500'
+                  }`}>
+                  <div className={`w-5 h-5 rounded border-2 flex items-center justify-center shrink-0 mt-0.5 transition ${
+                    checks[item.key] ? 'border-green-500 bg-green-500' : 'border-gray-500'
+                  }`}>
+                    {checks[item.key] && <span className="text-white text-xs">✓</span>}
+                  </div>
+                  <p className={`text-sm leading-relaxed ${checks[item.key] ? 'text-green-200' : 'text-gray-300'}`}>
+                    {item.label}
+                  </p>
+                </div>
+              ))}
+            </div>
+            {!allChecked && (
+              <p className="text-gray-600 text-xs">Complete all checklist items to request Claude's review.</p>
+            )}
+          </div>
+        )}
+
+        {/* Claude review */}
+        {canReview && (
+          <div className="space-y-4">
+            {reviewResult && (
+              <div className={`rounded-2xl border p-5 space-y-3 ${
+                reviewResult.verdict === 'APPROVED'   ? 'bg-green-950/40 border-green-700' :
+                reviewResult.verdict === 'NEEDS WORK' ? 'bg-yellow-950/40 border-yellow-700' :
+                'bg-red-950/40 border-red-800'
+              }`}>
+                <div className="flex items-center justify-between">
+                  <p className="text-sm font-medium text-white">Claude Review — Step 6</p>
+                  <span className={`text-xs font-bold px-3 py-1 rounded-full ${
+                    reviewResult.verdict === 'APPROVED'   ? 'bg-green-800 text-green-200' :
+                    reviewResult.verdict === 'NEEDS WORK' ? 'bg-yellow-800 text-yellow-200' :
+                    'bg-red-800 text-red-200'
+                  }`}>{reviewResult.verdict}</span>
+                </div>
+                <div className="bg-gray-900 rounded-xl p-4 max-h-64 overflow-y-auto">
+                  <pre className="text-gray-300 text-xs leading-relaxed whitespace-pre-wrap font-sans">
+                    {reviewResult.feedback}
+                  </pre>
+                </div>
+                {reviewResult.verdict === 'NEEDS WORK' && (
+                  <button onClick={requestReview} disabled={reviewing}
+                    className="text-xs text-gray-500 hover:text-white transition">
+                    {reviewing ? 'Reviewing...' : '↺ Edit above and request another review'}
+                  </button>
+                )}
+              </div>
+            )}
+
+            {!reviewResult && (
+              <button onClick={requestReview} disabled={reviewing}
+                className="w-full bg-purple-700 hover:bg-purple-600 disabled:opacity-50 text-white font-medium py-3 rounded-xl text-sm transition">
+                {reviewing ? 'Claude is reviewing...' : '🔍 Request Claude Review →'}
+              </button>
+            )}
+
+            {reviewResult?.verdict === 'APPROVED' && (
+              <button onClick={confirmComplete}
+                className="w-full bg-green-600 hover:bg-green-500 text-white font-medium py-3 rounded-xl text-sm transition">
+                Confirm & Continue to Quality Assessment →
+              </button>
+            )}
+
+            {reviewResult?.verdict === 'NEEDS WORK' && (
+              <div className="bg-yellow-950 border border-yellow-800 rounded-xl px-4 py-3">
+                <p className="text-yellow-300 text-xs leading-relaxed">
+                  ⚠ Claude has flagged issues that must be resolved before continuing.
+                  Edit the fields above to address the feedback, then request another review.
+                </p>
+              </div>
+            )}
+          </div>
+        )}
+
+        <button onClick={() => router.push('/literature')}
+          className="w-full bg-gray-900 border border-gray-800 hover:border-gray-600 text-gray-400 hover:text-white text-sm font-medium py-3 rounded-2xl transition">
+          ← Back to Literature Search
+        </button>
+
+      </div>
+    </main>
+  )
+}

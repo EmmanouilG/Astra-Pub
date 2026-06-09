@@ -1,0 +1,461 @@
+'use client'
+import { useState, useEffect, useRef } from 'react'
+import { useRouter } from 'next/navigation'
+import {
+  getResearch,
+  saveStepData,
+  markStepComplete,
+  saveStepReview,
+} from '../lib/researchStore'
+
+function CountField({ label, value, onChange, hint }) {
+  return (
+    <div className="space-y-1">
+      <label className="block text-xs font-medium text-gray-400">{label}</label>
+      <input
+        type="number"
+        min="0"
+        value={value ?? ''}
+        onChange={e => onChange(parseInt(e.target.value) || 0)}
+        className="w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-blue-500"
+      />
+      {hint && <p className="text-gray-600 text-xs">{hint}</p>}
+    </div>
+  )
+}
+
+function DatabaseRow({ label, count, onChange }) {
+  return (
+    <div className="flex items-center gap-3 py-2 border-b border-gray-800 last:border-0">
+      <span className="text-gray-300 text-sm flex-1">{label}</span>
+      <input
+        type="number"
+        min="0"
+        value={count ?? ''}
+        onChange={e => onChange(parseInt(e.target.value) || 0)}
+        placeholder="0"
+        className="w-24 bg-gray-800 border border-gray-700 rounded-lg px-3 py-1.5 text-sm text-white focus:outline-none focus:border-blue-500 text-right"
+      />
+    </div>
+  )
+}
+
+const DEDUP_METHODS = [
+  { id: 'app',       label: 'App (auto-dedup)',              desc: 'App removed duplicates from the records it holds' },
+  { id: 'manual',    label: 'Manual (Excel / Zotero)',       desc: 'Manually identified and removed duplicates' },
+  { id: 'rayyan',    label: 'Rayyan',                        desc: 'AI-assisted systematic review tool' },
+  { id: 'covidence', label: 'Covidence',                     desc: 'Systematic review management platform' },
+  { id: 'endnote',   label: 'EndNote',                       desc: 'Reference management with dedup feature' },
+  { id: 'zotero',    label: 'Zotero',                        desc: 'Open-source reference manager' },
+  { id: 'other',     label: 'Other',                         desc: 'Specify in notes below' },
+]
+
+export default function LiteraturePage() {
+  const [research, setResearch]         = useState(null)
+  const [dbCounts, setDbCounts]         = useState({})   // per-database record counts
+  const [totalIdentified, setTotalIdentified] = useState(0)
+  const [duplicatesRemoved, setDuplicatesRemoved] = useState(0)
+  const [dedupMethod, setDedupMethod]   = useState('')
+  const [dedupNotes, setDedupNotes]     = useState('')
+  const [searchDates, setSearchDates]   = useState({ from: '', to: '' })
+  const [additionalSources, setAdditionalSources] = useState('')
+  const [notes, setNotes]               = useState('')
+
+  const [checks, setChecks] = useState({
+    searchExecuted:  false,
+    countsRecorded:  false,
+    dedupDone:       false,
+    datesRecorded:   false,
+  })
+
+  const [reviewing, setReviewing]       = useState(false)
+  const [reviewResult, setReviewResult] = useState(null)
+
+  const router  = useRouter()
+  const hasRun  = useRef(false)
+
+  useEffect(() => {
+    if (hasRun.current) return
+    hasRun.current = true
+
+    const id = sessionStorage.getItem('active_research_id')
+    if (!id) { router.push('/'); return }
+
+    const r = getResearch(id)
+    if (!r) { router.push('/'); return }
+    setResearch(r)
+
+    // Restore saved data
+    if (r.data?.literature) {
+      const d = r.data.literature
+      setDbCounts(d.dbCounts || {})
+      setTotalIdentified(d.totalIdentified || 0)
+      setDuplicatesRemoved(d.duplicatesRemoved || 0)
+      setDedupMethod(d.dedupMethod || '')
+      setDedupNotes(d.dedupNotes || '')
+      setSearchDates(d.searchDates || { from: '', to: '' })
+      setAdditionalSources(d.additionalSources || '')
+      setNotes(d.notes || '')
+      if (r.reviews?.[4]) setReviewResult(r.reviews[4])
+      return
+    }
+
+    // Pre-populate database list from search step
+    const search = r.data?.search
+    if (search?.databases) {
+      const counts = {}
+      search.databases.forEach(dbId => { counts[dbId] = 0 })
+      setDbCounts(counts)
+    }
+  }, [])
+
+  // Auto-calculate total from per-db counts
+  useEffect(() => {
+    const sum = Object.values(dbCounts).reduce((a, b) => a + (b || 0), 0)
+    setTotalIdentified(sum)
+  }, [dbCounts])
+
+  const updateDbCount = (dbId, value) => {
+    setDbCounts(prev => ({ ...prev, [dbId]: value }))
+    setReviewResult(null)
+  }
+
+  // ── Computed values ───────────────────────────────────────────
+  const afterDedup     = totalIdentified - duplicatesRemoved
+  const isConsistent   = afterDedup >= 0
+  const hasMinData     = totalIdentified > 0 && duplicatesRemoved >= 0 && dedupMethod
+
+  const getDatabaseLabel = (dbId) => {
+    const labels = {
+      pubmed: 'PubMed', scopus: 'Scopus', web_of_science: 'Web of Science',
+      ieee: 'IEEE Xplore', acm: 'ACM Digital Library', embase: 'Embase',
+      cochrane: 'Cochrane Library', psycinfo: 'PsycINFO', eric: 'ERIC',
+      cinahl: 'CINAHL', business_source: 'Business Source',
+    }
+    return labels[dbId] || dbId
+  }
+
+  // ── Save ──────────────────────────────────────────────────────
+  const saveData = () => {
+    const id = sessionStorage.getItem('active_research_id')
+    if (!id) return
+    const data = {
+      dbCounts,
+      totalIdentified,
+      duplicatesRemoved,
+      afterDedup,
+      dedupMethod,
+      dedupNotes,
+      searchDates,
+      additionalSources,
+      notes,
+    }
+    saveStepData(id, 'literature', data)
+    sessionStorage.setItem('literature', JSON.stringify(data))
+  }
+
+  const toggleCheck = (key) => {
+    setChecks(prev => ({ ...prev, [key]: !prev[key] }))
+    setReviewResult(null)
+  }
+
+  const allChecked = Object.values(checks).every(Boolean)
+  const canReview  = allChecked && hasMinData && isConsistent
+
+  // ── Optional Claude peer review ───────────────────────────────
+  const requestReview = async () => {
+    setReviewing(true)
+    saveData()
+    const id = sessionStorage.getItem('active_research_id')
+    const r  = id ? getResearch(id) : null
+
+    const dbSummary = Object.entries(dbCounts)
+      .map(([db, count]) => `  ${getDatabaseLabel(db)}: ${count} records`)
+      .join('\n')
+
+    const prompt = `You are a strict systematic review methodology expert following PRISMA 2020.
+Reviewing Step 4 (Literature Search & Deduplication).
+
+Research Title : ${r?.data?.setup?.title || 'Unknown'}
+Review Type    : ${r?.data?.setup?.reviewTypeLabel || 'Unknown'}
+
+Search Results per Database:
+${dbSummary}
+
+Total records identified : ${totalIdentified}
+Duplicates removed       : ${duplicatesRemoved}
+Records after deduplication: ${afterDedup}
+Deduplication method     : ${dedupMethod}
+${dedupNotes ? `Deduplication notes: ${dedupNotes}` : ''}
+
+Search dates: ${searchDates.from || 'not recorded'} to ${searchDates.to || 'not recorded'}
+Additional sources: ${additionalSources || 'None'}
+
+Check per PRISMA 2020:
+1. Are records identified per database recorded separately? (PRISMA 2020 requirement)
+2. Is the total count mathematically consistent (sum of per-db counts)?
+3. Is the deduplication method clearly described and appropriate?
+4. Are the search execution dates recorded? (required for reproducibility)
+5. Are the numbers plausible for a ${r?.data?.setup?.reviewTypeLabel}?
+6. Were any additional sources searched (grey literature, reference lists)?
+
+End with exactly one of:
+VERDICT: APPROVED
+VERDICT: NEEDS WORK`
+
+    try {
+      const res = await fetch('http://localhost:8000/review/step', {
+        method:  'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body:    JSON.stringify({ prompt })
+      })
+      const data   = await res.json()
+      const result = {
+        stepNumber: 4,
+        stepLabel:  'Literature Search & Deduplication',
+        verdict:    data.verdict,
+        feedback:   data.feedback,
+        timestamp:  Date.now(),
+      }
+      setReviewResult(result)
+      if (id) saveStepReview(id, 4, result)
+    } catch {
+      setReviewResult({ verdict: 'ERROR', feedback: 'Could not connect to API.', timestamp: Date.now() })
+    }
+    setReviewing(false)
+  }
+
+  const confirmComplete = () => {
+    saveData()
+    const id = sessionStorage.getItem('active_research_id')
+    if (id) markStepComplete(id, 4)
+    router.push('/playbook')
+  }
+
+  return (
+    <main className="min-h-screen bg-gray-950 text-white px-4 py-10">
+      <div className="max-w-2xl mx-auto space-y-6">
+
+        <div>
+          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 4 of 14</p>
+          <h1 className="text-2xl font-bold mb-1">Search &amp; Deduplicate Results</h1>
+          <p className="text-gray-400 text-sm">
+            Record the results from each database and remove duplicate records. The app owns this data
+            as part of your single source of truth; external tools (Zotero, Rayyan) are optional.
+            PRISMA 2020 requires counts per database to be reported separately.
+          </p>
+        </div>
+
+        {/* Search execution dates */}
+        <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
+          <h2 className="text-sm font-medium text-white">Search Execution Dates</h2>
+          <p className="text-gray-500 text-xs">Record when you ran the searches — required for reproducibility.</p>
+          <div className="flex gap-3">
+            <div className="flex-1">
+              <label className="block text-xs text-gray-400 mb-1">From</label>
+              <input type="date" value={searchDates.from}
+                onChange={e => setSearchDates(prev => ({ ...prev, from: e.target.value }))}
+                className="w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-blue-500"
+              />
+            </div>
+            <div className="flex-1">
+              <label className="block text-xs text-gray-400 mb-1">To</label>
+              <input type="date" value={searchDates.to}
+                onChange={e => setSearchDates(prev => ({ ...prev, to: e.target.value }))}
+                className="w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-blue-500"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Records per database */}
+        <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
+          <div>
+            <h2 className="text-sm font-medium text-white mb-1">Records Identified per Database</h2>
+            <p className="text-gray-500 text-xs">Enter the number of records returned by each database before any filtering.</p>
+          </div>
+          <div>
+            {Object.keys(dbCounts).length > 0 ? (
+              Object.keys(dbCounts).map(dbId => (
+                <DatabaseRow
+                  key={dbId}
+                  label={getDatabaseLabel(dbId)}
+                  count={dbCounts[dbId]}
+                  onChange={v => updateDbCount(dbId, v)}
+                />
+              ))
+            ) : (
+              <p className="text-gray-600 text-xs italic">No databases found from the search step. Go back and complete your search strategy.</p>
+            )}
+          </div>
+          <div className="pt-2 border-t border-gray-700 flex items-center justify-between">
+            <span className="text-sm font-medium text-white">Total identified</span>
+            <span className="text-xl font-bold text-blue-400">{totalIdentified}</span>
+          </div>
+        </div>
+
+        {/* Additional sources */}
+        <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-3">
+          <h2 className="text-sm font-medium text-white">Additional Sources</h2>
+          <p className="text-gray-500 text-xs">Grey literature, reference lists, citation searching, expert contacts, etc.</p>
+          <textarea
+            value={additionalSources}
+            onChange={e => setAdditionalSources(e.target.value)}
+            rows={2}
+            placeholder="e.g. Searched reference lists of 5 key papers; checked Google Scholar for grey literature..."
+            className="w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 resize-none"
+          />
+        </div>
+
+        {/* Deduplication */}
+        <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
+          <div>
+            <h2 className="text-sm font-medium text-white mb-1">Deduplication</h2>
+            <p className="text-gray-500 text-xs">Remove records that appear in more than one database.</p>
+          </div>
+
+          <CountField
+            label="Duplicate records removed"
+            value={duplicatesRemoved}
+            onChange={v => { setDuplicatesRemoved(v); setReviewResult(null) }}
+            hint={totalIdentified > 0 ? `Records after deduplication: ${totalIdentified - duplicatesRemoved}` : ''}
+          />
+
+          {!isConsistent && (
+            <div className="bg-red-950 border border-red-800 rounded-xl px-4 py-3">
+              <p className="text-red-400 text-xs">⚠ Duplicates removed cannot exceed total records identified.</p>
+            </div>
+          )}
+
+          {isConsistent && totalIdentified > 0 && (
+            <div className="bg-gray-800 rounded-xl px-4 py-3 flex items-center justify-between">
+              <span className="text-gray-400 text-sm">Records after deduplication</span>
+              <span className="text-white font-bold text-lg">{afterDedup}</span>
+            </div>
+          )}
+
+          <div>
+            <p className="text-xs text-gray-400 mb-2">Deduplication method <span className="text-red-400">*</span></p>
+            <div className="grid grid-cols-2 gap-2">
+              {DEDUP_METHODS.map(m => (
+                <button key={m.id} onClick={() => { setDedupMethod(m.id); setReviewResult(null) }}
+                  className={`px-3 py-2.5 rounded-xl border text-left transition ${
+                    dedupMethod === m.id
+                      ? 'border-blue-500 bg-blue-950/60'
+                      : 'border-gray-700 bg-gray-800 hover:border-gray-500'
+                  }`}>
+                  <p className="text-sm text-white font-medium">{m.label}</p>
+                  <p className="text-xs text-gray-500 mt-0.5">{m.desc}</p>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs text-gray-400 mb-1">Deduplication Notes</label>
+            <textarea
+              value={dedupNotes}
+              onChange={e => setDedupNotes(e.target.value)}
+              rows={2}
+              placeholder="Any additional notes about the deduplication process..."
+              className="w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 resize-none"
+            />
+          </div>
+        </div>
+
+        {/* General notes */}
+        <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-3">
+          <h2 className="text-sm font-medium text-white">Researcher Notes</h2>
+          <textarea
+            value={notes}
+            onChange={e => setNotes(e.target.value)}
+            rows={3}
+            placeholder="Any observations, issues, or decisions made during the search process..."
+            className="w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 resize-none"
+          />
+        </div>
+
+        {/* Checklist */}
+        {hasMinData && isConsistent && (
+          <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
+            <div>
+              <h2 className="text-sm font-medium text-white mb-1">Step 4 — Researcher Checklist</h2>
+              <p className="text-gray-500 text-xs">Confirm each item before completing the step.</p>
+            </div>
+            <div className="space-y-3">
+              {[
+                { key: 'searchExecuted',  label: `I have executed the searches in all ${Object.keys(dbCounts).length} databases using the strings from the previous step` },
+                { key: 'countsRecorded',  label: `I have recorded the exact number of records from each database (total: ${totalIdentified})` },
+                { key: 'dedupDone',       label: `I have removed ${duplicatesRemoved} duplicate records using ${DEDUP_METHODS.find(m => m.id === dedupMethod)?.label || dedupMethod}` },
+                { key: 'datesRecorded',   label: `Search dates are recorded (${searchDates.from || '?'} to ${searchDates.to || '?'}) for reproducibility` },
+              ].map(item => (
+                <div key={item.key} onClick={() => toggleCheck(item.key)}
+                  className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition ${
+                    checks[item.key] ? 'border-green-700 bg-green-950/40' : 'border-gray-700 bg-gray-800 hover:border-gray-500'
+                  }`}>
+                  <div className={`w-5 h-5 rounded border-2 flex items-center justify-center shrink-0 mt-0.5 transition ${
+                    checks[item.key] ? 'border-green-500 bg-green-500' : 'border-gray-500'
+                  }`}>
+                    {checks[item.key] && <span className="text-white text-xs">✓</span>}
+                  </div>
+                  <p className={`text-sm leading-relaxed ${checks[item.key] ? 'text-green-200' : 'text-gray-300'}`}>
+                    {item.label}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Optional peer review result */}
+        {canReview && reviewResult && (
+          <div className={`rounded-2xl border p-5 space-y-3 ${
+            reviewResult.verdict === 'APPROVED'   ? 'bg-green-950/40 border-green-700' :
+            reviewResult.verdict === 'NEEDS WORK' ? 'bg-yellow-950/40 border-yellow-700' :
+            'bg-red-950/40 border-red-800'
+          }`}>
+            <div className="flex items-center justify-between">
+              <p className="text-sm font-medium text-white">Claude Peer Review — Step 4</p>
+              <span className={`text-xs font-bold px-3 py-1 rounded-full ${
+                reviewResult.verdict === 'APPROVED'   ? 'bg-green-800 text-green-200' :
+                reviewResult.verdict === 'NEEDS WORK' ? 'bg-yellow-800 text-yellow-200' :
+                'bg-red-800 text-red-200'
+              }`}>{reviewResult.verdict}</span>
+            </div>
+            <div className="bg-gray-900 rounded-xl p-4 max-h-64 overflow-y-auto">
+              <pre className="text-gray-300 text-xs leading-relaxed whitespace-pre-wrap font-sans">
+                {reviewResult.feedback}
+              </pre>
+            </div>
+          </div>
+        )}
+
+        {/* Two independent actions (Option C) */}
+        {canReview && (
+          <div className="flex gap-3">
+            <button onClick={requestReview} disabled={reviewing}
+              className="flex-1 bg-purple-700 hover:bg-purple-600 disabled:opacity-50 text-white text-sm font-medium py-3 rounded-xl transition">
+              {reviewing ? 'Reviewing...' : reviewResult ? '↺ Re-run Peer Review' : '🔍 Request Peer Review'}
+            </button>
+            <button onClick={confirmComplete}
+              className="flex-1 bg-green-600 hover:bg-green-500 text-white text-sm font-medium py-3 rounded-xl transition">
+              ✓ Verify &amp; Complete Step
+            </button>
+          </div>
+        )}
+
+        {!(hasMinData && isConsistent) && (
+          <p className="text-yellow-400 text-xs">
+            ⚠ Record per-database counts, a deduplication method, and confirm the checklist to continue.
+          </p>
+        )}
+
+        <button onClick={() => router.push('/playbook')}
+          className="w-full bg-gray-900 border border-gray-800 hover:border-gray-600 text-gray-400 hover:text-white text-sm font-medium py-3 rounded-2xl transition">
+          ← Back to Steps
+        </button>
+
+      </div>
+    </main>
+  )
+}

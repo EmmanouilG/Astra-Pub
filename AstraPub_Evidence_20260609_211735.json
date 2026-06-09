@@ -1,0 +1,363 @@
+{
+  "generated_at": "2026-06-09 21:17:35",
+  "framework": "Astra-Pub v1.0",
+  "model_backend": "Claude API (claude-sonnet-4-6)",
+  "zero_hallucination": true,
+  "research": {
+    "title": "The Effect of Mediterranean Diet on Cardiovascular Disease Risk in Adults: A Systematic Review",
+    "keywords": [
+      "Mediterranean diet",
+      "cardiovascular disease",
+      "LDL cholesterol",
+      "blood pressure"
+    ],
+    "framework": "N/A",
+    "goal": "Determine whether Mediterranean diet reduces cardiovascular risk.",
+    "value": "N/A"
+  },
+  "innovation_audit": {
+    "innovation_score": 18,
+    "papers_found": 19,
+    "existing_research": "The papers found reveal substantial existing research that directly overlaps with the proposed study. A 2022 Semantic Scholar paper explicitly addresses the same core question — whether a Mediterranean diet prevents cardiovascular disease — which is nearly identical to the proposed systematic review's goal. A 2007 paper examines Mediterranean diet and cardiovascular disease risk in the context of genomics, and a 2011 study directly measures the effect of a Mediterranean diet on estimated cardiovascular risk, lipid markers, and haemostatic factors, covering key biomarkers such as LDL cholesterol and blood pressure that the proposed study targets. A 2008 study further investigates a Mediterranean diet's effect on cardiovascular risk factors in an adult population. Collectively, these papers confirm that the relationship between Mediterranean diet and cardiovascular risk markers in adults has been studied repeatedly across multiple decades, and a 2022 paper suggests the evidence base has already been synthesised at a review level, making an additional undifferentiated systematic review highly redundant.",
+    "assessment": "The proposed systematic review is largely redundant based on the evidence found. A 2022 paper already appears to directly answer the same research question, and multiple earlier studies from 2007 to 2019 cover Mediterranean diet effects on the exact cardiovascular risk markers (LDL cholesterol, blood pressure, lipid profiles) in adult populations that the researcher proposes to study. Without a specific, differentiating scope — such as a unique population, a novel comparison condition, or an unexplored moderating variable — this study as described offers very little incremental scientific value. The researcher would be strongly advised to reframe the review around one of the innovative angles identified above to justify its contribution to the existing literature.",
+    "databases_searched": [
+      "PubMed",
+      "Semantic Scholar"
+    ]
+  },
+  "paper_verification": {
+    "total_papers": 19,
+    "verified": 14,
+    "unverified": 5,
+    "verification_rate": "73.7%",
+    "papers": [
+      {
+        "verified": false,
+        "method": "N/A",
+        "doi": "N/A",
+        "title": "[How strong is the evidence that a Mediterranean diet will prevent cardiovascular disease?]",
+        "authors": [],
+        "journal": "N/A",
+        "year": "2022",
+        "reason": "Could not verify via CrossRef"
+      },
+      {
+        "verified": true,
+        "method": "Title search",
+        "doi": "10.1002/mnfr.200700041",
+        "title": "Nutrition in the genomics era: Cardiovascular disease risk and the Mediterranean diet",
+        "authors": [
+          "Ordovas",
+          "Kaput",
+          "Corella"
+        ],
+        "journal": "Molecular Nutrition &amp; Food Research",
+        "year": "2007",
+        "reason": "Verified via title search (similarity: 91%)"
+      },
+      {
+        "verified": true,
+        "method": "Title search",
+        "doi": "10.1016/j.numecd.2009.08.014",
+        "title": "Effect of a plant stanol ester-containing spread, placebo spread, or Mediterranean diet on estimated cardiovascular risk and lipid, inflammatory and haemostatic factors",
+        "authors": [
+          "Athyros",
+          "Kakafika",
+          "Papageorgiou"
+        ],
+        "journal": "Nutrition, Metabolism and Cardiovascular Diseases",
+        "year": "2011",
+        "reason": "Verified via title search (similarity: 95%)"
+      },
+      {
+        "verified": true,
+        "method": "Title search",
+        "doi": "10.1007/s12325-017-0580-1",
+        "title": "Short-Term Effects of a Combined Nutraceutical on Lipid Level, Fatty Liver Biomarkers, Hemodynamic Parameters, and Estimated Cardiovascular Disease Risk: A Double-Blind, Placebo-Controlled Randomized Clinical Trial",
+        "authors": [
+          "Cicero",
+          "Fogacci",
+          "Bove"
+        ],
+        "journal": "Advances in Therapy",
+        "year": "2017",
+        "reason": "Verified via title search (similarity: 100%)"
+      },
+      {
+        "verified": true,
+        "method": "Title search",
+        "doi": "10.1038/sj.ejcn.1602800",
+        "title": "Effect of a moderately hypoenergetic Mediterranean diet and exercise program on body cell mass and cardiovascular risk factors in obese women",
+        "authors": [
+          "Andreoli",
+          "Lauro",
+          "Di Daniele"
+        ],
+        "journal": "European Journal of Clinical Nutrition",
+        "year": "2007",
+        "reason": "Verified via title search (similarity: 100%)"
+      },
+      {
+        "verified": true,
+        "method": "Title search",
+        "doi": "10.1016/j.atherosclerosis.2016.09.057",
+        "title": "‘Best Foods For your heart’: A pilot randomised controlled trial of dietary intervention to reduce cardiovascular risk in HIV dyslipidaemia",
+        "authors": [
+          "Stradling",
+          "Thomas",
+          "Taylor"
+        ],
+        "journal": "Atherosclerosis",
+        "year": "2016",
+        "reason": "Verified via title search (similarity: 64%)"
+      },
+      {
+        "verified": true,
+        "method": "Title search",
+        "doi": "10.1186/s12937-025-01275-6",
+        "title": "Effects of the MIND diet on cardiometabolic health and novel anthropometric measures in women with type 2 diabetes and insomnia: a randomized controlled trial",
+        "authors": [
+          "Golmohammadi",
+          "Attari",
+          "Salimi"
+        ],
+        "journal": "Nutrition Journal",
+        "year": "2025",
+        "reason": "Verified via title search (similarity: 100%)"
+      },
+      {
+        "verified": true,
+        "method": "Title search",
+        "doi": "10.2337/diaspect.24.1.36",
+        "title": "Rationale for the Use of a Mediterranean Diet in Diabetes Management",
+        "authors": [
+          "Benson",
+          "Pereira",
+          "Boucher"
+        ],
+        "journal": "Diabetes Spectrum",
+        "year": "2011",
+        "reason": "Verified via title search (similarity: 100%)"
+      },
+      {
+        "verified": true,
+        "method": "Title search",
+        "doi": "10.1161/circ.147.suppl_1.p450",
+        "title": "Abstract P450: The Moli-Sani Risk Score, a New Algorithm for Measuring the Global Impact of Nine Modifiable Cardiovascular Risk Factors",
+        "authors": [
+          "Di Castelnuovo",
+          "Bonaccio",
+          "Costanzo"
+        ],
+        "journal": "Circulation",
+        "year": "2023",
+        "reason": "Verified via title search (similarity: 100%)"
+      },
+      {
+        "verified": true,
+        "method": "Title search",
+        "doi": "10.1161/str.45.suppl_1.tp159",
+        "title": "Abstract T P159: Cardiovascular Health and Subsequent Cognitive Function in Patients with Pre-existing Coronary Heart Disease.",
+        "authors": [
+          "Tanne",
+          "Weinstein",
+          "Molshatzki"
+        ],
+        "journal": "Stroke",
+        "year": "2014",
+        "reason": "Verified via title search (similarity: 100%)"
+      },
+      {
+        "verified": true,
+        "method": "Title search",
+        "doi": "10.1016/j.numecd.2009.08.014",
+        "title": "Effect of a plant stanol ester-containing spread, placebo spread, or Mediterranean diet on estimated cardiovascular risk and lipid, inflammatory and haemostatic factors",
+        "authors": [
+          "Athyros",
+          "Kakafika",
+          "Papageorgiou"
+        ],
+        "journal": "Nutrition, Metabolism and Cardiovascular Diseases",
+        "year": "2011",
+        "reason": "Verified via title search (similarity: 100%)"
+      },
+      {
+        "verified": true,
+        "method": "Title search",
+        "doi": "10.1016/j.clnu.2020.08.038",
+        "title": "Randomized parallel-group pilot trial (Best foods for your heart) comparing the effects of a Mediterranean Portfolio diet with a low saturated fat diet on HIV dyslipidemia",
+        "authors": [
+          "Stradling",
+          "Thomas",
+          "Hemming"
+        ],
+        "journal": "Clinical Nutrition",
+        "year": "2021",
+        "reason": "Verified via title search (similarity: 100%)"
+      },
+      {
+        "verified": true,
+        "method": "Title search",
+        "doi": "10.1093/ajcn/82.5.964",
+        "title": "The Medi-RIVAGE study: reduction of cardiovascular disease risk factors after a 3-mo intervention with a Mediterranean-type diet or a low-fat diet",
+        "authors": [
+          "Vincent-Baudry",
+          "Defoort",
+          "Gerber"
+        ],
+        "journal": "The American Journal of Clinical Nutrition",
+        "year": "2005",
+        "reason": "Verified via title search (similarity: 100%)"
+      },
+      {
+        "verified": true,
+        "method": "Title search",
+        "doi": "10.1136/bmjopen-2025-107982",
+        "title": "Cardioprotective and mentally protective effects of the Mediterranean-dietary approaches to stop hypertension intervention for neurodegenerative delay diet combined with forest bathing among adults with elevated blood cholesterol: a parallel group randomised controlled study protocol",
+        "authors": [
+          "Law",
+          "Yau",
+          "Wong"
+        ],
+        "journal": "BMJ Open",
+        "year": "2025",
+        "reason": "Verified via title search (similarity: 100%)"
+      },
+      {
+        "verified": false,
+        "method": "N/A",
+        "doi": "N/A",
+        "title": "Constituents of the mediterranean diet and their effects on the prevention and management of cardiovascular disorders",
+        "authors": [],
+        "journal": "N/A",
+        "year": "2017",
+        "reason": "Could not verify via CrossRef"
+      },
+      {
+        "verified": false,
+        "method": "N/A",
+        "doi": "N/A",
+        "title": "How strong is the evidence that a Mediterranean diet will prevent cardiovascular disease?",
+        "authors": [],
+        "journal": "N/A",
+        "year": "2022",
+        "reason": "Could not verify via CrossRef"
+      },
+      {
+        "verified": false,
+        "method": "N/A",
+        "doi": "N/A",
+        "title": "Association of adherence to a Mediterranean diet with glycemic control and cardiovascular risk factors in youth with type I diabetes: The SEARCH Nutrition Ancillary Study",
+        "authors": [],
+        "journal": "N/A",
+        "year": "2016",
+        "reason": "Could not verify via CrossRef"
+      },
+      {
+        "verified": true,
+        "method": "Title search",
+        "doi": "10.1017/s0007114511006969",
+        "title": "Sex differences in the impact of the Mediterranean diet on cardiovascular risk profile",
+        "authors": [
+          "Bédard",
+          "Riverin",
+          "Dodin"
+        ],
+        "journal": "British Journal of Nutrition",
+        "year": "2012",
+        "reason": "Verified via title search (similarity: 100%)"
+      },
+      {
+        "verified": false,
+        "method": "N/A",
+        "doi": "N/A",
+        "title": "The impact of Mediterranean diet on glycemic control and cardiovascular risk factors in type 2 diabetic patients",
+        "authors": [],
+        "journal": "N/A",
+        "year": "2013",
+        "reason": "Could not verify via CrossRef"
+      }
+    ]
+  },
+  "innovation_fields_verification": {
+    "total_fields": 4,
+    "grounded": 2,
+    "ungrounded": 2,
+    "fields": [
+      {
+        "field": "Mediterranean diet combined with specific genetic profiles (nutrigenomics): The 2007 paper hints at genomics-era cardiovascular risk, suggesting a systematic review focused specifically on how genetic variants (e.g., APOE, MTHFR) moderate the Mediterranean diet's effect on cardiovascular risk would ",
+        "grounded": true,
+        "supporting_papers": [
+          "Nutrition in the genomics era: cardiovascular disease risk and the Mediterranean diet."
+        ],
+        "confidence": 62,
+        "reason": "The suggestion is partially grounded in the 2007 paper, which directly addresses genomics-era cardiovascular risk and the Mediterranean diet, but no other papers in the list mention genetic variants (APOE, MTHFR) or nutrigenomics, making the broader framing about an 'underexplored angle not covered by existing reviews' an extrapolation beyond what the provided papers collectively demonstrate."
+      },
+      {
+        "field": "Mediterranean diet effects in populations with comorbid conditions such as HIV-associated dyslipidaemia: The 2019 pilot study on HIV dyslipidaemia reveals this is an understudied subpopulation; a systematic review scoped specifically to immunocompromised or HIV-positive adults could yield novel clin",
+        "grounded": true,
+        "supporting_papers": [
+          "'Best Foods For your heart': a randomised controlled pilot study to assess the feasibility of a Mediterranean Portfolio dietary intervention for cardiovascular risk reduction in HIV dyslipidaemia"
+        ],
+        "confidence": 78,
+        "reason": "The 2019 pilot study on HIV dyslipidaemia is directly present in the paper list and explicitly supports the claim that this is an understudied subpopulation, validating the suggestion that a systematic review in immunocompromised or HIV-positive adults could yield novel clinical insights; however, no additional papers in the list address this specific population, so the broader gap inference is reasonable but rests on a single supporting paper."
+      },
+      {
+        "field": "Comparative effectiveness of Mediterranean diet versus nutraceutical interventions on cardiovascular biomarkers: The 2017 nutraceutical trial and 2011 plant stanol ester study suggest head-to-head comparisons between dietary patterns and nutraceuticals are emerging but not systematically synthesised",
+        "grounded": false,
+        "supporting_papers": [],
+        "confidence": 0,
+        "reason": "Verification failed"
+      },
+      {
+        "field": "Mediterranean diet adaptations for women with metabolic comorbidities (type 2 diabetes and sleep disorders): The 2025 MIND diet trial and the 2008 obese women study suggest sex-specific and comorbidity-specific dietary interventions are gaining traction; a systematic review targeting cardiovascular ",
+        "grounded": false,
+        "supporting_papers": [],
+        "confidence": 0,
+        "reason": "Verification failed"
+      }
+    ]
+  },
+  "quality_flags": [
+    {
+      "severity": "WARNING",
+      "flag": "UNVERIFIED_PAPER",
+      "detail": "Could not verify: [How strong is the evidence that a Mediterranean diet will prevent cardiovascula"
+    },
+    {
+      "severity": "WARNING",
+      "flag": "UNVERIFIED_PAPER",
+      "detail": "Could not verify: Constituents of the mediterranean diet and their effects on the prevention and m"
+    },
+    {
+      "severity": "WARNING",
+      "flag": "UNVERIFIED_PAPER",
+      "detail": "Could not verify: How strong is the evidence that a Mediterranean diet will prevent cardiovascular"
+    },
+    {
+      "severity": "WARNING",
+      "flag": "UNVERIFIED_PAPER",
+      "detail": "Could not verify: Association of adherence to a Mediterranean diet with glycemic control and cardi"
+    },
+    {
+      "severity": "WARNING",
+      "flag": "UNVERIFIED_PAPER",
+      "detail": "Could not verify: The impact of Mediterranean diet on glycemic control and cardiovascular risk fac"
+    },
+    {
+      "severity": "WARNING",
+      "flag": "UNGROUNDED_SUGGESTION",
+      "detail": "Suggestion not clearly grounded: Comparative effectiveness of Mediterranean diet versus nutraceutical interventio"
+    },
+    {
+      "severity": "WARNING",
+      "flag": "UNGROUNDED_SUGGESTION",
+      "detail": "Suggestion not clearly grounded: Mediterranean diet adaptations for women with metabolic comorbidities (type 2 di"
+    },
+    {
+      "severity": "INFO",
+      "flag": "LOW_INNOVATION_SCORE",
+      "detail": "Innovation score is 18% — consider Claude's suggestions"
+    }
+  ]
+}
