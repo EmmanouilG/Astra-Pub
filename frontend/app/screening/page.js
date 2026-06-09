@@ -155,7 +155,7 @@ export default function ScreeningPage() {
       setScreeningTool(d.screeningTool || '')
       setSingleReviewer(d.singleReviewer ?? true)
       setNotes(d.notes || '')
-      if (r.reviews?.[6]) setReviewResult(r.reviews[6])
+      if (r.reviews?.[5]) setReviewResult(r.reviews[5])
       return
     }
 
@@ -173,10 +173,14 @@ export default function ScreeningPage() {
   }, [])
 
   const generateInclusionFromPico = (pico) => {
+    // PICO may be saved as {P,I,C,O} (new) or {population,...} (legacy). Support both.
+    const population   = pico.population   || pico.P
+    const intervention = pico.intervention || pico.I
+    const outcome      = pico.outcome      || pico.O
     const criteria = []
-    if (pico.population)    criteria.push(`Studies involving: ${pico.population}`)
-    if (pico.intervention)  criteria.push(`Studies examining: ${pico.intervention}`)
-    if (pico.outcome)       criteria.push(`Studies reporting: ${pico.outcome}`)
+    if (population)   criteria.push(`Studies involving: ${population}`)
+    if (intervention) criteria.push(`Studies examining: ${intervention}`)
+    if (outcome)      criteria.push(`Studies reporting: ${outcome}`)
     criteria.push('Peer-reviewed journal articles')
     criteria.push('Published in English')
     return criteria
@@ -228,7 +232,7 @@ export default function ScreeningPage() {
 
   const canReview = allChecked && hasMinData && flowConsistent
 
-  // ── Claude review ─────────────────────────────────────────────
+  // ── Optional Claude peer review (covers steps 5-7) ────────────
   const requestReview = async () => {
     setReviewing(true)
     saveData()
@@ -236,12 +240,13 @@ export default function ScreeningPage() {
     const r  = id ? getResearch(id) : null
 
     const prompt = `You are a strict systematic review methodology expert following PRISMA 2020.
-Reviewing Step 6 (Screening & Eligibility).
+Reviewing the Screening cluster (Steps 5-7: title/abstract screening, reviewer-conflict
+handling, and full-text screening).
 
 Research Title : ${r?.data?.setup?.title || 'Unknown'}
 Review Type    : ${r?.data?.setup?.reviewTypeLabel || 'Unknown'}
 
-Research Question: ${r?.data?.pico?.researchQuestion || 'Unknown'}
+Research Question: ${r?.data?.pico?.question || r?.data?.pico?.researchQuestion || 'Unknown'}
 
 Inclusion Criteria (${inclusionCriteria.length}):
 ${inclusionCriteria.map((c, i) => `${i + 1}. ${c}`).join('\n') || 'None defined'}
@@ -259,7 +264,7 @@ Screening Flow:
 
 Exclusion reasons recorded: ${exclusionReasons.length > 0 ? exclusionReasons.join('; ') : 'Not recorded'}
 Screening tool used: ${screeningTool || 'Not specified'}
-Single reviewer: ${singleReviewer ? 'Yes (limitation acknowledged)' : 'No (dual screening)'}
+Single reviewer: ${singleReviewer ? 'Yes (limitation must be disclosed)' : 'No (dual screening)'}
 
 Notes: ${notes || 'None'}
 
@@ -267,9 +272,10 @@ Check per PRISMA 2020:
 1. Are inclusion criteria specific, operationalizable, and based on PICO?
 2. Are exclusion criteria justified and non-overlapping with inclusion?
 3. Were title/abstract and full-text screening done as two separate stages?
-4. Are reasons for full-text exclusion recorded? (PRISMA 2020 Item 17)
-5. Are the screening flow numbers mathematically consistent?
-6. Is the single reviewer limitation acknowledged? (required if applicable)
+4. Reviewer conflicts: if dual screening, how were conflicts resolved? If single reviewer,
+   is the limitation explicitly acknowledged?
+5. Are reasons for full-text exclusion recorded? (PRISMA 2020 Item 17)
+6. Are the screening flow numbers mathematically consistent?
 7. Is the final number of included studies plausible for this review type?
 
 End with exactly one of:
@@ -284,25 +290,35 @@ VERDICT: NEEDS WORK`
       })
       const data   = await res.json()
       const result = {
-        stepNumber: 6,
-        stepLabel:  'Screening & Eligibility',
+        stepNumber: 5,
+        stepLabel:  'Screening (Steps 5-7)',
         verdict:    data.verdict,
         feedback:   data.feedback,
         timestamp:  Date.now(),
       }
       setReviewResult(result)
-      if (id) saveStepReview(id, 6, result)
+      // One review covers all three screening steps — record under each slot
+      if (id) {
+        saveStepReview(id, 5, result)
+        saveStepReview(id, 6, result)
+        saveStepReview(id, 7, result)
+      }
     } catch {
       setReviewResult({ verdict: 'ERROR', feedback: 'Could not connect to API.', timestamp: Date.now() })
     }
     setReviewing(false)
   }
 
+  // ── User's own action: complete the screening cluster (steps 5,6,7) ──
   const confirmComplete = () => {
     saveData()
     const id = sessionStorage.getItem('active_research_id')
-    if (id) markStepComplete(id, 6)
-    router.push('/quality')
+    if (id) {
+      markStepComplete(id, 5)
+      markStepComplete(id, 6)
+      markStepComplete(id, 7)
+    }
+    router.push('/playbook')
   }
 
   return (
@@ -310,11 +326,12 @@ VERDICT: NEEDS WORK`
       <div className="max-w-2xl mx-auto space-y-6">
 
         <div>
-          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 6 of 9</p>
-          <h1 className="text-2xl font-bold mb-1">Screening & Eligibility</h1>
+          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Steps 5–7 of 14</p>
+          <h1 className="text-2xl font-bold mb-1">Screening &amp; Eligibility</h1>
           <p className="text-gray-400 text-sm">
             Define your eligibility criteria, apply them in two stages (title/abstract then full-text),
-            and record the counts for your PRISMA flow diagram.
+            handle reviewer conflicts (or disclose the single-reviewer limitation), and record the counts
+            for your PRISMA flow diagram. Completing this covers steps 5, 6, and 7.
           </p>
         </div>
 
@@ -335,7 +352,7 @@ VERDICT: NEEDS WORK`
           <div className="space-y-5">
             <div className="bg-blue-950 border border-blue-800 rounded-xl px-4 py-3">
               <p className="text-blue-300 text-xs leading-relaxed">
-                ✦ Criteria are pre-populated from your PICO (Step 2). Review and edit them —
+                ✦ Criteria are pre-populated from your PICO (Step 1). Review and edit them —
                 they must be specific enough to apply to any candidate study.
               </p>
             </div>
@@ -389,7 +406,14 @@ VERDICT: NEEDS WORK`
                 </div>
                 {singleReviewer && (
                   <p className="text-yellow-400 text-xs mt-2">
-                    ⚠ Single-reviewer screening is a limitation that must be disclosed in your manuscript.
+                    ⚠ Single-reviewer screening is a limitation that must be disclosed in your manuscript
+                    (this is step 6 — resolve reviewer conflicts / disclose the limitation).
+                  </p>
+                )}
+                {!singleReviewer && (
+                  <p className="text-green-400 text-xs mt-2">
+                    ✓ Dual screening — record how conflicts were resolved and report inter-rater reliability
+                    (this is step 6 — resolve reviewer conflicts).
                   </p>
                 )}
               </div>
@@ -416,7 +440,7 @@ VERDICT: NEEDS WORK`
                 label="Records screened (title & abstract)"
                 value={titleAbstractScreened}
                 onChange={v => { setTitleAbstractScreened(v); setReviewResult(null) }}
-                hint="Should equal records after deduplication from Step 5"
+                hint="Should equal records after deduplication from the previous step"
               />
               <CountField
                 label="Records excluded at title/abstract stage"
@@ -518,8 +542,8 @@ VERDICT: NEEDS WORK`
         {hasMinData && (
           <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
             <div>
-              <h2 className="text-sm font-medium text-white mb-1">Step 6 — Researcher Checklist</h2>
-              <p className="text-gray-500 text-xs">Confirm each item before requesting Claude's review.</p>
+              <h2 className="text-sm font-medium text-white mb-1">Steps 5–7 — Researcher Checklist</h2>
+              <p className="text-gray-500 text-xs">Confirm each item. You can optionally request peer review, and complete when ready.</p>
             </div>
             <div className="space-y-3">
               {[
@@ -528,8 +552,8 @@ VERDICT: NEEDS WORK`
                 { key: 'fullTextDone',            label: `Full-text review is complete — ${fullTextAssessed} assessed, ${fullTextExcluded} excluded, ${finalIncluded} included` },
                 { key: 'reasonsRecorded',         label: `Reasons for full-text exclusion are recorded (${exclusionReasons.length} reasons) per PRISMA 2020 Item 17` },
                 { key: 'limitationAcknowledged',  label: singleReviewer
-                    ? 'I acknowledge the single-reviewer limitation and will disclose it in my manuscript'
-                    : 'Dual screening was conducted — inter-rater reliability will be reported' },
+                    ? 'I acknowledge the single-reviewer limitation and will disclose it in my manuscript (step 6)'
+                    : 'Dual screening was conducted — conflicts resolved and inter-rater reliability will be reported (step 6)' },
               ].map(item => (
                 <div key={item.key} onClick={() => toggleCheck(item.key)}
                   className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition ${
@@ -546,71 +570,55 @@ VERDICT: NEEDS WORK`
                 </div>
               ))}
             </div>
-            {!allChecked && (
-              <p className="text-gray-600 text-xs">Complete all checklist items to request Claude's review.</p>
-            )}
           </div>
         )}
 
-        {/* Claude review */}
+        {/* Optional peer review result */}
+        {canReview && reviewResult && (
+          <div className={`rounded-2xl border p-5 space-y-3 ${
+            reviewResult.verdict === 'APPROVED'   ? 'bg-green-950/40 border-green-700' :
+            reviewResult.verdict === 'NEEDS WORK' ? 'bg-yellow-950/40 border-yellow-700' :
+            'bg-red-950/40 border-red-800'
+          }`}>
+            <div className="flex items-center justify-between">
+              <p className="text-sm font-medium text-white">Claude Peer Review — Steps 5–7</p>
+              <span className={`text-xs font-bold px-3 py-1 rounded-full ${
+                reviewResult.verdict === 'APPROVED'   ? 'bg-green-800 text-green-200' :
+                reviewResult.verdict === 'NEEDS WORK' ? 'bg-yellow-800 text-yellow-200' :
+                'bg-red-800 text-red-200'
+              }`}>{reviewResult.verdict}</span>
+            </div>
+            <div className="bg-gray-900 rounded-xl p-4 max-h-64 overflow-y-auto">
+              <pre className="text-gray-300 text-xs leading-relaxed whitespace-pre-wrap font-sans">
+                {reviewResult.feedback}
+              </pre>
+            </div>
+          </div>
+        )}
+
+        {/* Two independent actions (Option C): peer review + completion (marks steps 5,6,7) */}
         {canReview && (
-          <div className="space-y-4">
-            {reviewResult && (
-              <div className={`rounded-2xl border p-5 space-y-3 ${
-                reviewResult.verdict === 'APPROVED'   ? 'bg-green-950/40 border-green-700' :
-                reviewResult.verdict === 'NEEDS WORK' ? 'bg-yellow-950/40 border-yellow-700' :
-                'bg-red-950/40 border-red-800'
-              }`}>
-                <div className="flex items-center justify-between">
-                  <p className="text-sm font-medium text-white">Claude Review — Step 6</p>
-                  <span className={`text-xs font-bold px-3 py-1 rounded-full ${
-                    reviewResult.verdict === 'APPROVED'   ? 'bg-green-800 text-green-200' :
-                    reviewResult.verdict === 'NEEDS WORK' ? 'bg-yellow-800 text-yellow-200' :
-                    'bg-red-800 text-red-200'
-                  }`}>{reviewResult.verdict}</span>
-                </div>
-                <div className="bg-gray-900 rounded-xl p-4 max-h-64 overflow-y-auto">
-                  <pre className="text-gray-300 text-xs leading-relaxed whitespace-pre-wrap font-sans">
-                    {reviewResult.feedback}
-                  </pre>
-                </div>
-                {reviewResult.verdict === 'NEEDS WORK' && (
-                  <button onClick={requestReview} disabled={reviewing}
-                    className="text-xs text-gray-500 hover:text-white transition">
-                    {reviewing ? 'Reviewing...' : '↺ Edit above and request another review'}
-                  </button>
-                )}
-              </div>
-            )}
-
-            {!reviewResult && (
-              <button onClick={requestReview} disabled={reviewing}
-                className="w-full bg-purple-700 hover:bg-purple-600 disabled:opacity-50 text-white font-medium py-3 rounded-xl text-sm transition">
-                {reviewing ? 'Claude is reviewing...' : '🔍 Request Claude Review →'}
-              </button>
-            )}
-
-            {reviewResult?.verdict === 'APPROVED' && (
-              <button onClick={confirmComplete}
-                className="w-full bg-green-600 hover:bg-green-500 text-white font-medium py-3 rounded-xl text-sm transition">
-                Confirm & Continue to Quality Assessment →
-              </button>
-            )}
-
-            {reviewResult?.verdict === 'NEEDS WORK' && (
-              <div className="bg-yellow-950 border border-yellow-800 rounded-xl px-4 py-3">
-                <p className="text-yellow-300 text-xs leading-relaxed">
-                  ⚠ Claude has flagged issues that must be resolved before continuing.
-                  Edit the fields above to address the feedback, then request another review.
-                </p>
-              </div>
-            )}
+          <div className="flex gap-3">
+            <button onClick={requestReview} disabled={reviewing}
+              className="flex-1 bg-purple-700 hover:bg-purple-600 disabled:opacity-50 text-white text-sm font-medium py-3 rounded-xl transition">
+              {reviewing ? 'Reviewing...' : reviewResult ? '↺ Re-run Peer Review' : '🔍 Request Peer Review'}
+            </button>
+            <button onClick={confirmComplete}
+              className="flex-1 bg-green-600 hover:bg-green-500 text-white text-sm font-medium py-3 rounded-xl transition">
+              ✓ Verify &amp; Complete Steps 5–7
+            </button>
           </div>
         )}
 
-        <button onClick={() => router.push('/literature')}
+        {!canReview && (
+          <p className="text-yellow-400 text-xs">
+            ⚠ Define inclusion/exclusion criteria, enter consistent screening counts, and confirm the checklist to continue.
+          </p>
+        )}
+
+        <button onClick={() => router.push('/playbook')}
           className="w-full bg-gray-900 border border-gray-800 hover:border-gray-600 text-gray-400 hover:text-white text-sm font-medium py-3 rounded-2xl transition">
-          ← Back to Literature Search
+          ← Back to Steps
         </button>
 
       </div>

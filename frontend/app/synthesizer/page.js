@@ -112,7 +112,7 @@ export default function Synthesizer() {
       const r = getResearch(id)
       if (r?.data?.synthesizer) {
         loadData(r.data.synthesizer)
-        if (r.reviews?.[7]) setReviewResult(r.reviews[7])
+        if (r.reviews?.[10]) setReviewResult(r.reviews[10])
         setLoading(false)
         return
       }
@@ -155,7 +155,8 @@ export default function Synthesizer() {
       const id = sessionStorage.getItem('active_research_id')
       if (id) saveStepData(id, 'synthesizer', data)
     } catch {
-      setError('Could not run synthesizer. Make sure the API is running.')
+      // If the backend route is unavailable, allow manual entry rather than blocking.
+      setSynthesizer({})
     }
     setLoading(false)
   }
@@ -167,12 +168,12 @@ export default function Synthesizer() {
     timestamp: new Date().toISOString()
   }])
 
-  const updatePrimaryMethod      = (v) => { recordEdit('primary_method', primaryMethod, v); setPrimaryMethod(v) }
-  const updateRationale          = (v) => { recordEdit('rationale', rationale, v); setRationale(v) }
-  const updateKeyTests           = (v) => { recordEdit('key_tests', keyTests, v); setKeyTests(v) }
-  const updateRCode              = (v) => { recordEdit('r_code', rCode.slice(0,80), v.slice(0,80)); setRCode(v) }
-  const updateReportingChecklist = (v) => { recordEdit('reporting_checklist', reportingChecklist, v); setReportingChecklist(v) }
-  const updateUserNotes          = (v) => { recordEdit('user_notes', userNotes, v); setUserNotes(v) }
+  const updatePrimaryMethod      = (v) => { recordEdit('primary_method', primaryMethod, v); setPrimaryMethod(v); setReviewResult(null) }
+  const updateRationale          = (v) => { recordEdit('rationale', rationale, v); setRationale(v); setReviewResult(null) }
+  const updateKeyTests           = (v) => { recordEdit('key_tests', keyTests, v); setKeyTests(v); setReviewResult(null) }
+  const updateRCode              = (v) => { recordEdit('r_code', rCode.slice(0,80), v.slice(0,80)); setRCode(v); setReviewResult(null) }
+  const updateReportingChecklist = (v) => { recordEdit('reporting_checklist', reportingChecklist, v); setReportingChecklist(v); setReviewResult(null) }
+  const updateUserNotes          = (v) => { recordEdit('user_notes', userNotes, v); setUserNotes(v); setReviewResult(null) }
 
   const buildCurrentData = () => ({
     ...synthesizer,
@@ -193,15 +194,33 @@ export default function Synthesizer() {
   })
 
   const saveEdits   = () => { const id = sessionStorage.getItem('active_research_id'); if (id) saveStepData(id, 'synthesizer', buildCurrentData()) }
-  const toggleCheck = (key) => setChecks(prev => ({ ...prev, [key]: !prev[key] }))
+  const toggleCheck = (key) => { setChecks(prev => ({ ...prev, [key]: !prev[key] })); setReviewResult(null) }
   const allChecked  = Object.values(checks).every(Boolean)
+  const hasMinData  = primaryMethod.trim().length > 0
+  const canReview   = allChecked && hasMinData
 
   const requestReview = async () => {
     setReviewing(true)
     saveEdits()
     const id = sessionStorage.getItem('active_research_id')
     const r  = id ? getResearch(id) : null
-    const prompt = `You are a strict systematic review methodology expert.\nReviewing Step 7 (Statistical Synthesizer).\n\nResearch Title: ${r?.title || 'Unknown'}\nPrimary Analysis Method: ${primaryMethod}\nRationale: ${rationale}\nKey Tests (${keyTests.length}): ${keyTests.join(', ')}\nR Code (first 300 chars): ${rCode.slice(0,300)}\nReporting Checklist (${reportingChecklist.length} items)\nUser Notes: ${userNotes || 'None'}\nUser Edits: ${userEdits.length}\n\nReview: Is the primary method appropriate? If meta-analysis, is heterogeneity (I²) planned? Is R code consistent with method? Is reporting checklist complete? Does method match the protocol?\n\nEnd with exactly one of:\nVERDICT: APPROVED\nVERDICT: NEEDS WORK`
+    const prompt = `You are a strict systematic review methodology expert.
+Reviewing Step 10 (Synthesise Results / Statistical Synthesizer).
+
+Research Title: ${r?.data?.setup?.title || r?.title || 'Unknown'}
+Primary Analysis Method: ${primaryMethod}
+Rationale: ${rationale}
+Key Tests (${keyTests.length}): ${keyTests.join(', ')}
+R Code (first 300 chars): ${rCode.slice(0,300)}
+Reporting Checklist (${reportingChecklist.length} items)
+User Notes: ${userNotes || 'None'}
+User Edits: ${userEdits.length}
+
+Review: Is the primary method appropriate? If meta-analysis, is heterogeneity (I²) planned? Is R code consistent with method? Is reporting checklist complete? Does method match the protocol?
+
+End with exactly one of:
+VERDICT: APPROVED
+VERDICT: NEEDS WORK`
     try {
       const res = await fetch('http://localhost:8000/review/step', {
         method:  'POST',
@@ -209,9 +228,9 @@ export default function Synthesizer() {
         body:    JSON.stringify({ prompt })
       })
       const data   = await res.json()
-      const result = { stepNumber: 7, stepLabel: 'Statistical Synthesizer', verdict: data.verdict, feedback: data.feedback, userEdits: userEdits.length, timestamp: Date.now() }
+      const result = { stepNumber: 10, stepLabel: 'Synthesise Results', verdict: data.verdict, feedback: data.feedback, userEdits: userEdits.length, timestamp: Date.now() }
       setReviewResult(result)
-      if (id) saveStepReview(id, 7, result)
+      if (id) saveStepReview(id, 10, result)
     } catch {
       setReviewResult({ verdict: 'ERROR', feedback: 'Could not connect to API.', timestamp: Date.now() })
     }
@@ -221,9 +240,9 @@ export default function Synthesizer() {
   const confirmComplete = () => {
     const finalData = buildCurrentData()
     const id = sessionStorage.getItem('active_research_id')
-    if (id) { saveStepData(id, 'synthesizer', finalData); markStepComplete(id, 7) }
+    if (id) { saveStepData(id, 'synthesizer', finalData); markStepComplete(id, 10) }
     sessionStorage.setItem('synthesizer', JSON.stringify(finalData))
-    router.push('/quality')
+    router.push('/playbook')
   }
 
   if (loading) return (
@@ -245,9 +264,9 @@ export default function Synthesizer() {
       <div className="max-w-2xl mx-auto space-y-6">
 
         <div>
-          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 7</p>
-          <h1 className="text-2xl font-bold mb-1">Statistical Synthesizer</h1>
-          <p className="text-gray-400 text-sm">Review and confirm your analysis plan before seeing any results. All edits are recorded.</p>
+          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 10 of 14</p>
+          <h1 className="text-2xl font-bold mb-1">Synthesise Results</h1>
+          <p className="text-gray-400 text-sm">Review and confirm your analysis plan before seeing any results. All edits are recorded in your audit trail.</p>
         </div>
 
         <div className="bg-blue-950 border border-blue-800 rounded-2xl px-5 py-4">
@@ -304,8 +323,8 @@ export default function Synthesizer() {
 
         <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
           <div>
-            <h2 className="text-sm font-medium text-white mb-1">Step 7 — Researcher Checklist</h2>
-            <p className="text-gray-500 text-xs">Confirm each item before requesting Claude's review.</p>
+            <h2 className="text-sm font-medium text-white mb-1">Step 10 — Researcher Checklist</h2>
+            <p className="text-gray-500 text-xs">Confirm each item. You can optionally request peer review, and complete when ready.</p>
           </div>
           <div className="space-y-3">
             {[
@@ -326,64 +345,51 @@ export default function Synthesizer() {
           </div>
         </div>
 
-        {allChecked && (
-          <div className="space-y-4">
-            {reviewResult && (
-              <div className={`rounded-2xl border p-5 space-y-3 ${
-                reviewResult.verdict === 'APPROVED'   ? 'bg-green-950/40 border-green-700' :
-                reviewResult.verdict === 'NEEDS WORK' ? 'bg-yellow-950/40 border-yellow-700' :
-                'bg-red-950/40 border-red-800'
-              }`}>
-                <div className="flex items-center justify-between">
-                  <p className="text-sm font-medium text-white">Claude Review — Step 7</p>
-                  <span className={`text-xs font-bold px-3 py-1 rounded-full ${
-                    reviewResult.verdict === 'APPROVED'   ? 'bg-green-800 text-green-200' :
-                    reviewResult.verdict === 'NEEDS WORK' ? 'bg-yellow-800 text-yellow-200' :
-                    'bg-red-800 text-red-200'
-                  }`}>{reviewResult.verdict}</span>
-                </div>
-                <div className="bg-gray-900 rounded-xl p-4 max-h-72 overflow-y-auto">
-                  <pre className="text-gray-300 text-xs leading-relaxed whitespace-pre-wrap font-sans">{reviewResult.feedback}</pre>
-                </div>
-                <button onClick={requestReview} disabled={reviewing} className="text-xs text-gray-500 hover:text-white transition">
-                  {reviewing ? 'Reviewing...' : '↺ Request another review'}
-                </button>
-              </div>
-            )}
-
-            {!reviewResult && (
-              <button onClick={requestReview} disabled={reviewing}
-                className="w-full bg-purple-700 hover:bg-purple-600 disabled:opacity-50 text-white font-medium py-3 rounded-xl text-sm transition">
-                {reviewing ? 'Claude is reviewing...' : '🔍 Request Claude Review →'}
-              </button>
-            )}
-
-            {reviewResult && (
-              <div className="space-y-3">
-                {reviewResult.verdict === 'NEEDS WORK' && (
-                  <div className="bg-yellow-950 border border-yellow-800 rounded-xl px-4 py-3">
-                    <p className="text-yellow-300 text-xs">⚠ Claude has flagged issues. Edit sections above and request another review — or confirm anyway.</p>
-                  </div>
-                )}
-                <div className="flex gap-3">
-                  <button onClick={() => router.push('/screening')}
-                    className="flex-1 bg-gray-700 hover:bg-gray-600 text-white text-sm font-medium py-3 rounded-xl transition">
-                    ← Back to Screening
-                  </button>
-                  <button onClick={confirmComplete}
-                    className={`flex-1 text-white text-sm font-medium py-3 rounded-xl transition ${
-                      reviewResult.verdict === 'APPROVED' ? 'bg-green-600 hover:bg-green-500' : 'bg-yellow-700 hover:bg-yellow-600'
-                    }`}>
-                    {reviewResult.verdict === 'APPROVED' ? 'Confirm Step Complete ✓' : 'Confirm Anyway →'}
-                  </button>
-                </div>
-                {reviewResult.verdict !== 'APPROVED' && (
-                  <p className="text-gray-600 text-xs text-center">Confirming anyway will be recorded in your audit trail.</p>
-                )}
-              </div>
-            )}
+        {/* Optional peer review result */}
+        {canReview && reviewResult && (
+          <div className={`rounded-2xl border p-5 space-y-3 ${
+            reviewResult.verdict === 'APPROVED'   ? 'bg-green-950/40 border-green-700' :
+            reviewResult.verdict === 'NEEDS WORK' ? 'bg-yellow-950/40 border-yellow-700' :
+            'bg-red-950/40 border-red-800'
+          }`}>
+            <div className="flex items-center justify-between">
+              <p className="text-sm font-medium text-white">Claude Peer Review — Step 10</p>
+              <span className={`text-xs font-bold px-3 py-1 rounded-full ${
+                reviewResult.verdict === 'APPROVED'   ? 'bg-green-800 text-green-200' :
+                reviewResult.verdict === 'NEEDS WORK' ? 'bg-yellow-800 text-yellow-200' :
+                'bg-red-800 text-red-200'
+              }`}>{reviewResult.verdict}</span>
+            </div>
+            <div className="bg-gray-900 rounded-xl p-4 max-h-72 overflow-y-auto">
+              <pre className="text-gray-300 text-xs leading-relaxed whitespace-pre-wrap font-sans">{reviewResult.feedback}</pre>
+            </div>
           </div>
         )}
+
+        {/* Two independent actions (Option C) */}
+        {canReview && (
+          <div className="flex gap-3">
+            <button onClick={requestReview} disabled={reviewing}
+              className="flex-1 bg-purple-700 hover:bg-purple-600 disabled:opacity-50 text-white text-sm font-medium py-3 rounded-xl transition">
+              {reviewing ? 'Reviewing...' : reviewResult ? '↺ Re-run Peer Review' : '🔍 Request Peer Review'}
+            </button>
+            <button onClick={confirmComplete}
+              className="flex-1 bg-green-600 hover:bg-green-500 text-white text-sm font-medium py-3 rounded-xl transition">
+              ✓ Verify &amp; Complete Step
+            </button>
+          </div>
+        )}
+
+        {!canReview && (
+          <p className="text-yellow-400 text-xs">
+            ⚠ Confirm a primary analysis method and complete the checklist to continue.
+          </p>
+        )}
+
+        <button onClick={() => router.push('/playbook')}
+          className="w-full bg-gray-900 border border-gray-800 hover:border-gray-600 text-gray-400 hover:text-white text-sm font-medium py-3 rounded-2xl transition">
+          ← Back to Steps
+        </button>
 
       </div>
     </main>

@@ -155,7 +155,7 @@ export default function QualityPage() {
       setOverallJudgement(d.overallJudgement || '')
       setHighRiskHandling(d.highRiskHandling || '')
       setNotes(d.notes || '')
-      if (r.reviews?.[7]) setReviewResult(r.reviews[7])
+      if (r.reviews?.[9]) setReviewResult(r.reviews[9])
       return
     }
 
@@ -226,7 +226,7 @@ export default function QualityPage() {
     ).join('\n')
 
     const prompt = `You are a strict systematic review methodology expert following PRISMA 2020.
-Reviewing Step 7 (Quality Assessment).
+Reviewing Step 9 (Risk-of-Bias / Quality Assessment).
 
 Research Title  : ${r?.data?.setup?.title || 'Unknown'}
 Review Type     : ${r?.data?.setup?.reviewTypeLabel || 'Unknown'}
@@ -268,14 +268,14 @@ VERDICT: NEEDS WORK`
       })
       const data   = await res.json()
       const result = {
-        stepNumber: 7,
-        stepLabel:  'Quality Assessment',
+        stepNumber: 9,
+        stepLabel:  'Risk-of-Bias / Quality Assessment',
         verdict:    data.verdict,
         feedback:   data.feedback,
         timestamp:  Date.now(),
       }
       setReviewResult(result)
-      if (id) saveStepReview(id, 7, result)
+      if (id) saveStepReview(id, 9, result)
     } catch {
       setReviewResult({ verdict: 'ERROR', feedback: 'Could not connect to API.', timestamp: Date.now() })
     }
@@ -285,8 +285,8 @@ VERDICT: NEEDS WORK`
   const confirmComplete = () => {
     saveData()
     const id = sessionStorage.getItem('active_research_id')
-    if (id) markStepComplete(id, 7)
-    router.push('/extraction')
+    if (id) markStepComplete(id, 9)
+    router.push('/playbook')
   }
 
   return (
@@ -294,8 +294,8 @@ VERDICT: NEEDS WORK`
       <div className="max-w-2xl mx-auto space-y-6">
 
         <div>
-          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 7 of 9</p>
-          <h1 className="text-2xl font-bold mb-1">Quality Assessment</h1>
+          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 9 of 14</p>
+          <h1 className="text-2xl font-bold mb-1">Risk-of-Bias / Quality Assessment</h1>
           <p className="text-gray-400 text-sm">
             Assess the risk of bias and methodological quality of your included studies.
             The tool must match the study designs in your review.
@@ -495,8 +495,8 @@ VERDICT: NEEDS WORK`
         {hasMinData && (
           <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
             <div>
-              <h2 className="text-sm font-medium text-white mb-1">Step 7 — Researcher Checklist</h2>
-              <p className="text-gray-500 text-xs">Confirm each item before requesting Claude's review.</p>
+              <h2 className="text-sm font-medium text-white mb-1">Step 9 — Researcher Checklist</h2>
+              <p className="text-gray-500 text-xs">Confirm each item. You can optionally request peer review, and complete when ready.</p>
             </div>
             <div className="space-y-3">
               {[
@@ -523,71 +523,55 @@ VERDICT: NEEDS WORK`
                 </div>
               ))}
             </div>
-            {!allChecked && (
-              <p className="text-gray-600 text-xs">Complete all checklist items to request Claude's review.</p>
-            )}
           </div>
         )}
 
-        {/* Claude review */}
+        {/* Optional peer review result */}
+        {canReview && reviewResult && (
+          <div className={`rounded-2xl border p-5 space-y-3 ${
+            reviewResult.verdict === 'APPROVED'   ? 'bg-green-950/40 border-green-700' :
+            reviewResult.verdict === 'NEEDS WORK' ? 'bg-yellow-950/40 border-yellow-700' :
+            'bg-red-950/40 border-red-800'
+          }`}>
+            <div className="flex items-center justify-between">
+              <p className="text-sm font-medium text-white">Claude Peer Review — Step 9</p>
+              <span className={`text-xs font-bold px-3 py-1 rounded-full ${
+                reviewResult.verdict === 'APPROVED'   ? 'bg-green-800 text-green-200' :
+                reviewResult.verdict === 'NEEDS WORK' ? 'bg-yellow-800 text-yellow-200' :
+                'bg-red-800 text-red-200'
+              }`}>{reviewResult.verdict}</span>
+            </div>
+            <div className="bg-gray-900 rounded-xl p-4 max-h-64 overflow-y-auto">
+              <pre className="text-gray-300 text-xs leading-relaxed whitespace-pre-wrap font-sans">
+                {reviewResult.feedback}
+              </pre>
+            </div>
+          </div>
+        )}
+
+        {/* Two independent actions (Option C) */}
         {canReview && (
-          <div className="space-y-4">
-            {reviewResult && (
-              <div className={`rounded-2xl border p-5 space-y-3 ${
-                reviewResult.verdict === 'APPROVED'   ? 'bg-green-950/40 border-green-700' :
-                reviewResult.verdict === 'NEEDS WORK' ? 'bg-yellow-950/40 border-yellow-700' :
-                'bg-red-950/40 border-red-800'
-              }`}>
-                <div className="flex items-center justify-between">
-                  <p className="text-sm font-medium text-white">Claude Review — Step 7</p>
-                  <span className={`text-xs font-bold px-3 py-1 rounded-full ${
-                    reviewResult.verdict === 'APPROVED'   ? 'bg-green-800 text-green-200' :
-                    reviewResult.verdict === 'NEEDS WORK' ? 'bg-yellow-800 text-yellow-200' :
-                    'bg-red-800 text-red-200'
-                  }`}>{reviewResult.verdict}</span>
-                </div>
-                <div className="bg-gray-900 rounded-xl p-4 max-h-64 overflow-y-auto">
-                  <pre className="text-gray-300 text-xs leading-relaxed whitespace-pre-wrap font-sans">
-                    {reviewResult.feedback}
-                  </pre>
-                </div>
-                {reviewResult.verdict === 'NEEDS WORK' && (
-                  <button onClick={requestReview} disabled={reviewing}
-                    className="text-xs text-gray-500 hover:text-white transition">
-                    {reviewing ? 'Reviewing...' : '↺ Edit above and request another review'}
-                  </button>
-                )}
-              </div>
-            )}
-
-            {!reviewResult && (
-              <button onClick={requestReview} disabled={reviewing}
-                className="w-full bg-purple-700 hover:bg-purple-600 disabled:opacity-50 text-white font-medium py-3 rounded-xl text-sm transition">
-                {reviewing ? 'Claude is reviewing...' : '🔍 Request Claude Review →'}
-              </button>
-            )}
-
-            {reviewResult?.verdict === 'APPROVED' && (
-              <button onClick={confirmComplete}
-                className="w-full bg-green-600 hover:bg-green-500 text-white font-medium py-3 rounded-xl text-sm transition">
-                Confirm & Continue to Data Extraction →
-              </button>
-            )}
-
-            {reviewResult?.verdict === 'NEEDS WORK' && (
-              <div className="bg-yellow-950 border border-yellow-800 rounded-xl px-4 py-3">
-                <p className="text-yellow-300 text-xs leading-relaxed">
-                  ⚠ Claude has flagged issues that must be resolved before continuing.
-                  Edit the fields above to address the feedback, then request another review.
-                </p>
-              </div>
-            )}
+          <div className="flex gap-3">
+            <button onClick={requestReview} disabled={reviewing}
+              className="flex-1 bg-purple-700 hover:bg-purple-600 disabled:opacity-50 text-white text-sm font-medium py-3 rounded-xl transition">
+              {reviewing ? 'Reviewing...' : reviewResult ? '↺ Re-run Peer Review' : '🔍 Request Peer Review'}
+            </button>
+            <button onClick={confirmComplete}
+              className="flex-1 bg-green-600 hover:bg-green-500 text-white text-sm font-medium py-3 rounded-xl transition">
+              ✓ Verify &amp; Complete Step
+            </button>
           </div>
         )}
 
-        <button onClick={() => router.push('/screening')}
+        {!canReview && (
+          <p className="text-yellow-400 text-xs">
+            ⚠ Select a tool, assess at least one study, write a summary, choose an overall judgement, and confirm the checklist to continue.
+          </p>
+        )}
+
+        <button onClick={() => router.push('/playbook')}
           className="w-full bg-gray-900 border border-gray-800 hover:border-gray-600 text-gray-400 hover:text-white text-sm font-medium py-3 rounded-2xl transition">
-          ← Back to Screening
+          ← Back to Steps
         </button>
 
       </div>

@@ -189,10 +189,6 @@ export default function ExtractionPage() {
 
     // Pre-populate limitations from previous steps
     const baseLimitations = ['Single-reviewer screening and data extraction (thesis context)']
-    const screening = r.data?.screening
-    if (screening?.singleReviewer) {
-      // already in base
-    }
     setLimitations(baseLimitations)
   }, [])
 
@@ -233,24 +229,23 @@ export default function ExtractionPage() {
     const r  = id ? getResearch(id) : null
 
     const prompt = `You are a strict systematic review methodology expert following PRISMA 2020.
-Reviewing Step 8 (Data Extraction & Synthesis).
+Reviewing Step 8 (Data Extraction).
 
 Research Title   : ${r?.data?.setup?.title || 'Unknown'}
 Review Type      : ${r?.data?.setup?.reviewTypeLabel || 'Unknown'}
 Studies included : ${r?.data?.screening?.finalIncluded || 'Unknown'}
 
-Research Question: ${r?.data?.pico?.researchQuestion || 'Unknown'}
+Research Question: ${r?.data?.pico?.question || r?.data?.pico?.researchQuestion || 'Unknown'}
 
-Synthesis Method: ${selectedMethod?.label || synthesisMethod}
-Appropriate for : ${selectedMethod?.desc || 'Unknown'}
+Planned synthesis method (preliminary — full synthesis is a later step): ${selectedMethod?.label || synthesisMethod}
 
 Data Extraction Fields (${extractionFields.length}):
 ${extractionFields.map((f, i) => `${i + 1}. ${f}`).join('\n')}
 
-Synthesis Findings:
+Preliminary findings notes:
 ${findings}
 
-${isMetaAnalysis ? `Heterogeneity assessment: ${heterogeneity || 'Not described'}` : ''}
+${isMetaAnalysis ? `Heterogeneity notes: ${heterogeneity || 'Not described'}` : ''}
 
 Limitations acknowledged (${limitations.length}):
 ${limitations.map((l, i) => `${i + 1}. ${l}`).join('\n') || 'None listed'}
@@ -259,13 +254,12 @@ Conflict of interest: ${conflictStatement}
 OSF link: ${osfLink || 'Not provided'}
 
 Check per PRISMA 2020:
-1. Is the synthesis method appropriate for the review type and data available?
-2. Are the data extraction fields comprehensive and consistent across studies?
-3. Do the findings clearly answer the research question?
-4. ${isMetaAnalysis ? 'Is heterogeneity (I²) assessed and reported? Is the pooling method justified?' : 'Is the narrative synthesis structured and transparent?'}
-5. Are all key limitations acknowledged, including single-reviewer extraction if applicable?
-6. Is the conflict of interest statement present and complete?
-7. Are the findings clearly linked back to the PICO and research question?
+1. Are the data extraction fields comprehensive and consistent across studies? (PRISMA 2020 Item 10)
+2. Do the fields capture everything needed to answer the research question and assess risk of bias?
+3. Is the planned synthesis method appropriate for the data type? (final synthesis is reviewed separately)
+4. Are key limitations acknowledged, including single-reviewer extraction if applicable?
+5. Is the conflict of interest statement present and complete?
+6. Will the extracted data form a usable single source of truth (the vFINAL dataset)?
 
 End with exactly one of:
 VERDICT: APPROVED
@@ -280,7 +274,7 @@ VERDICT: NEEDS WORK`
       const data   = await res.json()
       const result = {
         stepNumber: 8,
-        stepLabel:  'Data Extraction & Synthesis',
+        stepLabel:  'Data Extraction',
         verdict:    data.verdict,
         feedback:   data.feedback,
         timestamp:  Date.now(),
@@ -297,7 +291,7 @@ VERDICT: NEEDS WORK`
     saveData()
     const id = sessionStorage.getItem('active_research_id')
     if (id) markStepComplete(id, 8)
-    router.push('/reporting')
+    router.push('/playbook')
   }
 
   return (
@@ -305,11 +299,12 @@ VERDICT: NEEDS WORK`
       <div className="max-w-2xl mx-auto space-y-6">
 
         <div>
-          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 8 of 9</p>
-          <h1 className="text-2xl font-bold mb-1">Data Extraction & Synthesis</h1>
+          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 8 of 14</p>
+          <h1 className="text-2xl font-bold mb-1">Data Extraction (vFINAL)</h1>
           <p className="text-gray-400 text-sm">
-            Define your extraction fields, choose your synthesis method, and record
-            your findings. This feeds directly into your manuscript.
+            Define the fields you extract from every included study — these become the columns of your
+            vFINAL extraction table (your single source of truth). Synthesis method and findings are
+            captured preliminarily here; the full synthesis is a later step.
           </p>
         </div>
 
@@ -330,8 +325,8 @@ VERDICT: NEEDS WORK`
           <div className="space-y-4">
             <div className="bg-gray-800 border border-gray-700 rounded-xl px-4 py-3">
               <p className="text-gray-400 text-xs leading-relaxed">
-                The synthesis method must be appropriate for your data type and research question.
-                It should have been pre-specified in your protocol registration (Step 3).
+                Pre-specify the synthesis method you intend to use. It should match what you registered
+                in your protocol. The full synthesis (with results) is completed in a later step.
               </p>
             </div>
 
@@ -386,7 +381,8 @@ VERDICT: NEEDS WORK`
             <div className="bg-blue-950 border border-blue-800 rounded-xl px-4 py-3">
               <p className="text-blue-300 text-xs leading-relaxed">
                 ✦ Extraction fields are pre-populated with standard fields. Add or remove
-                fields specific to your research question and outcomes.
+                fields specific to your research question and outcomes. Each field becomes a
+                column in your vFINAL extraction table.
               </p>
             </div>
             <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6">
@@ -421,16 +417,17 @@ VERDICT: NEEDS WORK`
             <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
               <div>
                 <label className="block text-xs font-medium text-gray-400 mb-1">
-                  Synthesis Findings <span className="text-red-400">*</span>
+                  Preliminary Synthesis Findings <span className="text-red-400">*</span>
                 </label>
                 <p className="text-gray-600 text-xs mb-2">
-                  Summarise the key findings from your synthesis. This should directly answer your research question.
+                  Summarise the key findings from your extracted data. This should directly relate to your research question.
+                  (The full, formal synthesis is completed in a later step.)
                 </p>
                 <textarea value={findings}
                   onChange={e => { setFindings(e.target.value); setReviewResult(null) }}
                   rows={8}
                   placeholder={`Summarise what the evidence shows regarding your research question:
-"${research?.data?.pico?.researchQuestion || 'your research question'}"
+"${research?.data?.pico?.question || research?.data?.pico?.researchQuestion || 'your research question'}"
 
 Include:
 - Main patterns or themes across studies
@@ -448,7 +445,7 @@ Include:
               <div>
                 <label className="block text-xs font-medium text-gray-400 mb-1">Notes</label>
                 <textarea value={notes} onChange={e => setNotes(e.target.value)} rows={2}
-                  placeholder="Any additional notes about the synthesis process..."
+                  placeholder="Any additional notes about the extraction process..."
                   className="w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 resize-none"
                 />
               </div>
@@ -500,13 +497,13 @@ Include:
           <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
             <div>
               <h2 className="text-sm font-medium text-white mb-1">Step 8 — Researcher Checklist</h2>
-              <p className="text-gray-500 text-xs">Confirm each item before requesting Claude's review.</p>
+              <p className="text-gray-500 text-xs">Confirm each item. You can optionally request peer review, and complete when ready.</p>
             </div>
             <div className="space-y-3">
               {[
-                { key: 'methodConfirmed',   label: `I confirm "${selectedMethod?.label || synthesisMethod}" is the appropriate synthesis method for my data and research question` },
+                { key: 'methodConfirmed',   label: `I confirm "${selectedMethod?.label || synthesisMethod}" is the synthesis method I plan to use` },
                 { key: 'fieldsReviewed',    label: `All ${extractionFields.length} extraction fields were applied consistently across all included studies` },
-                { key: 'findingsWritten',   label: 'The synthesis findings directly answer my research question and are supported by the extracted data' },
+                { key: 'findingsWritten',   label: 'My preliminary findings relate to the research question and are supported by the extracted data' },
                 { key: 'limitationsListed', label: `All ${limitations.length} limitations are acknowledged and will be disclosed in my manuscript` },
                 { key: 'conflictDeclared',  label: 'The conflict of interest statement is accurate and complete' },
               ].map(item => (
@@ -525,71 +522,55 @@ Include:
                 </div>
               ))}
             </div>
-            {!allChecked && (
-              <p className="text-gray-600 text-xs">Complete all checklist items to request Claude's review.</p>
-            )}
           </div>
         )}
 
-        {/* Claude review */}
+        {/* Optional peer review result */}
+        {canReview && reviewResult && (
+          <div className={`rounded-2xl border p-5 space-y-3 ${
+            reviewResult.verdict === 'APPROVED'   ? 'bg-green-950/40 border-green-700' :
+            reviewResult.verdict === 'NEEDS WORK' ? 'bg-yellow-950/40 border-yellow-700' :
+            'bg-red-950/40 border-red-800'
+          }`}>
+            <div className="flex items-center justify-between">
+              <p className="text-sm font-medium text-white">Claude Peer Review — Step 8</p>
+              <span className={`text-xs font-bold px-3 py-1 rounded-full ${
+                reviewResult.verdict === 'APPROVED'   ? 'bg-green-800 text-green-200' :
+                reviewResult.verdict === 'NEEDS WORK' ? 'bg-yellow-800 text-yellow-200' :
+                'bg-red-800 text-red-200'
+              }`}>{reviewResult.verdict}</span>
+            </div>
+            <div className="bg-gray-900 rounded-xl p-4 max-h-64 overflow-y-auto">
+              <pre className="text-gray-300 text-xs leading-relaxed whitespace-pre-wrap font-sans">
+                {reviewResult.feedback}
+              </pre>
+            </div>
+          </div>
+        )}
+
+        {/* Two independent actions (Option C) */}
         {canReview && (
-          <div className="space-y-4">
-            {reviewResult && (
-              <div className={`rounded-2xl border p-5 space-y-3 ${
-                reviewResult.verdict === 'APPROVED'   ? 'bg-green-950/40 border-green-700' :
-                reviewResult.verdict === 'NEEDS WORK' ? 'bg-yellow-950/40 border-yellow-700' :
-                'bg-red-950/40 border-red-800'
-              }`}>
-                <div className="flex items-center justify-between">
-                  <p className="text-sm font-medium text-white">Claude Review — Step 8</p>
-                  <span className={`text-xs font-bold px-3 py-1 rounded-full ${
-                    reviewResult.verdict === 'APPROVED'   ? 'bg-green-800 text-green-200' :
-                    reviewResult.verdict === 'NEEDS WORK' ? 'bg-yellow-800 text-yellow-200' :
-                    'bg-red-800 text-red-200'
-                  }`}>{reviewResult.verdict}</span>
-                </div>
-                <div className="bg-gray-900 rounded-xl p-4 max-h-64 overflow-y-auto">
-                  <pre className="text-gray-300 text-xs leading-relaxed whitespace-pre-wrap font-sans">
-                    {reviewResult.feedback}
-                  </pre>
-                </div>
-                {reviewResult.verdict === 'NEEDS WORK' && (
-                  <button onClick={requestReview} disabled={reviewing}
-                    className="text-xs text-gray-500 hover:text-white transition">
-                    {reviewing ? 'Reviewing...' : '↺ Edit above and request another review'}
-                  </button>
-                )}
-              </div>
-            )}
-
-            {!reviewResult && (
-              <button onClick={requestReview} disabled={reviewing}
-                className="w-full bg-purple-700 hover:bg-purple-600 disabled:opacity-50 text-white font-medium py-3 rounded-xl text-sm transition">
-                {reviewing ? 'Claude is reviewing...' : '🔍 Request Claude Review →'}
-              </button>
-            )}
-
-            {reviewResult?.verdict === 'APPROVED' && (
-              <button onClick={confirmComplete}
-                className="w-full bg-green-600 hover:bg-green-500 text-white font-medium py-3 rounded-xl text-sm transition">
-                Confirm & Continue to Reporting →
-              </button>
-            )}
-
-            {reviewResult?.verdict === 'NEEDS WORK' && (
-              <div className="bg-yellow-950 border border-yellow-800 rounded-xl px-4 py-3">
-                <p className="text-yellow-300 text-xs leading-relaxed">
-                  ⚠ Claude has flagged issues that must be resolved before continuing.
-                  Edit the fields above to address the feedback, then request another review.
-                </p>
-              </div>
-            )}
+          <div className="flex gap-3">
+            <button onClick={requestReview} disabled={reviewing}
+              className="flex-1 bg-purple-700 hover:bg-purple-600 disabled:opacity-50 text-white text-sm font-medium py-3 rounded-xl transition">
+              {reviewing ? 'Reviewing...' : reviewResult ? '↺ Re-run Peer Review' : '🔍 Request Peer Review'}
+            </button>
+            <button onClick={confirmComplete}
+              className="flex-1 bg-green-600 hover:bg-green-500 text-white text-sm font-medium py-3 rounded-xl transition">
+              ✓ Verify &amp; Complete Step
+            </button>
           </div>
         )}
 
-        <button onClick={() => router.push('/quality')}
+        {!canReview && (
+          <p className="text-yellow-400 text-xs">
+            ⚠ Choose a synthesis method, keep your extraction fields, write at least a brief findings note, and confirm the checklist to continue.
+          </p>
+        )}
+
+        <button onClick={() => router.push('/playbook')}
           className="w-full bg-gray-900 border border-gray-800 hover:border-gray-600 text-gray-400 hover:text-white text-sm font-medium py-3 rounded-2xl transition">
-          ← Back to Quality Assessment
+          ← Back to Steps
         </button>
 
       </div>

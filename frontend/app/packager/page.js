@@ -66,7 +66,7 @@ export default function Packager() {
     if (hasRun.current) return
     hasRun.current = true
     const id = sessionStorage.getItem('active_research_id')
-    if (id) { const r = getResearch(id); if (r?.data?.packager) { loadData(r.data.packager); if (r.reviews?.[9]) setReviewResult(r.reviews[9]); setLoading(false); return } }
+    if (id) { const r = getResearch(id); if (r?.data?.packager) { loadData(r.data.packager); if (r.reviews?.[14]) setReviewResult(r.reviews[14]); setLoading(false); return } }
     const stored = sessionStorage.getItem('final_summary')
     if (!stored) { router.push('/'); return }
     runPackager(JSON.parse(stored))
@@ -88,7 +88,28 @@ export default function Packager() {
       const res = await fetch('http://localhost:8000/packager/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ summary, screening: screening ? JSON.parse(screening) : {}, synthesizer: synthesizer ? JSON.parse(synthesizer) : {}, quality: quality ? JSON.parse(quality) : {}, audit: audit ? JSON.parse(audit) : {}, playbook: playbook ? JSON.parse(playbook) : {} }) })
       const data = await res.json(); loadData(data)
       const id = sessionStorage.getItem('active_research_id'); if (id) saveStepData(id, 'packager', data)
-    } catch { setError('Could not run packager. Make sure the API is running.') }
+    } catch {
+      // If the backend route is unavailable, fall back to data already collected in the reporting step.
+      const id = sessionStorage.getItem('active_research_id')
+      const r  = id ? getResearch(id) : null
+      const rep = r?.data?.reporting
+      if (rep) {
+        setSections(rep.sections || {})
+        setCoverLetter(rep.coverLetter || '')
+        setTargetJournal(rep.targetJournal || '')
+        if (rep.flow) setFlowNumbers(prev => ({
+          ...prev,
+          identified:        rep.flow.identified || 0,
+          duplicates_removed: rep.flow.duplicatesRemoved || 0,
+          screened:          rep.flow.screened || 0,
+          excluded_title:    rep.flow.excludedAbstract || 0,
+          full_text:         rep.flow.fullTextAssessed || 0,
+          excluded_fulltext: rep.flow.excludedFullText || 0,
+          included:          rep.flow.included || 0,
+        }))
+      }
+      setPackager({})
+    }
     setLoading(false)
   }
 
@@ -101,7 +122,7 @@ export default function Packager() {
 
   const buildCurrentData = () => ({ ...packager, manuscript_sections: sections, flow_diagram: flowNumbers, cover_letter: coverLetter, target_journal: targetJournal, author_checklist: authorChecklist, user_notes: userNotes, user_edits: userEdits, files: { manuscript: Object.keys(sections).length > 0, flow_diagram: flowNumbers.included > 0, cover_letter: coverLetter.length > 0, author_checklist: authorChecklist.length > 0 } })
   const saveEdits = () => { const id = sessionStorage.getItem('active_research_id'); if (id) saveStepData(id, 'packager', buildCurrentData()) }
-  const toggleCheck = (key) => setChecks(prev => ({ ...prev, [key]: !prev[key] }))
+  const toggleCheck = (key) => { setChecks(prev => ({ ...prev, [key]: !prev[key] })); setReviewResult(null) }
   const allChecked  = Object.values(checks).every(Boolean)
 
   const flowConsistent = () => {
@@ -113,29 +134,54 @@ export default function Packager() {
   const downloadFile = async (endpoint, filename) => {
     try {
       const res = await fetch(`http://localhost:8000/packager/${endpoint}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(buildCurrentData()) })
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const blob = await res.blob(); const url = URL.createObjectURL(blob)
       const a = document.createElement('a'); a.href = url; a.download = filename; a.click(); URL.revokeObjectURL(url)
-    } catch { alert(`Could not download ${filename}.`) }
+    } catch { alert(`Could not download ${filename}. The packager download routes may not be available yet on the backend.`) }
   }
 
   const requestReview = async () => {
     setReviewing(true); saveEdits()
     const id = sessionStorage.getItem('active_research_id'); const r = id ? getResearch(id) : null
     const sectionKeys = Object.keys(sections)
-    const prompt = `You are a strict systematic review methodology expert.\nReviewing Step 9 (Publication Packager) — FINAL step.\n\nResearch Title: ${r?.title || 'Unknown'}\nTarget Journal: ${targetJournal || 'Not specified'}\nManuscript Sections (${sectionKeys.length}): ${sectionKeys.join(', ')}\n\nPRISMA Flow Diagram:\n- Identified: ${flowNumbers.identified}\n- Duplicates removed: ${flowNumbers.duplicates_removed}\n- Screened: ${flowNumbers.screened}\n- Excluded (title/abstract): ${flowNumbers.excluded_title}\n- Full-text assessed: ${flowNumbers.full_text}\n- Excluded (full-text): ${flowNumbers.excluded_fulltext}\n- Included: ${flowNumbers.included}\n\nCover Letter (first 200 chars): ${coverLetter.slice(0,200)}\nAuthor Checklist Items: ${authorChecklist.length} (PRISMA 2020 requires 27)\nUser Edits: ${userEdits.length}\n\nReview: Are all required manuscript sections present? Are flow diagram numbers consistent? Is cover letter professional? Is checklist sufficient (27 items)? Any issues that would cause desk rejection?\n\nEnd with exactly one of:\nVERDICT: APPROVED\nVERDICT: NEEDS WORK`
+    const prompt = `You are a strict systematic review methodology expert.
+Reviewing Step 14 (Publication Packager) — assembling the final submission package.
+
+Research Title: ${r?.data?.setup?.title || r?.title || 'Unknown'}
+Target Journal: ${targetJournal || 'Not specified'}
+Manuscript Sections (${sectionKeys.length}): ${sectionKeys.join(', ')}
+
+PRISMA Flow Diagram:
+- Identified: ${flowNumbers.identified}
+- Duplicates removed: ${flowNumbers.duplicates_removed}
+- Screened: ${flowNumbers.screened}
+- Excluded (title/abstract): ${flowNumbers.excluded_title}
+- Full-text assessed: ${flowNumbers.full_text}
+- Excluded (full-text): ${flowNumbers.excluded_fulltext}
+- Included: ${flowNumbers.included}
+
+Cover Letter (first 200 chars): ${coverLetter.slice(0,200)}
+Author Checklist Items: ${authorChecklist.length} (PRISMA 2020 requires 27)
+User Edits: ${userEdits.length}
+
+Review: Are all required manuscript sections present? Are flow diagram numbers consistent? Is the cover letter professional? Is the checklist sufficient (27 items)? Any issues that would cause desk rejection at a Q1 journal?
+
+End with exactly one of:
+VERDICT: APPROVED
+VERDICT: NEEDS WORK`
     try {
       const res = await fetch('http://localhost:8000/review/step', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) })
       const data = await res.json()
-      const result = { stepNumber: 9, stepLabel: 'Publication Packager', verdict: data.verdict, feedback: data.feedback, userEdits: userEdits.length, timestamp: Date.now() }
-      setReviewResult(result); if (id) saveStepReview(id, 9, result)
+      const result = { stepNumber: 14, stepLabel: 'Publication Packager', verdict: data.verdict, feedback: data.feedback, userEdits: userEdits.length, timestamp: Date.now() }
+      setReviewResult(result); if (id) saveStepReview(id, 14, result)
     } catch { setReviewResult({ verdict: 'ERROR', feedback: 'Could not connect to API.', timestamp: Date.now() }) }
     setReviewing(false)
   }
 
   const confirmComplete = () => {
     const finalData = buildCurrentData(); const id = sessionStorage.getItem('active_research_id')
-    if (id) { saveStepData(id, 'packager', finalData); markStepComplete(id, 9) }
-    router.push('/dashboard')
+    if (id) { saveStepData(id, 'packager', finalData); markStepComplete(id, 14) }
+    router.push('/playbook')
   }
 
   const sectionKeys = Object.keys(sections)
@@ -147,9 +193,9 @@ export default function Packager() {
     <main className="min-h-screen bg-gray-950 text-white px-4 py-10">
       <div className="max-w-2xl mx-auto space-y-6">
         <div>
-          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 9 — Final</p>
-          <h1 className="text-2xl font-bold mb-1">Publication Packager</h1>
-          <p className="text-gray-400 text-sm">Review and finalise your complete submission package. All edits are recorded.</p>
+          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 14 of 14 — Final</p>
+          <h1 className="text-2xl font-bold mb-1">Assemble Submission Package</h1>
+          <p className="text-gray-400 text-sm">Review and finalise your complete submission package. All edits are recorded. Completing this is the last methodology step — the full Final Peer Review then becomes available.</p>
         </div>
 
         {userEdits.length > 0 && <div className="bg-blue-950 border border-blue-800 rounded-xl px-4 py-3 flex items-center justify-between"><p className="text-blue-300 text-xs">✎ {userEdits.length} edit{userEdits.length > 1 ? 's' : ''} recorded</p><button onClick={saveEdits} className="text-blue-400 hover:text-blue-200 text-xs underline transition">Save edits</button></div>}
@@ -168,7 +214,7 @@ export default function Packager() {
               <div key={key} className="bg-gray-900 border border-gray-800 rounded-2xl p-5">
                 <EditableField label={key.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase())} value={sections[key]} onSave={v => updateSection(key, v)} hint="Keep it concise and PRISMA 2020 compliant." rows={6} />
               </div>
-            )) : <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 text-center"><p className="text-gray-500 text-sm">No manuscript sections generated yet.</p></div>}
+            )) : <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 text-center"><p className="text-gray-500 text-sm">No manuscript sections carried over. They are drafted in the previous (reporting) step.</p></div>}
           </div>
         )}
 
@@ -216,14 +262,14 @@ export default function Packager() {
             <div><h2 className="text-sm font-medium text-white mb-1">PRISMA 2020 Author Checklist</h2><p className="text-gray-500 text-xs">{authorChecklist.length} of 27 required items.{authorChecklist.length < 27 ? ` ⚠ ${27 - authorChecklist.length} items missing.` : ''}</p></div>
             <div className="space-y-2 max-h-96 overflow-y-auto">
               {authorChecklist.map((item, i) => <div key={i} className="flex gap-3 items-start bg-gray-800 rounded-lg px-3 py-2"><span className="text-green-400 text-xs shrink-0 mt-0.5">✓</span><p className="text-gray-300 text-xs leading-relaxed">{item}</p></div>)}
-              {authorChecklist.length === 0 && <p className="text-gray-600 text-xs italic px-3">No checklist items generated.</p>}
+              {authorChecklist.length === 0 && <p className="text-gray-600 text-xs italic px-3">No checklist items generated. The PRISMA 27-item checklist is completed in the previous (reporting) step.</p>}
             </div>
           </div>
         )}
 
         {activeTab === 'downloads' && (
           <div className="space-y-3">
-            <div className="bg-gray-800 border border-gray-700 rounded-xl px-4 py-3"><p className="text-gray-400 text-xs">Save all edits before downloading to ensure the latest version is included.</p></div>
+            <div className="bg-gray-800 border border-gray-700 rounded-xl px-4 py-3"><p className="text-gray-400 text-xs">Save all edits before downloading. Note: the packager download routes are a backend feature still being built — if a download fails, that route is not yet available.</p></div>
             {[
               { label: 'Manuscript (.docx)',         endpoint: 'manuscript',   filename: 'Manuscript.docx',         icon: '📄' },
               { label: 'PRISMA Flow Diagram (.png)',  endpoint: 'flow_diagram', filename: 'PRISMA_Flow_Diagram.png', icon: '📊' },
@@ -242,13 +288,13 @@ export default function Packager() {
         )}
 
         <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
-          <div><h2 className="text-sm font-medium text-white mb-1">Step 9 — Final Researcher Checklist</h2><p className="text-gray-500 text-xs">Confirm each item before requesting Claude's final step review.</p></div>
+          <div><h2 className="text-sm font-medium text-white mb-1">Step 14 — Final Researcher Checklist</h2><p className="text-gray-500 text-xs">Confirm each item. You can optionally request peer review, and complete when ready.</p></div>
           <div className="space-y-3">
             {[
               { key: 'manuscriptReviewed', label: `I have reviewed all ${sectionKeys.length} manuscript sections and they accurately represent my research` },
               { key: 'flowAccurate',       label: 'The PRISMA flow diagram numbers are accurate and reflect the actual screening process' },
               { key: 'coverLetterReady',   label: `The cover letter addresses ${targetJournal || 'the target journal'} and explains the contribution` },
-              { key: 'checklistComplete',  label: `The PRISMA 2020 author checklist (${authorChecklist.length} items) is complete and all items are addressed in the manuscript` },
+              { key: 'checklistComplete',  label: 'The PRISMA 2020 author checklist is complete and all items are addressed in the manuscript' },
               { key: 'readyToSubmit',      label: 'I confirm this submission package is complete and ready for peer review at a Q1 Scopus-indexed journal' },
             ].map(item => (
               <div key={item.key} onClick={() => toggleCheck(item.key)} className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition ${checks[item.key] ? 'border-green-700 bg-green-950/40' : 'border-gray-700 bg-gray-800 hover:border-gray-500'}`}>
@@ -259,34 +305,42 @@ export default function Packager() {
           </div>
         </div>
 
-        {allChecked && (
-          <div className="space-y-4">
-            {reviewResult && (
-              <div className={`rounded-2xl border p-5 space-y-3 ${reviewResult.verdict === 'APPROVED' ? 'bg-green-950/40 border-green-700' : reviewResult.verdict === 'NEEDS WORK' ? 'bg-yellow-950/40 border-yellow-700' : 'bg-red-950/40 border-red-800'}`}>
-                <div className="flex items-center justify-between">
-                  <p className="text-sm font-medium text-white">Claude Review — Step 9</p>
-                  <span className={`text-xs font-bold px-3 py-1 rounded-full ${reviewResult.verdict === 'APPROVED' ? 'bg-green-800 text-green-200' : reviewResult.verdict === 'NEEDS WORK' ? 'bg-yellow-800 text-yellow-200' : 'bg-red-800 text-red-200'}`}>{reviewResult.verdict}</span>
-                </div>
-                {reviewResult.verdict === 'APPROVED' && <div className="bg-green-950 border border-green-700 rounded-xl px-4 py-3"><p className="text-green-300 text-xs">✓ All 9 steps complete. After confirming, the <span className="font-medium">Final Pipeline Review</span> will be available on your dashboard.</p></div>}
-                <div className="bg-gray-900 rounded-xl p-4 max-h-72 overflow-y-auto"><pre className="text-gray-300 text-xs leading-relaxed whitespace-pre-wrap font-sans">{reviewResult.feedback}</pre></div>
-                <button onClick={requestReview} disabled={reviewing} className="text-xs text-gray-500 hover:text-white transition">{reviewing ? 'Reviewing...' : '↺ Request another review'}</button>
-              </div>
-            )}
-            {!reviewResult && <button onClick={requestReview} disabled={reviewing} className="w-full bg-purple-700 hover:bg-purple-600 disabled:opacity-50 text-white font-medium py-3 rounded-xl text-sm transition">{reviewing ? 'Claude is reviewing...' : '🔍 Request Claude Review →'}</button>}
-            {reviewResult && (
-              <div className="space-y-3">
-                {reviewResult.verdict === 'NEEDS WORK' && <div className="bg-yellow-950 border border-yellow-800 rounded-xl px-4 py-3"><p className="text-yellow-300 text-xs">⚠ Claude has flagged issues. Address them above and request another review — or confirm anyway.</p></div>}
-                <div className="flex gap-3">
-                  <button onClick={() => router.push('/quality')} className="flex-1 bg-gray-700 hover:bg-gray-600 text-white text-sm font-medium py-3 rounded-xl transition">← Back to Quality</button>
-                  <button onClick={confirmComplete} className={`flex-1 text-white text-sm font-medium py-3 rounded-xl transition ${reviewResult.verdict === 'APPROVED' ? 'bg-green-600 hover:bg-green-500' : 'bg-yellow-700 hover:bg-yellow-600'}`}>
-                    {reviewResult.verdict === 'APPROVED' ? 'Complete Research ✓' : 'Confirm Anyway →'}
-                  </button>
-                </div>
-                {reviewResult.verdict !== 'APPROVED' && <p className="text-gray-600 text-xs text-center">Confirming anyway will be recorded in your audit trail.</p>}
-              </div>
-            )}
+        {/* Optional peer review result */}
+        {allChecked && reviewResult && (
+          <div className={`rounded-2xl border p-5 space-y-3 ${reviewResult.verdict === 'APPROVED' ? 'bg-green-950/40 border-green-700' : reviewResult.verdict === 'NEEDS WORK' ? 'bg-yellow-950/40 border-yellow-700' : 'bg-red-950/40 border-red-800'}`}>
+            <div className="flex items-center justify-between">
+              <p className="text-sm font-medium text-white">Claude Peer Review — Step 14</p>
+              <span className={`text-xs font-bold px-3 py-1 rounded-full ${reviewResult.verdict === 'APPROVED' ? 'bg-green-800 text-green-200' : reviewResult.verdict === 'NEEDS WORK' ? 'bg-yellow-800 text-yellow-200' : 'bg-red-800 text-red-200'}`}>{reviewResult.verdict}</span>
+            </div>
+            <div className="bg-gray-900 rounded-xl p-4 max-h-72 overflow-y-auto"><pre className="text-gray-300 text-xs leading-relaxed whitespace-pre-wrap font-sans">{reviewResult.feedback}</pre></div>
           </div>
         )}
+
+        {/* Two independent actions (Option C) */}
+        {allChecked && (
+          <div className="flex gap-3">
+            <button onClick={requestReview} disabled={reviewing}
+              className="flex-1 bg-purple-700 hover:bg-purple-600 disabled:opacity-50 text-white text-sm font-medium py-3 rounded-xl transition">
+              {reviewing ? 'Reviewing...' : reviewResult ? '↺ Re-run Peer Review' : '🔍 Request Peer Review'}
+            </button>
+            <button onClick={confirmComplete}
+              className="flex-1 bg-green-600 hover:bg-green-500 text-white text-sm font-medium py-3 rounded-xl transition">
+              ✓ Verify &amp; Complete Step 14
+            </button>
+          </div>
+        )}
+
+        {!allChecked && (
+          <p className="text-yellow-400 text-xs">
+            ⚠ Confirm all checklist items to complete the final step.
+          </p>
+        )}
+
+        <button onClick={() => router.push('/playbook')}
+          className="w-full bg-gray-900 border border-gray-800 hover:border-gray-600 text-gray-400 hover:text-white text-sm font-medium py-3 rounded-2xl transition">
+          ← Back to Steps
+        </button>
+
       </div>
     </main>
   )

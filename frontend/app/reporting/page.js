@@ -171,7 +171,7 @@ export default function ReportingPage() {
       setTargetJournal(d.targetJournal || '')
       setCoverLetter(d.coverLetter || '')
       setFundingStatement(d.fundingStatement || 'This research received no specific grant from any funding agency.')
-      if (r.reviews?.[9]) setReviewResult(r.reviews[9])
+      if (r.reviews?.[11]) setReviewResult(r.reviews[11])
       return
     }
 
@@ -260,7 +260,7 @@ export default function ReportingPage() {
 
   const canReview = allChecked && hasMinData
 
-  // ── Claude review ─────────────────────────────────────────────
+  // ── Optional Claude peer review (covers steps 11-12) ──────────
   const requestReview = async () => {
     setReviewing(true)
     saveData()
@@ -268,7 +268,7 @@ export default function ReportingPage() {
     const r  = id ? getResearch(id) : null
 
     const prompt = `You are a strict systematic review methodology expert following PRISMA 2020.
-Reviewing Step 9 (Reporting & Publication) — FINAL step.
+Reviewing Steps 11-12 (PRISMA flow diagram + Manuscript writing).
 
 Research Title  : ${r?.data?.setup?.title || 'Unknown'}
 Review Type     : ${r?.data?.setup?.reviewTypeLabel || 'Unknown'}
@@ -292,13 +292,13 @@ Cover letter: ${coverLetter.length > 50 ? 'Written' : 'Missing or too short'}
 Funding statement: ${fundingStatement}
 
 Check per PRISMA 2020:
-1. Is the PRISMA flow diagram complete and mathematically consistent?
-2. Are all required manuscript sections completed?
+1. Is the PRISMA flow diagram complete and mathematically consistent? (Step 11)
+2. Are all required manuscript sections completed? (Step 12)
 3. Are at least 25/27 PRISMA 2020 checklist items addressed?
-4. Is the cover letter professional and journal-appropriate?
+4. Is the manuscript structured per PRISMA 2020 reporting requirements?
 5. Are funding sources and conflicts of interest properly declared?
 6. Are all limitations disclosed (including single-reviewer if applicable)?
-7. Overall: is this submission package ready for a peer-reviewed journal?
+7. Is the manuscript ready to move to final submission packaging (Step 14)?
 
 End with exactly one of:
 VERDICT: APPROVED
@@ -312,25 +312,33 @@ VERDICT: NEEDS WORK`
       })
       const data   = await res.json()
       const result = {
-        stepNumber: 9,
-        stepLabel:  'Reporting & Publication',
+        stepNumber: 11,
+        stepLabel:  'PRISMA Flow & Manuscript (Steps 11-12)',
         verdict:    data.verdict,
         feedback:   data.feedback,
         timestamp:  Date.now(),
       }
       setReviewResult(result)
-      if (id) saveStepReview(id, 9, result)
+      // One review covers both reporting steps — record under each slot
+      if (id) {
+        saveStepReview(id, 11, result)
+        saveStepReview(id, 12, result)
+      }
     } catch {
       setReviewResult({ verdict: 'ERROR', feedback: 'Could not connect to API.', timestamp: Date.now() })
     }
     setReviewing(false)
   }
 
+  // ── User's own action: complete the reporting cluster (steps 11,12) ──
   const confirmComplete = () => {
     saveData()
     const id = sessionStorage.getItem('active_research_id')
-    if (id) markStepComplete(id, 9)
-    router.push('/dashboard')
+    if (id) {
+      markStepComplete(id, 11)
+      markStepComplete(id, 12)
+    }
+    router.push('/playbook')
   }
 
   return (
@@ -338,11 +346,12 @@ VERDICT: NEEDS WORK`
       <div className="max-w-2xl mx-auto space-y-6">
 
         <div>
-          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 9 of 9 — Final</p>
-          <h1 className="text-2xl font-bold mb-1">Reporting & Publication</h1>
+          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Steps 11–12 of 14</p>
+          <h1 className="text-2xl font-bold mb-1">PRISMA Flow Diagram &amp; Manuscript</h1>
           <p className="text-gray-400 text-sm">
-            Complete your PRISMA flow diagram, write your manuscript sections,
-            check compliance with PRISMA 2020, and prepare your submission package.
+            Complete your PRISMA flow diagram (step 11) and write your manuscript sections (step 12),
+            checking compliance with the PRISMA 2020 27-item checklist. The final submission package
+            is assembled in the next step.
           </p>
         </div>
 
@@ -377,8 +386,8 @@ VERDICT: NEEDS WORK`
           <div className="space-y-4">
             <div className="bg-blue-950 border border-blue-800 rounded-xl px-4 py-3">
               <p className="text-blue-300 text-xs leading-relaxed">
-                ✦ Flow numbers are pre-populated from Steps 5 and 6. Verify they are accurate
-                — these appear directly in your PRISMA flow diagram.
+                ✦ Flow numbers are pre-populated from your search and screening steps. Verify they are
+                accurate — these appear directly in your PRISMA flow diagram (step 11).
               </p>
             </div>
 
@@ -500,6 +509,12 @@ VERDICT: NEEDS WORK`
         {/* ── Submission tab ── */}
         {activeTab === 'submission' && (
           <div className="space-y-4">
+            <div className="bg-gray-800 border border-gray-700 rounded-xl px-4 py-3">
+              <p className="text-gray-400 text-xs">
+                These details carry into the submission package (step 14). You can draft the cover
+                letter and journal target here.
+              </p>
+            </div>
             <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
               <div>
                 <label className="block text-xs font-medium text-gray-400 mb-1">Target Journal</label>
@@ -549,16 +564,16 @@ Yours sincerely,
         {hasMinData && (
           <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
             <div>
-              <h2 className="text-sm font-medium text-white mb-1">Step 9 — Final Researcher Checklist</h2>
-              <p className="text-gray-500 text-xs">Confirm each item before requesting Claude's final review.</p>
+              <h2 className="text-sm font-medium text-white mb-1">Steps 11–12 — Researcher Checklist</h2>
+              <p className="text-gray-500 text-xs">Confirm each item. You can optionally request peer review, and complete when ready.</p>
             </div>
             <div className="space-y-3">
               {[
                 { key: 'flowAccurate',      label: `PRISMA flow diagram is accurate — ${flow.included} studies included, numbers consistent` },
                 { key: 'manuscriptDone',    label: `All ${completedSections.length} required manuscript sections are complete and accurate` },
                 { key: 'checklistComplete', label: `${checkedPrismaCount}/27 PRISMA 2020 checklist items are addressed in the manuscript` },
-                { key: 'coverLetterReady',  label: `Cover letter is written and addresses ${targetJournal || 'the target journal'}` },
-                { key: 'readyToSubmit',     label: 'I confirm this submission package is complete and ready for peer review' },
+                { key: 'coverLetterReady',  label: `Cover letter is drafted and addresses ${targetJournal || 'the target journal'}` },
+                { key: 'readyToSubmit',     label: 'I confirm the flow diagram and manuscript are complete and ready for final packaging' },
               ].map(item => (
                 <div key={item.key} onClick={() => toggleCheck(item.key)}
                   className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition ${
@@ -575,81 +590,56 @@ Yours sincerely,
                 </div>
               ))}
             </div>
-            {!allChecked && (
-              <p className="text-gray-600 text-xs">Complete all checklist items to request Claude's final review.</p>
-            )}
           </div>
         )}
 
-        {/* Claude review */}
+        {/* Optional peer review result */}
+        {canReview && reviewResult && (
+          <div className={`rounded-2xl border p-5 space-y-3 ${
+            reviewResult.verdict === 'APPROVED'   ? 'bg-green-950/40 border-green-700' :
+            reviewResult.verdict === 'NEEDS WORK' ? 'bg-yellow-950/40 border-yellow-700' :
+            'bg-red-950/40 border-red-800'
+          }`}>
+            <div className="flex items-center justify-between">
+              <p className="text-sm font-medium text-white">Claude Peer Review — Steps 11–12</p>
+              <span className={`text-xs font-bold px-3 py-1 rounded-full ${
+                reviewResult.verdict === 'APPROVED'   ? 'bg-green-800 text-green-200' :
+                reviewResult.verdict === 'NEEDS WORK' ? 'bg-yellow-800 text-yellow-200' :
+                'bg-red-800 text-red-200'
+              }`}>{reviewResult.verdict}</span>
+            </div>
+            <div className="bg-gray-900 rounded-xl p-4 max-h-64 overflow-y-auto">
+              <pre className="text-gray-300 text-xs leading-relaxed whitespace-pre-wrap font-sans">
+                {reviewResult.feedback}
+              </pre>
+            </div>
+          </div>
+        )}
+
+        {/* Two independent actions (Option C): peer review + completion (marks 11,12) */}
         {canReview && (
-          <div className="space-y-4">
-            {reviewResult && (
-              <div className={`rounded-2xl border p-5 space-y-3 ${
-                reviewResult.verdict === 'APPROVED'   ? 'bg-green-950/40 border-green-700' :
-                reviewResult.verdict === 'NEEDS WORK' ? 'bg-yellow-950/40 border-yellow-700' :
-                'bg-red-950/40 border-red-800'
-              }`}>
-                <div className="flex items-center justify-between">
-                  <p className="text-sm font-medium text-white">Claude Review — Step 9</p>
-                  <span className={`text-xs font-bold px-3 py-1 rounded-full ${
-                    reviewResult.verdict === 'APPROVED'   ? 'bg-green-800 text-green-200' :
-                    reviewResult.verdict === 'NEEDS WORK' ? 'bg-yellow-800 text-yellow-200' :
-                    'bg-red-800 text-red-200'
-                  }`}>{reviewResult.verdict}</span>
-                </div>
-
-                {reviewResult.verdict === 'APPROVED' && (
-                  <div className="bg-green-950 border border-green-800 rounded-xl px-4 py-3">
-                    <p className="text-green-300 text-xs">
-                      ✓ All 9 steps complete. After confirming, the Final Pipeline Review
-                      will be available on your dashboard.
-                    </p>
-                  </div>
-                )}
-
-                <div className="bg-gray-900 rounded-xl p-4 max-h-64 overflow-y-auto">
-                  <pre className="text-gray-300 text-xs leading-relaxed whitespace-pre-wrap font-sans">
-                    {reviewResult.feedback}
-                  </pre>
-                </div>
-                {reviewResult.verdict === 'NEEDS WORK' && (
-                  <button onClick={requestReview} disabled={reviewing}
-                    className="text-xs text-gray-500 hover:text-white transition">
-                    {reviewing ? 'Reviewing...' : '↺ Edit above and request another review'}
-                  </button>
-                )}
-              </div>
-            )}
-
-            {!reviewResult && (
-              <button onClick={requestReview} disabled={reviewing}
-                className="w-full bg-purple-700 hover:bg-purple-600 disabled:opacity-50 text-white font-medium py-3 rounded-xl text-sm transition">
-                {reviewing ? 'Claude is reviewing...' : '🔍 Request Claude Final Review →'}
-              </button>
-            )}
-
-            {reviewResult?.verdict === 'APPROVED' && (
-              <button onClick={confirmComplete}
-                className="w-full bg-green-600 hover:bg-green-500 text-white font-medium py-3 rounded-xl text-sm transition">
-                Complete Research & Go to Dashboard ✓
-              </button>
-            )}
-
-            {reviewResult?.verdict === 'NEEDS WORK' && (
-              <div className="bg-yellow-950 border border-yellow-800 rounded-xl px-4 py-3">
-                <p className="text-yellow-300 text-xs leading-relaxed">
-                  ⚠ Claude has flagged issues that must be resolved before completing.
-                  Edit the fields above to address the feedback, then request another review.
-                </p>
-              </div>
-            )}
+          <div className="flex gap-3">
+            <button onClick={requestReview} disabled={reviewing}
+              className="flex-1 bg-purple-700 hover:bg-purple-600 disabled:opacity-50 text-white text-sm font-medium py-3 rounded-xl transition">
+              {reviewing ? 'Reviewing...' : reviewResult ? '↺ Re-run Peer Review' : '🔍 Request Peer Review'}
+            </button>
+            <button onClick={confirmComplete}
+              className="flex-1 bg-green-600 hover:bg-green-500 text-white text-sm font-medium py-3 rounded-xl transition">
+              ✓ Verify &amp; Complete Steps 11–12
+            </button>
           </div>
         )}
 
-        <button onClick={() => router.push('/extraction')}
+        {!hasMinData && (
+          <p className="text-yellow-400 text-xs">
+            ⚠ Complete a consistent flow diagram (≥1 study included), at least 5 manuscript sections,
+            and ≥20 PRISMA checklist items, then confirm the checklist to continue.
+          </p>
+        )}
+
+        <button onClick={() => router.push('/playbook')}
           className="w-full bg-gray-900 border border-gray-800 hover:border-gray-600 text-gray-400 hover:text-white text-sm font-medium py-3 rounded-2xl transition">
-          ← Back to Data Extraction
+          ← Back to Steps
         </button>
 
       </div>
