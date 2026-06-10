@@ -3,3 +3,10 @@
 __pycache__/
 *.pyc
 astra_checkpoint.json
+TEST_*
+Manuscript.docx
+Cover_Letter.docx
+PRISMA_Checklist.pdf
+PRISMA_Flow_Diagram.png
+AstraPub_vFINAL*.xlsx
+*_verified_citations.xlsx

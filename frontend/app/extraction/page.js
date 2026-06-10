@@ -8,47 +8,7 @@ import {
   saveStepReview,
 } from '../lib/researchStore'
 
-const SYNTHESIS_METHODS = [
-  {
-    id:          'narrative',
-    label:       'Narrative Synthesis',
-    desc:        'Textual summary and thematic grouping of findings',
-    recommended: ['SYSTEMATIC_REVIEW', 'SCOPING_REVIEW', 'INTEGRATIVE_REVIEW'],
-  },
-  {
-    id:          'meta-analysis',
-    label:       'Meta-Analysis',
-    desc:        'Statistical pooling of quantitative data (requires comparable outcomes)',
-    recommended: ['META_ANALYSIS', 'SYSTEMATIC_REVIEW'],
-  },
-  {
-    id:          'thematic',
-    label:       'Thematic Synthesis',
-    desc:        'Identify themes across qualitative studies',
-    recommended: ['QUALITATIVE_SYNTHESIS'],
-  },
-  {
-    id:          'framework',
-    label:       'Framework Synthesis',
-    desc:        'Use a pre-existing framework to organise findings',
-    recommended: ['SYSTEMATIC_REVIEW', 'QUALITATIVE_SYNTHESIS'],
-  },
-  {
-    id:          'vote-counting',
-    label:       'Vote Counting',
-    desc:        'Count studies reporting positive/negative/neutral results',
-    recommended: ['SYSTEMATIC_REVIEW'],
-  },
-  {
-    id:          'realist',
-    label:       'Realist Synthesis',
-    desc:        'Explain how and why interventions work in context',
-    recommended: ['SYSTEMATIC_REVIEW'],
-  },
-]
-
 const DEFAULT_EXTRACTION_FIELDS = [
-  'Author(s) and year',
   'Study design',
   'Sample size / participants',
   'Country / setting',
@@ -59,6 +19,9 @@ const DEFAULT_EXTRACTION_FIELDS = [
   'Risk of bias judgement',
 ]
 
+const ACCESS_OPTIONS = ['', 'Open access', 'Via library', 'Requested', 'Unavailable']
+
+// ── Editable list (used for extraction field columns + limitations) ──
 function EditableList({ label, items, onSave, addLabel, hint }) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft]     = useState([...items])
@@ -130,27 +93,30 @@ function EditableList({ label, items, onSave, addLabel, hint }) {
 }
 
 export default function ExtractionPage() {
-  const [research, setResearch]             = useState(null)
-  const [synthesisMethod, setSynthesisMethod] = useState('')
-  const [extractionFields, setExtractionFields] = useState(DEFAULT_EXTRACTION_FIELDS)
-  const [findings, setFindings]             = useState('')
-  const [heterogeneity, setHeterogeneity]   = useState('')
-  const [limitations, setLimitations]       = useState([])
+  const [research, setResearch]   = useState(null)
+
+  // vFINAL core: the fields (columns) + the studies (rows)
+  const [fields, setFields]       = useState(DEFAULT_EXTRACTION_FIELDS)
+  const [studies, setStudies]     = useState([])
+
+  // Extraction integrity (belongs to extraction step)
+  const [limitations, setLimitations]             = useState([])
   const [conflictStatement, setConflictStatement] = useState('The authors declare no conflicts of interest.')
-  const [osfLink, setOsfLink]               = useState('')
-  const [notes, setNotes]                   = useState('')
+  const [osfLink, setOsfLink]                     = useState('')
+  const [notes, setNotes]                         = useState('')
 
   const [checks, setChecks] = useState({
-    methodConfirmed:   false,
-    fieldsReviewed:    false,
-    findingsWritten:   false,
+    studiesEntered:    false,
+    fieldsConsistent:  false,
+    accessTracked:     false,
     limitationsListed: false,
     conflictDeclared:  false,
   })
 
   const [reviewing, setReviewing]       = useState(false)
   const [reviewResult, setReviewResult] = useState(null)
-  const [activeTab, setActiveTab]       = useState('method')
+  const [downloading, setDownloading]   = useState(false)
+  const [activeTab, setActiveTab]       = useState('table')
 
   const router = useRouter()
   const hasRun = useRef(false)
@@ -168,10 +134,8 @@ export default function ExtractionPage() {
 
     if (r.data?.extraction) {
       const d = r.data.extraction
-      setSynthesisMethod(d.synthesisMethod || '')
-      setExtractionFields(d.extractionFields || DEFAULT_EXTRACTION_FIELDS)
-      setFindings(d.findings || '')
-      setHeterogeneity(d.heterogeneity || '')
+      setFields(d.fields || DEFAULT_EXTRACTION_FIELDS)
+      setStudies(d.studies || [])
       setLimitations(d.limitations || [])
       setConflictStatement(d.conflictStatement || 'The authors declare no conflicts of interest.')
       setOsfLink(d.osfLink || '')
@@ -180,37 +144,122 @@ export default function ExtractionPage() {
       return
     }
 
-    // Suggest synthesis method based on review type
-    const reviewType = r.researchTypeKey
-    if (reviewType === 'META_ANALYSIS')         setSynthesisMethod('meta-analysis')
-    else if (reviewType === 'QUALITATIVE_SYNTHESIS') setSynthesisMethod('thematic')
-    else if (reviewType === 'SCOPING_REVIEW')   setSynthesisMethod('narrative')
-    else                                         setSynthesisMethod('narrative')
-
-    // Pre-populate limitations from previous steps
-    const baseLimitations = ['Single-reviewer screening and data extraction (thesis context)']
-    setLimitations(baseLimitations)
+    // Default single-reviewer limitation in a thesis context
+    setLimitations(['Single-reviewer screening and data extraction (thesis context)'])
   }, [])
 
-  const selectedMethod = SYNTHESIS_METHODS.find(m => m.id === synthesisMethod)
-  const isMetaAnalysis = synthesisMethod === 'meta-analysis'
+  // ── Study row operations ──
+  const addStudy = () => {
+    setStudies(prev => [...prev, { id: Date.now(), citation: '', access_status: '', values: {} }])
+    setReviewResult(null)
+  }
+  const updateStudy = (id, patch) => {
+    setStudies(prev => prev.map(s => s.id === id ? { ...s, ...patch } : s))
+    setReviewResult(null)
+  }
+  const updateStudyValue = (id, field, value) => {
+    setStudies(prev => prev.map(s =>
+      s.id === id ? { ...s, values: { ...(s.values || {}), [field]: value } } : s
+    ))
+    setReviewResult(null)
+  }
+  const removeStudy = (id) => {
+    setStudies(prev => prev.filter(s => s.id !== id))
+    setReviewResult(null)
+  }
+
+  // ── Counts ──
+  const studyCount   = studies.length
+  const accessKnown  = studies.filter(s => (s.access_status || '').trim().length > 0).length
+  const obtainedCount = studies.filter(s =>
+    ['open access', 'via library'].includes((s.access_status || '').trim().toLowerCase())
+  ).length
+
+  // ── Build the payload the backend /extraction/vfinal.xlsx route expects ──
+  const buildVFinalPayload = (r) => {
+    // Screening rows: reuse any per-record screening data if present, else
+    // derive a minimal screening row per extracted study (they passed screening).
+    const screeningData = r?.data?.screening || {}
+    let screeningRows = []
+    if (Array.isArray(screeningData.records) && screeningData.records.length > 0) {
+      screeningRows = screeningData.records
+    } else {
+      // Derive from the included studies — they are, by definition, included.
+      screeningRows = studies.map((s, i) => ({
+        id: i + 1,
+        citation: s.citation || `Study ${i + 1}`,
+        source: s.source || 'N/A',
+        ta_decision: 'Include',
+        ft_decision: 'Include',
+        exclusion_reason: '',
+      }))
+    }
+
+    const accessRows = studies.map((s, i) => ({
+      id: i + 1,
+      citation: s.citation || `Study ${i + 1}`,
+      access_status: s.access_status || '',
+      source_url: s.source_url || '',
+      date_obtained: s.date_obtained || '',
+    }))
+
+    return {
+      research: {
+        title: r?.data?.setup?.title || r?.title || 'Untitled research',
+        review_type: r?.data?.setup?.reviewTypeLabel || r?.researchTypeKey || 'Systematic Review',
+      },
+      screening: screeningRows,
+      access: accessRows,
+      extraction: {
+        fields,
+        studies: studies.map((s, i) => ({
+          id: i + 1,
+          citation: s.citation || `Study ${i + 1}`,
+          values: s.values || {},
+        })),
+      },
+    }
+  }
 
   const saveData = () => {
     const id = sessionStorage.getItem('active_research_id')
     if (!id) return
     const data = {
-      synthesisMethod,
-      synthesisMethodLabel: selectedMethod?.label || synthesisMethod,
-      extractionFields,
-      findings,
-      heterogeneity,
+      fields,
+      studies,
       limitations,
       conflictStatement,
       osfLink,
       notes,
+      studyCount,
     }
     saveStepData(id, 'extraction', data)
     sessionStorage.setItem('extraction', JSON.stringify(data))
+  }
+
+  const downloadVFinal = async () => {
+    setDownloading(true)
+    saveData()
+    const id = sessionStorage.getItem('active_research_id')
+    const r  = id ? getResearch(id) : null
+    try {
+      const res = await fetch('http://localhost:8000/extraction/vfinal.xlsx', {
+        method:  'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body:    JSON.stringify(buildVFinalPayload(r)),
+      })
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      const blob = await res.blob()
+      const url  = URL.createObjectURL(blob)
+      const a    = document.createElement('a')
+      a.href = url
+      a.download = 'AstraPub_vFINAL.xlsx'
+      a.click()
+      URL.revokeObjectURL(url)
+    } catch {
+      alert('Could not generate the vFINAL Excel. Make sure the API is running on localhost:8000.')
+    }
+    setDownloading(false)
   }
 
   const toggleCheck = (key) => {
@@ -219,7 +268,7 @@ export default function ExtractionPage() {
   }
 
   const allChecked = Object.values(checks).every(Boolean)
-  const hasMinData = synthesisMethod && extractionFields.length > 0 && findings.trim().length > 50
+  const hasMinData = studyCount > 0 && fields.length > 0
   const canReview  = allChecked && hasMinData
 
   const requestReview = async () => {
@@ -228,24 +277,24 @@ export default function ExtractionPage() {
     const id = sessionStorage.getItem('active_research_id')
     const r  = id ? getResearch(id) : null
 
+    const tablePreview = studies.map((s, i) =>
+      `  ${i + 1}. ${s.citation || 'Untitled'} | access: ${s.access_status || 'unknown'}`
+    ).join('\n')
+
     const prompt = `You are a strict systematic review methodology expert following PRISMA 2020.
-Reviewing Step 8 (Data Extraction).
+Reviewing Step 8 (Data Extraction — the vFINAL single source of truth).
 
 Research Title   : ${r?.data?.setup?.title || 'Unknown'}
 Review Type      : ${r?.data?.setup?.reviewTypeLabel || 'Unknown'}
-Studies included : ${r?.data?.screening?.finalIncluded || 'Unknown'}
-
 Research Question: ${r?.data?.pico?.question || r?.data?.pico?.researchQuestion || 'Unknown'}
 
-Planned synthesis method (preliminary — full synthesis is a later step): ${selectedMethod?.label || synthesisMethod}
+Extraction fields / columns (${fields.length}):
+${fields.map((f, i) => `${i + 1}. ${f}`).join('\n')}
 
-Data Extraction Fields (${extractionFields.length}):
-${extractionFields.map((f, i) => `${i + 1}. ${f}`).join('\n')}
+Included studies extracted (${studyCount}):
+${tablePreview || '  None entered'}
 
-Preliminary findings notes:
-${findings}
-
-${isMetaAnalysis ? `Heterogeneity notes: ${heterogeneity || 'Not described'}` : ''}
+Access status known for ${accessKnown}/${studyCount} studies; full text obtained for ${obtainedCount}.
 
 Limitations acknowledged (${limitations.length}):
 ${limitations.map((l, i) => `${i + 1}. ${l}`).join('\n') || 'None listed'}
@@ -254,12 +303,12 @@ Conflict of interest: ${conflictStatement}
 OSF link: ${osfLink || 'Not provided'}
 
 Check per PRISMA 2020:
-1. Are the data extraction fields comprehensive and consistent across studies? (PRISMA 2020 Item 10)
-2. Do the fields capture everything needed to answer the research question and assess risk of bias?
-3. Is the planned synthesis method appropriate for the data type? (final synthesis is reviewed separately)
+1. Are the extraction fields comprehensive and applied consistently across all studies? (Item 10)
+2. Do the fields capture enough to answer the research question and assess risk of bias?
+3. Is access status tracked for the included studies (the vFINAL access requirement)?
 4. Are key limitations acknowledged, including single-reviewer extraction if applicable?
 5. Is the conflict of interest statement present and complete?
-6. Will the extracted data form a usable single source of truth (the vFINAL dataset)?
+6. Does this form a usable single source of truth (the vFINAL dataset) for synthesis?
 
 End with exactly one of:
 VERDICT: APPROVED
@@ -274,7 +323,7 @@ VERDICT: NEEDS WORK`
       const data   = await res.json()
       const result = {
         stepNumber: 8,
-        stepLabel:  'Data Extraction',
+        stepLabel:  'Data Extraction (vFINAL)',
         verdict:    data.verdict,
         feedback:   data.feedback,
         timestamp:  Date.now(),
@@ -296,160 +345,147 @@ VERDICT: NEEDS WORK`
 
   return (
     <main className="min-h-screen bg-gray-950 text-white px-4 py-10">
-      <div className="max-w-2xl mx-auto space-y-6">
+      <div className="max-w-3xl mx-auto space-y-6">
 
         <div>
           <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 8 of 14</p>
-          <h1 className="text-2xl font-bold mb-1">Data Extraction (vFINAL)</h1>
+          <h1 className="text-2xl font-bold mb-1">Data Extraction — vFINAL</h1>
           <p className="text-gray-400 text-sm">
-            Define the fields you extract from every included study — these become the columns of your
-            vFINAL extraction table (your single source of truth). Synthesis method and findings are
-            captured preliminarily here; the full synthesis is a later step.
+            Extract the data from every included study into the vFINAL table — your single source of
+            truth for screening, extraction, and access status. Define your columns, add each study,
+            and download the vFINAL Excel. The statistical synthesis is the next step.
           </p>
+        </div>
+
+        {/* Progress summary */}
+        <div className="grid grid-cols-3 gap-3">
+          {[
+            { label: 'Studies',       value: studyCount, ok: studyCount > 0 },
+            { label: 'Fields',        value: fields.length, ok: fields.length > 0 },
+            { label: 'Access known',  value: `${accessKnown}/${studyCount || 0}`, ok: studyCount > 0 && accessKnown === studyCount },
+          ].map(stat => (
+            <div key={stat.label} className={`bg-gray-900 border rounded-xl p-4 text-center ${stat.ok ? 'border-green-800' : 'border-gray-800'}`}>
+              <p className={`text-2xl font-bold ${stat.ok ? 'text-green-400' : 'text-white'}`}>{stat.value}</p>
+              <p className="text-gray-500 text-xs mt-1">{stat.label}</p>
+            </div>
+          ))}
         </div>
 
         {/* Tabs */}
         <div className="flex gap-2 flex-wrap">
-          {['method', 'extraction', 'findings', 'integrity'].map(tab => (
+          {['table', 'fields', 'integrity'].map(tab => (
             <button key={tab} onClick={() => setActiveTab(tab)}
               className={`px-4 py-2 rounded-xl text-sm font-medium transition capitalize ${
                 activeTab === tab ? 'bg-blue-600 text-white' : 'bg-gray-900 text-gray-400 hover:text-white border border-gray-800'
               }`}>
-              {tab}
+              {tab === 'table' ? 'Extraction Table' : tab}
             </button>
           ))}
         </div>
 
-        {/* ── Method tab ── */}
-        {activeTab === 'method' && (
+        {/* ── Extraction Table tab ── */}
+        {activeTab === 'table' && (
           <div className="space-y-4">
-            <div className="bg-gray-800 border border-gray-700 rounded-xl px-4 py-3">
-              <p className="text-gray-400 text-xs leading-relaxed">
-                Pre-specify the synthesis method you intend to use. It should match what you registered
-                in your protocol. The full synthesis (with results) is completed in a later step.
+            <div className="bg-blue-950 border border-blue-800 rounded-xl px-4 py-3">
+              <p className="text-blue-300 text-xs leading-relaxed">
+                ✦ Add each included study as a row. Fill the extraction fields and record full-text
+                access status. This table is exported as the vFINAL Excel (Screening / Access / Extraction sheets).
               </p>
             </div>
 
-            <div className="space-y-2">
-              {SYNTHESIS_METHODS.map(method => {
-                const isRecommended = research?.researchTypeKey &&
-                  method.recommended.includes(research.researchTypeKey)
-                return (
-                  <button key={method.id}
-                    onClick={() => { setSynthesisMethod(method.id); setReviewResult(null) }}
-                    className={`w-full px-5 py-4 rounded-xl border text-left transition ${
-                      synthesisMethod === method.id
-                        ? 'border-blue-500 bg-blue-950/60'
-                        : 'border-gray-700 bg-gray-900 hover:border-gray-500'
-                    }`}>
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex-1">
-                        <div className="flex items-center gap-2">
-                          <p className="text-white font-medium text-sm">{method.label}</p>
-                          {isRecommended && (
-                            <span className="text-xs bg-blue-900 text-blue-300 px-2 py-0.5 rounded-full">
-                              Recommended
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-gray-400 text-xs mt-0.5">{method.desc}</p>
-                      </div>
-                      {synthesisMethod === method.id && (
-                        <span className="text-blue-400 shrink-0">✓</span>
-                      )}
-                    </div>
-                  </button>
-                )
-              })}
-            </div>
-
-            {isMetaAnalysis && (
-              <div className="bg-blue-950 border border-blue-800 rounded-xl px-4 py-3">
-                <p className="text-blue-300 text-xs leading-relaxed">
-                  ℹ Meta-analysis requires: comparable outcome measures across studies,
-                  sufficient studies (minimum 3-5 recommended), and heterogeneity assessment (I²).
-                  If studies are too heterogeneous (I² &gt; 75%), narrative synthesis may be more appropriate.
-                </p>
+            {studies.length === 0 && (
+              <div className="bg-gray-900 border border-gray-800 rounded-2xl p-8 text-center">
+                <p className="text-gray-500 text-sm mb-3">No studies added yet.</p>
+                <button onClick={addStudy}
+                  className="bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium px-5 py-2.5 rounded-xl transition">
+                  + Add First Study
+                </button>
               </div>
+            )}
+
+            {studies.map((study, idx) => (
+              <div key={study.id} className="bg-gray-900 border border-gray-800 rounded-2xl p-5 space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-gray-500 text-xs font-medium shrink-0">Study {idx + 1}</span>
+                  <button onClick={() => removeStudy(study.id)}
+                    className="text-red-500 hover:text-red-300 text-xs shrink-0">Remove</button>
+                </div>
+
+                <div>
+                  <label className="block text-xs text-gray-500 mb-1">Citation (Author, Year)</label>
+                  <input type="text" value={study.citation || ''}
+                    onChange={e => updateStudy(study.id, { citation: e.target.value })}
+                    placeholder="e.g. Smith et al., 2022"
+                    className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs text-gray-500 mb-1">Full-text access status</label>
+                  <select value={study.access_status || ''}
+                    onChange={e => updateStudy(study.id, { access_status: e.target.value })}
+                    className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500">
+                    {ACCESS_OPTIONS.map(o => <option key={o} value={o}>{o || 'Select status'}</option>)}
+                  </select>
+                </div>
+
+                <div className="border-t border-gray-800 pt-3 space-y-2">
+                  <p className="text-xs text-gray-500 font-medium">Extracted data</p>
+                  {fields.map(field => (
+                    <div key={field}>
+                      <label className="block text-xs text-gray-500 mb-1">{field}</label>
+                      <textarea
+                        value={study.values?.[field] || ''}
+                        onChange={e => updateStudyValue(study.id, field, e.target.value)}
+                        rows={1}
+                        placeholder={`${field}...`}
+                        className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-1.5 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-blue-500 resize-y"
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+
+            {studies.length > 0 && (
+              <button onClick={addStudy}
+                className="w-full bg-gray-900 border border-gray-700 hover:border-blue-500 text-gray-300 hover:text-white text-sm font-medium py-3 rounded-xl transition">
+                + Add Study
+              </button>
+            )}
+
+            {hasMinData && (
+              <button onClick={downloadVFinal} disabled={downloading}
+                className="w-full bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 text-white text-sm font-medium py-3 rounded-xl transition">
+                {downloading ? 'Generating…' : '⬇ Download vFINAL Excel'}
+              </button>
             )}
           </div>
         )}
 
-        {/* ── Extraction tab ── */}
-        {activeTab === 'extraction' && (
+        {/* ── Fields tab ── */}
+        {activeTab === 'fields' && (
           <div className="space-y-4">
             <div className="bg-blue-950 border border-blue-800 rounded-xl px-4 py-3">
               <p className="text-blue-300 text-xs leading-relaxed">
-                ✦ Extraction fields are pre-populated with standard fields. Add or remove
-                fields specific to your research question and outcomes. Each field becomes a
-                column in your vFINAL extraction table.
+                ✦ These fields are the columns of your extraction table. They are pre-populated with
+                standard fields — add or remove to match your research question and outcomes.
               </p>
             </div>
             <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6">
               <EditableList
-                label="Data Extraction Fields"
-                items={extractionFields}
-                onSave={v => { setExtractionFields(v); setReviewResult(null) }}
+                label="Extraction Fields (columns)"
+                items={fields}
+                onSave={v => { setFields(v); setReviewResult(null) }}
                 addLabel="Add extraction field..."
-                hint="Each field will be a column in your extraction table. Keep consistent across all studies."
+                hint="Each field becomes a column applied to every study. Keep consistent across all studies."
               />
             </div>
-
-            {isMetaAnalysis && (
-              <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-3">
-                <label className="block text-xs font-medium text-gray-400">
-                  Heterogeneity Assessment (I²)
-                </label>
-                <textarea value={heterogeneity}
-                  onChange={e => { setHeterogeneity(e.target.value); setReviewResult(null) }}
-                  rows={3}
-                  placeholder="Describe the heterogeneity across studies. Report I² statistic if calculated. Explain how heterogeneity was handled (e.g. random-effects model, subgroup analysis)..."
-                  className="w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 resize-none"
-                />
-              </div>
+            {studies.length > 0 && (
+              <p className="text-gray-500 text-xs">
+                Editing fields updates the columns for all {studyCount} studies in the table.
+              </p>
             )}
-          </div>
-        )}
-
-        {/* ── Findings tab ── */}
-        {activeTab === 'findings' && (
-          <div className="space-y-4">
-            <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-gray-400 mb-1">
-                  Preliminary Synthesis Findings <span className="text-red-400">*</span>
-                </label>
-                <p className="text-gray-600 text-xs mb-2">
-                  Summarise the key findings from your extracted data. This should directly relate to your research question.
-                  (The full, formal synthesis is completed in a later step.)
-                </p>
-                <textarea value={findings}
-                  onChange={e => { setFindings(e.target.value); setReviewResult(null) }}
-                  rows={8}
-                  placeholder={`Summarise what the evidence shows regarding your research question:
-"${research?.data?.pico?.question || research?.data?.pico?.researchQuestion || 'your research question'}"
-
-Include:
-- Main patterns or themes across studies
-- Strength of evidence
-- Key results by outcome
-- Any subgroup findings
-- Gaps in the evidence`}
-                  className="w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 resize-none"
-                />
-                <p className={`text-xs mt-1 ${findings.length >= 50 ? 'text-green-400' : 'text-gray-600'}`}>
-                  {findings.length} characters {findings.length < 50 ? '(minimum 50 required)' : ''}
-                </p>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-gray-400 mb-1">Notes</label>
-                <textarea value={notes} onChange={e => setNotes(e.target.value)} rows={2}
-                  placeholder="Any additional notes about the extraction process..."
-                  className="w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 resize-none"
-                />
-              </div>
-            </div>
           </div>
         )}
 
@@ -488,6 +524,14 @@ Include:
                   className="w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
                 />
               </div>
+
+              <div>
+                <label className="block text-xs font-medium text-gray-400 mb-1">Notes</label>
+                <textarea value={notes} onChange={e => setNotes(e.target.value)} rows={2}
+                  placeholder="Any additional notes about the extraction process..."
+                  className="w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 resize-none"
+                />
+              </div>
             </div>
           </div>
         )}
@@ -501,9 +545,9 @@ Include:
             </div>
             <div className="space-y-3">
               {[
-                { key: 'methodConfirmed',   label: `I confirm "${selectedMethod?.label || synthesisMethod}" is the synthesis method I plan to use` },
-                { key: 'fieldsReviewed',    label: `All ${extractionFields.length} extraction fields were applied consistently across all included studies` },
-                { key: 'findingsWritten',   label: 'My preliminary findings relate to the research question and are supported by the extracted data' },
+                { key: 'studiesEntered',    label: `All ${studyCount} included studies have been entered into the extraction table` },
+                { key: 'fieldsConsistent',  label: `The ${fields.length} extraction fields were applied consistently across every study` },
+                { key: 'accessTracked',     label: `Full-text access status is recorded for the included studies (${accessKnown}/${studyCount})` },
                 { key: 'limitationsListed', label: `All ${limitations.length} limitations are acknowledged and will be disclosed in my manuscript` },
                 { key: 'conflictDeclared',  label: 'The conflict of interest statement is accurate and complete' },
               ].map(item => (
@@ -562,9 +606,9 @@ Include:
           </div>
         )}
 
-        {!canReview && (
+        {!hasMinData && (
           <p className="text-yellow-400 text-xs">
-            ⚠ Choose a synthesis method, keep your extraction fields, write at least a brief findings note, and confirm the checklist to continue.
+            ⚠ Add at least one study and keep at least one extraction field, then confirm the checklist to continue.
           </p>
         )}
 

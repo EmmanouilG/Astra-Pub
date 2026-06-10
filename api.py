@@ -16,6 +16,8 @@ from statistical_synthesizer import run_statistical_synthesizer
 from quality_engine import run_quality_engine
 from publication_packager import run_publication_packager
 from citation_export import citations_excel_bytes
+from vfinal_export import vfinal_excel_bytes
+from packager_export import docx_bytes_from_markdown, checklist_pdf_bytes, flow_diagram_png_bytes
 
 # ============================================================
 # ASTRA-PUB: FastAPI wrapper — v2.0
@@ -78,6 +80,12 @@ class PackagerRequest(BaseModel):
     screening: dict
     synthesizer: dict
     quality: dict
+
+class VFinalRequest(BaseModel):
+    research:   Optional[dict] = None
+    screening:  Optional[List[dict]] = None
+    access:     Optional[List[dict]] = None
+    extraction: Optional[dict] = None
 
 # ============================================================
 # ROUTES — Phase 1: Dialogue
@@ -242,6 +250,35 @@ async def screening_run(req: ScreeningRequest):
 
 
 # ============================================================
+# ROUTE — Objective 4 deliverable: vFINAL Excel (single source of truth)
+# ============================================================
+
+@app.post("/extraction/vfinal.xlsx")
+def extraction_vfinal_excel(req: VFinalRequest):
+    """
+    Objective 4 deliverable — the vFINAL Excel.
+    Builds the multi-sheet "single source of truth" workbook
+    (Screening / Access / Extraction) and returns it as an .xlsx download.
+    """
+    payload = {
+        "research":   req.research or {},
+        "screening":  req.screening or [],
+        "access":     req.access or [],
+        "extraction": req.extraction or {},
+    }
+    xlsx_bytes = vfinal_excel_bytes(payload)
+
+    headers = {
+        "Content-Disposition": 'attachment; filename="AstraPub_vFINAL.xlsx"'
+    }
+    return Response(
+        content=xlsx_bytes,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers=headers,
+    )
+
+
+# ============================================================
 # ROUTES — Objective 5: Statistical Synthesizer
 # ============================================================
 
@@ -332,6 +369,166 @@ async def packager_run(req: PackagerRequest):
         return result
     except asyncio.TimeoutError:
         raise HTTPException(status_code=504, detail="Packager timed out")
+
+
+# ============================================================
+# ROUTE — Objective 7 deliverable: Manuscript as .docx
+# ============================================================
+
+@app.post("/packager/manuscript")
+async def packager_manuscript(req: PackagerRequest):
+    """
+    Objective 7 deliverable — manuscript as .docx.
+    Runs the publication packager, converts the manuscript Markdown to a
+    Word document, and returns it as a download.
+    """
+    loop = asyncio.get_event_loop()
+
+    def _run():
+        return run_publication_packager(
+            req.summary, req.audit, req.playbook,
+            req.screening, req.synthesizer, req.quality
+        )
+
+    try:
+        result = await asyncio.wait_for(
+            loop.run_in_executor(executor, _run),
+            timeout=120.0
+        )
+    except asyncio.TimeoutError:
+        raise HTTPException(status_code=504, detail="Packager timed out")
+
+    manuscript_md = result.get("files", {}).get("manuscript", "")
+    docx_bytes = docx_bytes_from_markdown(manuscript_md, title="Manuscript")
+
+    headers = {
+        "Content-Disposition": 'attachment; filename="Manuscript.docx"'
+    }
+    return Response(
+        content=docx_bytes,
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        headers=headers,
+    )
+
+
+# ============================================================
+# ROUTE — Objective 7 deliverable: Cover letter as .docx
+# ============================================================
+
+@app.post("/packager/cover_letter")
+async def packager_cover_letter(req: PackagerRequest):
+    """
+    Objective 7 deliverable — cover letter as .docx.
+    Runs the publication packager, converts the cover-letter Markdown to a
+    Word document, and returns it as a download.
+    """
+    loop = asyncio.get_event_loop()
+
+    def _run():
+        return run_publication_packager(
+            req.summary, req.audit, req.playbook,
+            req.screening, req.synthesizer, req.quality
+        )
+
+    try:
+        result = await asyncio.wait_for(
+            loop.run_in_executor(executor, _run),
+            timeout=120.0
+        )
+    except asyncio.TimeoutError:
+        raise HTTPException(status_code=504, detail="Packager timed out")
+
+    cover_md = result.get("files", {}).get("cover_letter", "")
+    docx_bytes = docx_bytes_from_markdown(cover_md, title="Cover Letter")
+
+    headers = {
+        "Content-Disposition": 'attachment; filename="Cover_Letter.docx"'
+    }
+    return Response(
+        content=docx_bytes,
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        headers=headers,
+    )
+
+
+# ============================================================
+# ROUTE — Objective 7 deliverable: Author checklist as .pdf
+# ============================================================
+
+@app.post("/packager/checklist")
+async def packager_checklist(req: PackagerRequest):
+    """
+    Objective 7 deliverable — author checklist as .pdf.
+    Runs the publication packager, renders the author-checklist Markdown
+    to a PDF, and returns it as a download.
+    """
+    loop = asyncio.get_event_loop()
+
+    def _run():
+        return run_publication_packager(
+            req.summary, req.audit, req.playbook,
+            req.screening, req.synthesizer, req.quality
+        )
+
+    try:
+        result = await asyncio.wait_for(
+            loop.run_in_executor(executor, _run),
+            timeout=120.0
+        )
+    except asyncio.TimeoutError:
+        raise HTTPException(status_code=504, detail="Packager timed out")
+
+    checklist_md = result.get("files", {}).get("author_checklist", "")
+    pdf_bytes = checklist_pdf_bytes(checklist_md, title="Author Checklist")
+
+    headers = {
+        "Content-Disposition": 'attachment; filename="PRISMA_Checklist.pdf"'
+    }
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers=headers,
+    )
+
+
+# ============================================================
+# ROUTE — Objective 7 deliverable: PRISMA/CONSORT flow diagram as .png
+# ============================================================
+
+@app.post("/packager/flow_diagram")
+async def packager_flow_diagram(req: PackagerRequest):
+    """
+    Objective 7 deliverable — flow diagram as .png.
+    Runs the publication packager, renders the PRISMA/CONSORT flow-diagram
+    data to a PNG image, and returns it as a download.
+    """
+    loop = asyncio.get_event_loop()
+
+    def _run():
+        return run_publication_packager(
+            req.summary, req.audit, req.playbook,
+            req.screening, req.synthesizer, req.quality
+        )
+
+    try:
+        result = await asyncio.wait_for(
+            loop.run_in_executor(executor, _run),
+            timeout=120.0
+        )
+    except asyncio.TimeoutError:
+        raise HTTPException(status_code=504, detail="Packager timed out")
+
+    flow = result.get("files", {}).get("flow_diagram", {})
+    png_bytes = flow_diagram_png_bytes(flow)
+
+    headers = {
+        "Content-Disposition": 'attachment; filename="PRISMA_Flow_Diagram.png"'
+    }
+    return Response(
+        content=png_bytes,
+        media_type="image/png",
+        headers=headers,
+    )
 
 
 # ============================================================
