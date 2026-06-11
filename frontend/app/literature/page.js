@@ -7,6 +7,7 @@ import {
   markStepComplete,
   saveStepReview,
 } from '../lib/researchStore'
+import { getStepsForType } from '../lib/stepRegistry'
 
 function CountField({ label, value, onChange, hint }) {
   return (
@@ -70,6 +71,7 @@ export default function LiteraturePage() {
 
   const [reviewing, setReviewing]       = useState(false)
   const [reviewResult, setReviewResult] = useState(null)
+  const [totalSteps, setTotalSteps]     = useState(13)
 
   const router  = useRouter()
   const hasRun  = useRef(false)
@@ -84,6 +86,8 @@ export default function LiteraturePage() {
     const r = getResearch(id)
     if (!r) { router.push('/'); return }
     setResearch(r)
+    const steps = getStepsForType(r.researchTypeKey)
+    if (steps.length) setTotalSteps(steps.length)
 
     // Restore saved data
     if (r.data?.literature) {
@@ -237,7 +241,7 @@ VERDICT: NEEDS WORK`
       <div className="max-w-2xl mx-auto space-y-6">
 
         <div>
-          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 4 of 13</p>
+          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 4 of {totalSteps}</p>
           <h1 className="text-2xl font-bold mb-1">Search &amp; Deduplicate Results</h1>
           <p className="text-gray-400 text-sm">
             Record the results from each database and remove duplicate records. The app owns this data

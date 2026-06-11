@@ -541,7 +541,7 @@ export const RCT_STEPS = [
     key: 'eligibility',
     label: 'Participant eligibility criteria',
     page: '/rct-eligibility',
-    pageStatus: 'tobuild',
+    pageStatus: 'exists',
     reviewFocus:
       'Inclusion and exclusion criteria operationalizable and clinically justified; criteria specific enough to define a homogeneous population; setting and locations where data will be collected described.',
   },
@@ -550,7 +550,7 @@ export const RCT_STEPS = [
     key: 'interventions',
     label: 'Interventions — detailed description of each arm',
     page: '/rct-interventions',
-    pageStatus: 'tobuild',
+    pageStatus: 'exists',
     reviewFocus:
       'Each intervention described with sufficient detail for replication (CONSORT Item 5); control/comparator described; procedures for each arm documented; fidelity monitoring plan stated.',
   },
@@ -559,7 +559,7 @@ export const RCT_STEPS = [
     key: 'outcomes',
     label: 'Outcomes — primary & secondary with measurement tools',
     page: '/rct-outcomes',
-    pageStatus: 'tobuild',
+    pageStatus: 'exists',
     reviewFocus:
       'Primary outcome pre-specified and clinically meaningful; secondary outcomes listed; measurement tools validated; timepoints for each outcome assessment defined; outcome assessor qualification stated.',
   },
@@ -568,7 +568,7 @@ export const RCT_STEPS = [
     key: 'sample_size',
     label: 'Sample size & power calculation',
     page: '/rct-samplesize',
-    pageStatus: 'tobuild',
+    pageStatus: 'exists',
     reviewFocus:
       'Power calculation shows: assumed effect size (justified), alpha level, power (≥80%), resulting sample size with attrition adjustment; software or formula used stated; clinically meaningful effect size justified.',
   },
@@ -577,7 +577,7 @@ export const RCT_STEPS = [
     key: 'randomisation',
     label: 'Randomisation — sequence generation & allocation ratio',
     page: '/rct-randomisation',
-    pageStatus: 'tobuild',
+    pageStatus: 'exists',
     reviewFocus:
       'Method of sequence generation described (e.g. computer-generated, random number table); allocation ratio stated; stratification or blocking described if used; method guarantees unpredictability.',
   },
@@ -595,7 +595,7 @@ export const RCT_STEPS = [
     key: 'blinding',
     label: 'Blinding — who is blinded and how',
     page: '/rct-blinding',
-    pageStatus: 'tobuild',
+    pageStatus: 'exists',
     reviewFocus:
       'Explicitly states who is blinded: participants, care providers, outcome assessors, data analysts; method of blinding described; if blinding not possible, reason stated and impact on bias discussed.',
   },
@@ -604,7 +604,7 @@ export const RCT_STEPS = [
     key: 'statistical_methods',
     label: 'Statistical analysis plan (ITT & per-protocol)',
     page: '/rct-analysis',
-    pageStatus: 'tobuild',
+    pageStatus: 'exists',
     reviewFocus:
       'Primary analysis method pre-specified; intention-to-treat (ITT) analysis planned; per-protocol analysis described; missing data handling defined; subgroup analyses pre-specified with justification.',
   },
@@ -657,7 +657,7 @@ export const COHORT_STUDY_STEPS = [
     key: 'study_design',
     label: 'Study design & setting',
     page: '/cohort-design',
-    pageStatus: 'tobuild',
+    pageStatus: 'exists',
     reviewFocus:
       'Study design stated as cohort (prospective or retrospective); setting described including location, dates of data collection, follow-up period; data sources described (medical records, registry, survey); study period justified.',
   },
@@ -666,7 +666,7 @@ export const COHORT_STUDY_STEPS = [
     key: 'participants',
     label: 'Participants — eligibility, source & recruitment',
     page: '/cohort-participants',
-    pageStatus: 'tobuild',
+    pageStatus: 'exists',
     reviewFocus:
       'Eligibility criteria for exposed and unexposed groups clearly defined; source population described; recruitment method documented; matching criteria stated if matched cohort; number eligible, recruited, and enrolled reported.',
   },
@@ -675,7 +675,7 @@ export const COHORT_STUDY_STEPS = [
     key: 'exposure',
     label: 'Exposure definition & measurement',
     page: '/cohort-exposure',
-    pageStatus: 'tobuild',
+    pageStatus: 'exists',
     reviewFocus:
       'Exposure clearly defined and operationalizable; measurement method described (self-report, clinical measurement, records); exposure categories defined if categorical; potential for exposure misclassification assessed.',
   },
@@ -684,7 +684,7 @@ export const COHORT_STUDY_STEPS = [
     key: 'outcomes',
     label: 'Outcome definition & follow-up assessment',
     page: '/cohort-outcomes',
-    pageStatus: 'tobuild',
+    pageStatus: 'exists',
     reviewFocus:
       'Primary and secondary outcomes clearly defined; outcome ascertainment method described (blinded assessors preferred); follow-up period stated; loss to follow-up handling defined; competing risks considered.',
   },
@@ -693,7 +693,7 @@ export const COHORT_STUDY_STEPS = [
     key: 'confounders',
     label: 'Confounders — identification & control methods',
     page: '/cohort-confounders',
-    pageStatus: 'tobuild',
+    pageStatus: 'exists',
     reviewFocus:
       'All major confounders identified with justification; measurement method for each confounder described; statistical control method stated (multivariable regression, propensity score, stratification); residual confounding acknowledged.',
   },

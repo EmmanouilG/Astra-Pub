@@ -1,5 +1,5 @@
 'use client'
-import { getStepCount } from '../lib/stepRegistry'
+import { getStepsForType } from '../lib/stepRegistry'
 import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import {
@@ -132,6 +132,7 @@ export default function QualityPage() {
   const [reviewing, setReviewing]       = useState(false)
   const [reviewResult, setReviewResult] = useState(null)
   const [activeTab, setActiveTab]       = useState('tool')
+  const [totalSteps, setTotalSteps]     = useState(13)
 
   const router = useRouter()
   const hasRun = useRef(false)
@@ -146,6 +147,8 @@ export default function QualityPage() {
     const r = getResearch(id)
     if (!r) { router.push('/'); return }
     setResearch(r)
+    const steps = getStepsForType(r.researchTypeKey)
+    if (steps.length) setTotalSteps(steps.length)
 
     if (r.data?.quality) {
       const d = r.data.quality
@@ -295,7 +298,7 @@ VERDICT: NEEDS WORK`
       <div className="max-w-2xl mx-auto space-y-6">
 
         <div>
-          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 9 of 14</p>
+          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 9 of {totalSteps}</p>
           <h1 className="text-2xl font-bold mb-1">Risk-of-Bias / Quality Assessment</h1>
           <p className="text-gray-400 text-sm">
             Assess the risk of bias and methodological quality of your included studies.

@@ -9,6 +9,7 @@ import {
   getRegistrationPath,
   getRegistrationSkipReason,
 } from '../lib/researchStore'
+import { getStepsForType } from '../lib/stepRegistry'
 
 export default function RegistrationPage() {
   const [research, setResearch]         = useState(null)
@@ -38,6 +39,7 @@ export default function RegistrationPage() {
   const [reviewing, setReviewing]       = useState(false)
   const [reviewResult, setReviewResult] = useState(null)
   const [error, setError]               = useState('')
+  const [totalSteps, setTotalSteps]     = useState(13)
 
   const router = useRouter()
 
@@ -48,6 +50,8 @@ export default function RegistrationPage() {
     const r = getResearch(id)
     if (!r) { router.push('/'); return }
     setResearch(r)
+    const steps = getStepsForType(r.researchTypeKey)
+    if (steps.length) setTotalSteps(steps.length)
 
     // Determine registration path from review type + domain
     const path   = getRegistrationPath(r.researchTypeKey, r.domainKey)
@@ -195,7 +199,7 @@ VERDICT: NEEDS WORK`
     <main className="min-h-screen bg-gray-950 text-white px-4 py-10">
       <div className="max-w-2xl mx-auto space-y-6">
         <div>
-          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 2 of 13</p>
+          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 2 of {totalSteps}</p>
           <h1 className="text-2xl font-bold mb-1">Protocol Registration</h1>
         </div>
         <div className="bg-gray-900 border border-gray-700 rounded-2xl p-6 space-y-3">
@@ -225,7 +229,7 @@ VERDICT: NEEDS WORK`
       <div className="max-w-2xl mx-auto space-y-6">
 
         <div>
-          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 2 of 13</p>
+          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 2 of {totalSteps}</p>
           <h1 className="text-2xl font-bold mb-1">Protocol Registration</h1>
           <p className="text-gray-400 text-sm">
             Register your protocol <span className="text-white font-medium">before</span> running
