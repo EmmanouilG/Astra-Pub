@@ -87,6 +87,15 @@ class VFinalRequest(BaseModel):
     access:     Optional[List[dict]] = None
     extraction: Optional[dict] = None
 
+class ReviewRequest(BaseModel):
+    prompt: str
+
+class SearchGenerateRequest(BaseModel):
+    pico: dict
+    review_type: Optional[str] = None
+    domain: Optional[str] = None
+    keywords: Optional[List[str]] = None
+
 # ============================================================
 # ROUTES — Phase 1: Dialogue
 # ============================================================
@@ -152,9 +161,6 @@ async def audit_run(req: AuditRequest):
             loop.run_in_executor(executor, run_innovation_audit, req.summary, req.databases),
             timeout=120.0
         )
-        # NOTE: _raw_papers is intentionally KEPT in the response so the
-        # frontend can pass the exact same papers to the Evidence Gatekeeper
-        # (/gatekeeper/run) without re-running the database search.
         return result
     except asyncio.TimeoutError:
         raise HTTPException(status_code=504, detail="Audit timed out")
@@ -162,15 +168,6 @@ async def audit_run(req: AuditRequest):
 
 @app.post("/gatekeeper/run")
 async def gatekeeper_run(req: GatekeeperRequest):
-    """
-    Objective 2 — Evidence Gatekeeper.
-    Verifies every paper from the audit against CrossRef (DOI / title),
-    checks that innovation-field suggestions are grounded in the found
-    papers, and returns a full audit trail.
-
-    Expects the audit object to still contain `_raw_papers` (the audit
-    route no longer strips them).
-    """
     loop = asyncio.get_event_loop()
     try:
         result = await asyncio.wait_for(
@@ -184,11 +181,6 @@ async def gatekeeper_run(req: GatekeeperRequest):
 
 @app.post("/gatekeeper/citations.xlsx")
 async def gatekeeper_citations_excel(req: GatekeeperRequest):
-    """
-    Objective 2 deliverable — downloadable Excel.
-    Runs the Evidence Gatekeeper on the audit papers, builds a single-sheet
-    "Verified Citations" workbook, and returns it as an .xlsx download.
-    """
     loop = asyncio.get_event_loop()
     try:
         audit_trail = await asyncio.wait_for(
@@ -198,7 +190,6 @@ async def gatekeeper_citations_excel(req: GatekeeperRequest):
     except asyncio.TimeoutError:
         raise HTTPException(status_code=504, detail="Evidence Gatekeeper timed out")
 
-    # Pass the original papers so the Source Database column maps correctly.
     raw_papers = req.audit.get("_raw_papers", [])
     xlsx_bytes = citations_excel_bytes(audit_trail, raw_papers=raw_papers)
 
@@ -228,20 +219,10 @@ def playbook_load(req: LoadPlaybookRequest):
 
 @app.post("/screening/run")
 async def screening_run(req: ScreeningRequest):
-    """
-    Runs the systematic screening setup.
-    Generates PICO/PCC, criteria, search strings,
-    vFINAL Excel schema, and screening SOP.
-    """
     loop = asyncio.get_event_loop()
     try:
         result = await asyncio.wait_for(
-            loop.run_in_executor(
-                executor,
-                run_screening,
-                req.summary,
-                req.playbook
-            ),
+            loop.run_in_executor(executor, run_screening, req.summary, req.playbook),
             timeout=60.0
         )
         return result
@@ -249,17 +230,8 @@ async def screening_run(req: ScreeningRequest):
         raise HTTPException(status_code=504, detail="Screening setup timed out")
 
 
-# ============================================================
-# ROUTE — Objective 4 deliverable: vFINAL Excel (single source of truth)
-# ============================================================
-
 @app.post("/extraction/vfinal.xlsx")
 def extraction_vfinal_excel(req: VFinalRequest):
-    """
-    Objective 4 deliverable — the vFINAL Excel.
-    Builds the multi-sheet "single source of truth" workbook
-    (Screening / Access / Extraction) and returns it as an .xlsx download.
-    """
     payload = {
         "research":   req.research or {},
         "screening":  req.screening or [],
@@ -267,7 +239,6 @@ def extraction_vfinal_excel(req: VFinalRequest):
         "extraction": req.extraction or {},
     }
     xlsx_bytes = vfinal_excel_bytes(payload)
-
     headers = {
         "Content-Disposition": 'attachment; filename="AstraPub_vFINAL.xlsx"'
     }
@@ -284,21 +255,10 @@ def extraction_vfinal_excel(req: VFinalRequest):
 
 @app.post("/synthesizer/run")
 async def synthesizer_run(req: SynthesizerRequest):
-    """
-    Runs the statistical synthesizer.
-    Selects analysis method, generates R code template,
-    and builds reporting checklist.
-    """
     loop = asyncio.get_event_loop()
     try:
         result = await asyncio.wait_for(
-            loop.run_in_executor(
-                executor,
-                run_statistical_synthesizer,
-                req.summary,
-                req.playbook,
-                req.framework_elements
-            ),
+            loop.run_in_executor(executor, run_statistical_synthesizer, req.summary, req.playbook, req.framework_elements),
             timeout=60.0
         )
         return result
@@ -312,27 +272,11 @@ async def synthesizer_run(req: SynthesizerRequest):
 
 @app.post("/quality/run")
 async def quality_run(req: QualityRequest):
-    """
-    Runs the quality engine.
-    Generates audit trail, rationale log, ethics checklist,
-    reproducibility score, risk flags, and OSF metadata.
-    """
     loop = asyncio.get_event_loop()
-
     def _run():
-        return run_quality_engine(
-            req.summary,
-            req.audit,
-            req.playbook,
-            req.screening,
-            req.synthesizer
-        )
-
+        return run_quality_engine(req.summary, req.audit, req.playbook, req.screening, req.synthesizer)
     try:
-        result = await asyncio.wait_for(
-            loop.run_in_executor(executor, _run),
-            timeout=60.0
-        )
+        result = await asyncio.wait_for(loop.run_in_executor(executor, _run), timeout=60.0)
         return result
     except asyncio.TimeoutError:
         raise HTTPException(status_code=504, detail="Quality engine timed out")
@@ -344,199 +288,160 @@ async def quality_run(req: QualityRequest):
 
 @app.post("/packager/run")
 async def packager_run(req: PackagerRequest):
-    """
-    Runs the publication packager.
-    Generates full manuscript, flow diagram data,
-    cover letter, author checklist, OSF metadata, and manifest.
-    """
     loop = asyncio.get_event_loop()
-
     def _run():
-        return run_publication_packager(
-            req.summary,
-            req.audit,
-            req.playbook,
-            req.screening,
-            req.synthesizer,
-            req.quality
-        )
-
+        return run_publication_packager(req.summary, req.audit, req.playbook, req.screening, req.synthesizer, req.quality)
     try:
-        result = await asyncio.wait_for(
-            loop.run_in_executor(executor, _run),
-            timeout=120.0
-        )
+        result = await asyncio.wait_for(loop.run_in_executor(executor, _run), timeout=120.0)
         return result
     except asyncio.TimeoutError:
         raise HTTPException(status_code=504, detail="Packager timed out")
 
 
-# ============================================================
-# ROUTE — Objective 7 deliverable: Manuscript as .docx
-# ============================================================
-
 @app.post("/packager/manuscript")
 async def packager_manuscript(req: PackagerRequest):
-    """
-    Objective 7 deliverable — manuscript as .docx.
-    Runs the publication packager, converts the manuscript Markdown to a
-    Word document, and returns it as a download.
-    """
     loop = asyncio.get_event_loop()
-
     def _run():
-        return run_publication_packager(
-            req.summary, req.audit, req.playbook,
-            req.screening, req.synthesizer, req.quality
-        )
-
+        return run_publication_packager(req.summary, req.audit, req.playbook, req.screening, req.synthesizer, req.quality)
     try:
-        result = await asyncio.wait_for(
-            loop.run_in_executor(executor, _run),
-            timeout=120.0
-        )
+        result = await asyncio.wait_for(loop.run_in_executor(executor, _run), timeout=120.0)
     except asyncio.TimeoutError:
         raise HTTPException(status_code=504, detail="Packager timed out")
-
     manuscript_md = result.get("files", {}).get("manuscript", "")
     docx_bytes = docx_bytes_from_markdown(manuscript_md, title="Manuscript")
+    headers = {"Content-Disposition": 'attachment; filename="Manuscript.docx"'}
+    return Response(content=docx_bytes, media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document", headers=headers)
 
-    headers = {
-        "Content-Disposition": 'attachment; filename="Manuscript.docx"'
-    }
-    return Response(
-        content=docx_bytes,
-        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        headers=headers,
-    )
-
-
-# ============================================================
-# ROUTE — Objective 7 deliverable: Cover letter as .docx
-# ============================================================
 
 @app.post("/packager/cover_letter")
 async def packager_cover_letter(req: PackagerRequest):
-    """
-    Objective 7 deliverable — cover letter as .docx.
-    Runs the publication packager, converts the cover-letter Markdown to a
-    Word document, and returns it as a download.
-    """
     loop = asyncio.get_event_loop()
-
     def _run():
-        return run_publication_packager(
-            req.summary, req.audit, req.playbook,
-            req.screening, req.synthesizer, req.quality
-        )
-
+        return run_publication_packager(req.summary, req.audit, req.playbook, req.screening, req.synthesizer, req.quality)
     try:
-        result = await asyncio.wait_for(
-            loop.run_in_executor(executor, _run),
-            timeout=120.0
-        )
+        result = await asyncio.wait_for(loop.run_in_executor(executor, _run), timeout=120.0)
     except asyncio.TimeoutError:
         raise HTTPException(status_code=504, detail="Packager timed out")
-
     cover_md = result.get("files", {}).get("cover_letter", "")
     docx_bytes = docx_bytes_from_markdown(cover_md, title="Cover Letter")
+    headers = {"Content-Disposition": 'attachment; filename="Cover_Letter.docx"'}
+    return Response(content=docx_bytes, media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document", headers=headers)
 
-    headers = {
-        "Content-Disposition": 'attachment; filename="Cover_Letter.docx"'
-    }
-    return Response(
-        content=docx_bytes,
-        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        headers=headers,
-    )
-
-
-# ============================================================
-# ROUTE — Objective 7 deliverable: Author checklist as .pdf
-# ============================================================
 
 @app.post("/packager/checklist")
 async def packager_checklist(req: PackagerRequest):
-    """
-    Objective 7 deliverable — author checklist as .pdf.
-    Runs the publication packager, renders the author-checklist Markdown
-    to a PDF, and returns it as a download.
-    """
     loop = asyncio.get_event_loop()
-
     def _run():
-        return run_publication_packager(
-            req.summary, req.audit, req.playbook,
-            req.screening, req.synthesizer, req.quality
-        )
-
+        return run_publication_packager(req.summary, req.audit, req.playbook, req.screening, req.synthesizer, req.quality)
     try:
-        result = await asyncio.wait_for(
-            loop.run_in_executor(executor, _run),
-            timeout=120.0
-        )
+        result = await asyncio.wait_for(loop.run_in_executor(executor, _run), timeout=120.0)
     except asyncio.TimeoutError:
         raise HTTPException(status_code=504, detail="Packager timed out")
-
     checklist_md = result.get("files", {}).get("author_checklist", "")
     pdf_bytes = checklist_pdf_bytes(checklist_md, title="Author Checklist")
+    headers = {"Content-Disposition": 'attachment; filename="PRISMA_Checklist.pdf"'}
+    return Response(content=pdf_bytes, media_type="application/pdf", headers=headers)
 
-    headers = {
-        "Content-Disposition": 'attachment; filename="PRISMA_Checklist.pdf"'
-    }
-    return Response(
-        content=pdf_bytes,
-        media_type="application/pdf",
-        headers=headers,
-    )
-
-
-# ============================================================
-# ROUTE — Objective 7 deliverable: PRISMA/CONSORT flow diagram as .png
-# ============================================================
 
 @app.post("/packager/flow_diagram")
 async def packager_flow_diagram(req: PackagerRequest):
-    """
-    Objective 7 deliverable — flow diagram as .png.
-    Runs the publication packager, renders the PRISMA/CONSORT flow-diagram
-    data to a PNG image, and returns it as a download.
-    """
     loop = asyncio.get_event_loop()
-
     def _run():
-        return run_publication_packager(
-            req.summary, req.audit, req.playbook,
-            req.screening, req.synthesizer, req.quality
-        )
-
+        return run_publication_packager(req.summary, req.audit, req.playbook, req.screening, req.synthesizer, req.quality)
     try:
-        result = await asyncio.wait_for(
-            loop.run_in_executor(executor, _run),
-            timeout=120.0
-        )
+        result = await asyncio.wait_for(loop.run_in_executor(executor, _run), timeout=120.0)
     except asyncio.TimeoutError:
         raise HTTPException(status_code=504, detail="Packager timed out")
-
     flow = result.get("files", {}).get("flow_diagram", {})
     png_bytes = flow_diagram_png_bytes(flow)
+    headers = {"Content-Disposition": 'attachment; filename="PRISMA_Flow_Diagram.png"'}
+    return Response(content=png_bytes, media_type="image/png", headers=headers)
 
-    headers = {
-        "Content-Disposition": 'attachment; filename="PRISMA_Flow_Diagram.png"'
-    }
-    return Response(
-        content=png_bytes,
-        media_type="image/png",
-        headers=headers,
+
+# ============================================================
+# ROUTE — Search Strategy Generator
+# ============================================================
+
+@app.post("/search/generate")
+def search_generate(req: SearchGenerateRequest):
+    import anthropic
+    import re
+    client = anthropic.Anthropic()
+
+    pico = req.pico
+    keywords = req.keywords or []
+
+    prompt = f"""You are a systematic review search strategy expert.
+Generate database-specific Boolean search strings for a systematic review.
+
+PICO:
+P (Population): {pico.get('P') or pico.get('population', 'Not specified')}
+I (Intervention): {pico.get('I') or pico.get('intervention', 'Not specified')}
+C (Comparison): {pico.get('C') or pico.get('comparison', 'Not specified')}
+O (Outcome): {pico.get('O') or pico.get('outcome', 'Not specified')}
+Research Question: {pico.get('question') or pico.get('researchQuestion', 'Not specified')}
+
+Review type: {req.review_type or 'Systematic Review'}
+Keywords provided: {', '.join(keywords) if keywords else 'None'}
+
+Generate search strings for these databases. Each string must:
+1. Use MeSH terms (for PubMed) or subject headings where applicable
+2. Combine controlled vocabulary AND free-text synonyms with OR
+3. Use AND between PICO concept blocks
+4. Use correct field tags for each database
+5. Be structured as: [Population block] AND [Intervention block] AND [Outcome block]
+
+Respond in this EXACT format (keep each label on its own line):
+
+PUBMED:
+(MeSH and free-text string with [MeSH Terms] and [Title/Abstract] field tags)
+
+SCOPUS:
+(String using TITLE-ABS-KEY() field tags)
+
+WEB_OF_SCIENCE:
+(String using TS= field tags)
+
+FILTERS:
+Date range: [suggest appropriate range e.g. 2010-2024]
+Language: English
+Study types: [suggest based on review type]"""
+
+    message = client.messages.create(
+        model="claude-sonnet-4-6",
+        max_tokens=2000,
+        messages=[{"role": "user", "content": prompt}]
     )
+
+    text = message.content[0].text if message.content else ""
+
+    def extract_block(label, text):
+        pattern = rf"{label}:\s*([\s\S]*?)(?=\n(?:PUBMED|SCOPUS|WEB_OF_SCIENCE|EMBASE|FILTERS):|$)"
+        m = re.search(pattern, text, re.IGNORECASE)
+        return m.group(1).strip() if m else ""
+
+    def extract_filter(label, text):
+        m = re.search(rf"{label}:\s*(.+)", text, re.IGNORECASE)
+        return m.group(1).strip() if m else ""
+
+    filters_idx = text.upper().find("FILTERS:")
+    filters_block = text[filters_idx:] if filters_idx >= 0 else ""
+
+    return {
+        "pubmed":         extract_block("PUBMED", text),
+        "scopus":         extract_block("SCOPUS", text),
+        "web_of_science": extract_block("WEB_OF_SCIENCE", text),
+        "filters": {
+            "dateRange":  extract_filter("Date range", filters_block),
+            "language":   extract_filter("Language", filters_block),
+            "studyTypes": extract_filter("Study types", filters_block),
+        }
+    }
 
 
 # ============================================================
 # ROUTE — Claude Step Review (proxy to avoid CORS)
 # ============================================================
-
-class ReviewRequest(BaseModel):
-    prompt: str
 
 @app.post("/review/step")
 def review_step(req: ReviewRequest):

@@ -4,17 +4,32 @@ import { useRouter } from 'next/navigation'
 import { getResearch } from '../lib/researchStore'
 import { getStepsForType, getTypeMeta } from '../lib/stepRegistry'
 
-// Default research type if none is set on the research yet.
 const DEFAULT_TYPE = 'SYSTEMATIC_REVIEW'
 
+const DB_LABELS = {
+  pubmed:           'PubMed',
+  semantic_scholar: 'Semantic Scholar',
+  scopus:           'Scopus',
+  cochrane:         'Cochrane Library',
+  web_of_science:   'Web of Science',
+  ieee:             'IEEE Xplore',
+  acm:              'ACM Digital Library',
+  embase:           'Embase',
+  psycinfo:         'PsycINFO',
+  eric:             'ERIC',
+  cinahl:           'CINAHL',
+  business_source:  'Business Source',
+}
+
 export default function Playbook() {
-  const [research, setResearch]   = useState(null)
-  const [steps, setSteps]         = useState([])
-  const [typeMeta, setTypeMeta]   = useState(null)
-  const [completed, setCompleted] = useState([])
-  const [activeTab, setActiveTab] = useState('steps')
-  const [playbook, setPlaybook]   = useState(null) // for sections/requirements tabs
-  const [loading, setLoading]     = useState(true)
+  const [research, setResearch]             = useState(null)
+  const [steps, setSteps]                   = useState([])
+  const [typeMeta, setTypeMeta]             = useState(null)
+  const [completed, setCompleted]           = useState([])
+  const [activeTab, setActiveTab]           = useState('steps')
+  const [playbook, setPlaybook]             = useState(null)
+  const [selectedDatabases, setSelectedDatabases] = useState([])
+  const [loading, setLoading]               = useState(true)
 
   const router = useRouter()
 
@@ -27,12 +42,10 @@ export default function Playbook() {
     setResearch(r)
     setCompleted(r.completedSteps || [])
 
-    // Determine research type → load its step list from the registry
     const typeKey = r.researchTypeKey || DEFAULT_TYPE
     setSteps(getStepsForType(typeKey))
     setTypeMeta(getTypeMeta(typeKey))
 
-    // Keep the backend-loaded playbook (sections/requirements reference) if present
     const stored = sessionStorage.getItem('playbook')
     if (stored) {
       try { setPlaybook(JSON.parse(stored)) } catch { /* ignore */ }
@@ -40,22 +53,24 @@ export default function Playbook() {
       setPlaybook(r.data.playbook)
     }
 
+    const dbs = sessionStorage.getItem('selected_databases')
+    if (dbs) {
+      try { setSelectedDatabases(JSON.parse(dbs)) } catch { /* ignore */ }
+    }
+
     setLoading(false)
   }
 
   useEffect(() => { load() }, [])
 
-  // Recompute status whenever the page regains focus (e.g. returning from a step page)
   useEffect(() => {
     const onFocus = () => load()
     window.addEventListener('focus', onFocus)
     return () => window.removeEventListener('focus', onFocus)
   }, [])
 
-  // Status for a given step number, based on completed steps + sequential gating.
   const statusFor = (stepNumber) => {
     if (completed.includes(stepNumber)) return 'completed'
-    // current = all previous steps complete
     const allPrevDone = steps
       .filter(s => s.number < stepNumber)
       .every(s => completed.includes(s.number))
@@ -63,7 +78,6 @@ export default function Playbook() {
   }
 
   const goToStep = (step) => {
-    // Persist which step we're entering so the target page can read context if needed
     sessionStorage.setItem('active_step_number', String(step.number))
     router.push(step.page)
   }
@@ -110,6 +124,32 @@ export default function Playbook() {
           </div>
         </div>
 
+        {/* Databases searched */}
+        {selectedDatabases.length > 0 && (
+          <div className="bg-gray-900 border border-gray-800 rounded-2xl px-5 py-4">
+            <p className="text-xs text-gray-500 mb-2 uppercase tracking-wide font-medium">Databases searched</p>
+            <div className="flex flex-wrap gap-2">
+              {selectedDatabases.map(db => (
+                <span key={db} className="bg-gray-800 border border-gray-700 text-gray-300 text-xs px-3 py-1 rounded-lg">
+                  {DB_LABELS[db] || db.replace(/_/g, ' ')}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* SOP + Audit Trail links */}
+        <div className="flex gap-3">
+          <button onClick={() => router.push('/sop')}
+            className="flex-1 bg-gray-900 border border-gray-800 hover:border-purple-600 hover:bg-purple-950/20 text-gray-400 hover:text-purple-300 text-sm font-medium py-3 rounded-2xl transition flex items-center justify-center gap-2">
+            🔧 Tool Orchestrator SOP
+          </button>
+          <button onClick={() => router.push('/audit-trail')}
+            className="flex-1 bg-gray-900 border border-gray-800 hover:border-blue-600 hover:bg-blue-950/20 text-gray-400 hover:text-blue-300 text-sm font-medium py-3 rounded-2xl transition flex items-center justify-center gap-2">
+            📋 Audit Trail &amp; Ethics
+          </button>
+        </div>
+
         {/* Tabs */}
         <div className="flex gap-2">
           {['steps', 'sections', 'requirements'].map(tab => (
@@ -122,7 +162,7 @@ export default function Playbook() {
           ))}
         </div>
 
-        {/* Steps tab — the navigator */}
+        {/* Steps tab */}
         {activeTab === 'steps' && (
           <div className="space-y-3">
             {steps.map(step => {
@@ -137,7 +177,6 @@ export default function Playbook() {
                 current:   'bg-blue-600 text-white',
                 locked:    'bg-gray-700 text-gray-500',
               }[status]
-
               const clickable = status !== 'locked'
 
               return (
@@ -162,7 +201,7 @@ export default function Playbook() {
               )
             })}
 
-            {/* Final peer review (appears when all steps complete) */}
+            {/* Final peer review */}
             <div className={`rounded-2xl border p-5 ${allDone ? 'border-purple-700 bg-purple-950/20' : 'border-gray-800 bg-gray-900/50 opacity-50'}`}>
               <div className="flex items-center gap-4">
                 <div className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 text-xs font-bold ${allDone ? 'bg-purple-600 text-white' : 'bg-gray-700 text-gray-500'}`}>
@@ -177,7 +216,10 @@ export default function Playbook() {
                   </p>
                 </div>
                 {allDone
-                  ? <span className="text-xs text-purple-300 font-medium">Coming soon</span>
+                  ? <button onClick={() => router.push('/final-review')}
+                      className="text-xs bg-purple-600 hover:bg-purple-500 text-white font-medium px-3 py-1.5 rounded-lg transition">
+                      Run Final Review →
+                    </button>
                   : <span className="text-xs text-gray-700">🔒</span>}
               </div>
             </div>
@@ -221,12 +263,6 @@ export default function Playbook() {
             )}
           </div>
         )}
-
-        {/* Back */}
-        <button onClick={() => router.push('/select')}
-          className="w-full bg-gray-900 border border-gray-800 hover:border-gray-600 text-gray-400 hover:text-white text-sm font-medium py-3 rounded-2xl transition">
-          ← Back to Setup
-        </button>
 
       </div>
     </main>

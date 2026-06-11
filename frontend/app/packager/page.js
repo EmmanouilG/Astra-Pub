@@ -1,4 +1,5 @@
 'use client'
+import { getStepCount } from '../lib/stepRegistry'
 import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { saveStepData, markStepComplete, saveStepReview, getResearch } from '../lib/researchStore'
@@ -59,6 +60,8 @@ export default function Packager() {
   const [checks, setChecks] = useState({ manuscriptReviewed: false, flowAccurate: false, coverLetterReady: false, checklistComplete: false, readyToSubmit: false })
   const [reviewing, setReviewing]       = useState(false)
   const [reviewResult, setReviewResult] = useState(null)
+  const [totalSteps, setTotalSteps]     = useState(13)
+  const [lastStepNumber, setLastStepNumber] = useState(13)
   const router = useRouter()
   const hasRun = useRef(false)
 
@@ -66,7 +69,39 @@ export default function Packager() {
     if (hasRun.current) return
     hasRun.current = true
     const id = sessionStorage.getItem('active_research_id')
-    if (id) { const r = getResearch(id); if (r?.data?.packager) { loadData(r.data.packager); if (r.reviews?.[14]) setReviewResult(r.reviews[14]); setLoading(false); return } }
+    if (id) {
+      const r = getResearch(id)
+      if (r) {
+        const total = getStepCount(r.researchTypeKey || 'SYSTEMATIC_REVIEW')
+        setTotalSteps(total)
+        setLastStepNumber(total)
+        if (r?.data?.packager) {
+          loadData(r.data.packager)
+          // Overlay any sections the user wrote in the reporting step
+          const rep = r.data.reporting
+          if (rep) {
+            if (rep.sections && Object.keys(rep.sections).some(k => rep.sections[k]?.trim())) {
+              setSections(prev => ({ ...prev, ...rep.sections }))
+            }
+            if (rep.coverLetter)   setCoverLetter(rep.coverLetter)
+            if (rep.targetJournal) setTargetJournal(rep.targetJournal)
+            if (rep.flow) setFlowNumbers(prev => ({
+              ...prev,
+              identified:         rep.flow.identified        || prev.identified,
+              duplicates_removed: rep.flow.duplicatesRemoved || prev.duplicates_removed,
+              screened:           rep.flow.screened          || prev.screened,
+              excluded_title:     rep.flow.excludedAbstract  || prev.excluded_title,
+              full_text:          rep.flow.fullTextAssessed  || prev.full_text,
+              excluded_fulltext:  rep.flow.excludedFullText  || prev.excluded_fulltext,
+              included:           rep.flow.included          || prev.included,
+            }))
+          }
+          if (r.reviews?.[total]) setReviewResult(r.reviews[total])
+          setLoading(false)
+          return
+        }
+      }
+    }
     const stored = sessionStorage.getItem('final_summary')
     if (!stored) { router.push('/'); return }
     runPackager(JSON.parse(stored))
@@ -83,15 +118,54 @@ export default function Packager() {
   const runPackager = async (summary) => {
     setLoading(true)
     try {
-      const screening = sessionStorage.getItem('screening'); const synthesizer = sessionStorage.getItem('synthesizer')
-      const quality = sessionStorage.getItem('quality'); const audit = sessionStorage.getItem('audit'); const playbook = sessionStorage.getItem('playbook')
-      const res = await fetch('http://localhost:8000/packager/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ summary, screening: screening ? JSON.parse(screening) : {}, synthesizer: synthesizer ? JSON.parse(synthesizer) : {}, quality: quality ? JSON.parse(quality) : {}, audit: audit ? JSON.parse(audit) : {}, playbook: playbook ? JSON.parse(playbook) : {} }) })
-      const data = await res.json(); loadData(data)
-      const id = sessionStorage.getItem('active_research_id'); if (id) saveStepData(id, 'packager', data)
-    } catch {
-      // If the backend route is unavailable, fall back to data already collected in the reporting step.
+      const screening   = sessionStorage.getItem('screening')
+      const synthesizer = sessionStorage.getItem('synthesizer')
+      const quality     = sessionStorage.getItem('quality')
+      const audit       = sessionStorage.getItem('audit')
+      const playbook    = sessionStorage.getItem('playbook')
+      const reporting   = sessionStorage.getItem('reporting')
+
+      const res = await fetch('http://localhost:8000/packager/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          summary,
+          screening:   screening   ? JSON.parse(screening)   : {},
+          synthesizer: synthesizer ? JSON.parse(synthesizer) : {},
+          quality:     quality     ? JSON.parse(quality)     : {},
+          audit:       audit       ? JSON.parse(audit)       : {},
+          playbook:    playbook    ? JSON.parse(playbook)    : {},
+        })
+      })
+      const data = await res.json()
+      loadData(data)
+
+      // Merge user-written sections from reporting step on top of AI-generated ones
+      const rep = reporting ? JSON.parse(reporting) : null
+      if (rep) {
+        if (rep.sections && Object.keys(rep.sections).some(k => rep.sections[k]?.trim())) {
+          setSections(prev => ({ ...prev, ...rep.sections }))
+        }
+        if (rep.coverLetter)   setCoverLetter(rep.coverLetter)
+        if (rep.targetJournal) setTargetJournal(rep.targetJournal)
+        if (rep.flow) setFlowNumbers(prev => ({
+          ...prev,
+          identified:         rep.flow.identified        || prev.identified,
+          duplicates_removed: rep.flow.duplicatesRemoved || prev.duplicates_removed,
+          screened:           rep.flow.screened          || prev.screened,
+          excluded_title:     rep.flow.excludedAbstract  || prev.excluded_title,
+          full_text:          rep.flow.fullTextAssessed  || prev.full_text,
+          excluded_fulltext:  rep.flow.excludedFullText  || prev.excluded_fulltext,
+          included:           rep.flow.included          || prev.included,
+        }))
+      }
+
       const id = sessionStorage.getItem('active_research_id')
-      const r  = id ? getResearch(id) : null
+      if (id) saveStepData(id, 'packager', data)
+    } catch {
+      // API failed — fall back entirely to reporting step data
+      const id  = sessionStorage.getItem('active_research_id')
+      const r   = id ? getResearch(id) : null
       const rep = r?.data?.reporting
       if (rep) {
         setSections(rep.sections || {})
@@ -99,13 +173,13 @@ export default function Packager() {
         setTargetJournal(rep.targetJournal || '')
         if (rep.flow) setFlowNumbers(prev => ({
           ...prev,
-          identified:        rep.flow.identified || 0,
+          identified:         rep.flow.identified        || 0,
           duplicates_removed: rep.flow.duplicatesRemoved || 0,
-          screened:          rep.flow.screened || 0,
-          excluded_title:    rep.flow.excludedAbstract || 0,
-          full_text:         rep.flow.fullTextAssessed || 0,
-          excluded_fulltext: rep.flow.excludedFullText || 0,
-          included:          rep.flow.included || 0,
+          screened:           rep.flow.screened          || 0,
+          excluded_title:     rep.flow.excludedAbstract  || 0,
+          full_text:          rep.flow.fullTextAssessed  || 0,
+          excluded_fulltext:  rep.flow.excludedFullText  || 0,
+          included:           rep.flow.included          || 0,
         }))
       }
       setPackager({})
@@ -145,7 +219,7 @@ export default function Packager() {
     const id = sessionStorage.getItem('active_research_id'); const r = id ? getResearch(id) : null
     const sectionKeys = Object.keys(sections)
     const prompt = `You are a strict systematic review methodology expert.
-Reviewing Step 14 (Publication Packager) — assembling the final submission package.
+Reviewing Step ${lastStepNumber} (Publication Packager) — assembling the final submission package.
 
 Research Title: ${r?.data?.setup?.title || r?.title || 'Unknown'}
 Target Journal: ${targetJournal || 'Not specified'}
@@ -172,15 +246,15 @@ VERDICT: NEEDS WORK`
     try {
       const res = await fetch('http://localhost:8000/review/step', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) })
       const data = await res.json()
-      const result = { stepNumber: 14, stepLabel: 'Publication Packager', verdict: data.verdict, feedback: data.feedback, userEdits: userEdits.length, timestamp: Date.now() }
-      setReviewResult(result); if (id) saveStepReview(id, 14, result)
+      const result = { stepNumber: lastStepNumber, stepLabel: 'Publication Packager', verdict: data.verdict, feedback: data.feedback, userEdits: userEdits.length, timestamp: Date.now() }
+      setReviewResult(result); if (id) saveStepReview(id, lastStepNumber, result)
     } catch { setReviewResult({ verdict: 'ERROR', feedback: 'Could not connect to API.', timestamp: Date.now() }) }
     setReviewing(false)
   }
 
   const confirmComplete = () => {
     const finalData = buildCurrentData(); const id = sessionStorage.getItem('active_research_id')
-    if (id) { saveStepData(id, 'packager', finalData); markStepComplete(id, 14) }
+    if (id) { saveStepData(id, 'packager', finalData); markStepComplete(id, lastStepNumber) }
     router.push('/playbook')
   }
 
@@ -193,7 +267,7 @@ VERDICT: NEEDS WORK`
     <main className="min-h-screen bg-gray-950 text-white px-4 py-10">
       <div className="max-w-2xl mx-auto space-y-6">
         <div>
-          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 14 of 14 — Final</p>
+          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step {lastStepNumber} of {totalSteps} — Final</p>
           <h1 className="text-2xl font-bold mb-1">Assemble Submission Package</h1>
           <p className="text-gray-400 text-sm">Review and finalise your complete submission package. All edits are recorded. Completing this is the last methodology step — the full Final Peer Review then becomes available.</p>
         </div>
@@ -288,7 +362,7 @@ VERDICT: NEEDS WORK`
         )}
 
         <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
-          <div><h2 className="text-sm font-medium text-white mb-1">Step 14 — Final Researcher Checklist</h2><p className="text-gray-500 text-xs">Confirm each item. You can optionally request peer review, and complete when ready.</p></div>
+          <div><h2 className="text-sm font-medium text-white mb-1">Step {lastStepNumber} — Final Researcher Checklist</h2><p className="text-gray-500 text-xs">Confirm each item. You can optionally request peer review, and complete when ready.</p></div>
           <div className="space-y-3">
             {[
               { key: 'manuscriptReviewed', label: `I have reviewed all ${sectionKeys.length} manuscript sections and they accurately represent my research` },
@@ -305,18 +379,16 @@ VERDICT: NEEDS WORK`
           </div>
         </div>
 
-        {/* Optional peer review result */}
         {allChecked && reviewResult && (
           <div className={`rounded-2xl border p-5 space-y-3 ${reviewResult.verdict === 'APPROVED' ? 'bg-green-950/40 border-green-700' : reviewResult.verdict === 'NEEDS WORK' ? 'bg-yellow-950/40 border-yellow-700' : 'bg-red-950/40 border-red-800'}`}>
             <div className="flex items-center justify-between">
-              <p className="text-sm font-medium text-white">Claude Peer Review — Step 14</p>
+              <p className="text-sm font-medium text-white">Claude Peer Review — Step {lastStepNumber}</p>
               <span className={`text-xs font-bold px-3 py-1 rounded-full ${reviewResult.verdict === 'APPROVED' ? 'bg-green-800 text-green-200' : reviewResult.verdict === 'NEEDS WORK' ? 'bg-yellow-800 text-yellow-200' : 'bg-red-800 text-red-200'}`}>{reviewResult.verdict}</span>
             </div>
             <div className="bg-gray-900 rounded-xl p-4 max-h-72 overflow-y-auto"><pre className="text-gray-300 text-xs leading-relaxed whitespace-pre-wrap font-sans">{reviewResult.feedback}</pre></div>
           </div>
         )}
 
-        {/* Two independent actions (Option C) */}
         {allChecked && (
           <div className="flex gap-3">
             <button onClick={requestReview} disabled={reviewing}
@@ -325,22 +397,19 @@ VERDICT: NEEDS WORK`
             </button>
             <button onClick={confirmComplete}
               className="flex-1 bg-green-600 hover:bg-green-500 text-white text-sm font-medium py-3 rounded-xl transition">
-              ✓ Verify &amp; Complete Step 14
+              ✓ Verify &amp; Complete Step {lastStepNumber}
             </button>
           </div>
         )}
 
         {!allChecked && (
-          <p className="text-yellow-400 text-xs">
-            ⚠ Confirm all checklist items to complete the final step.
-          </p>
+          <p className="text-yellow-400 text-xs">⚠ Confirm all checklist items to complete the final step.</p>
         )}
 
         <button onClick={() => router.push('/playbook')}
           className="w-full bg-gray-900 border border-gray-800 hover:border-gray-600 text-gray-400 hover:text-white text-sm font-medium py-3 rounded-2xl transition">
           ← Back to Steps
         </button>
-
       </div>
     </main>
   )

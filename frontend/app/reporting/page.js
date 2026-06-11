@@ -1,4 +1,5 @@
 'use client'
+import { getStepCount } from '../lib/stepRegistry'
 import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import {
@@ -148,6 +149,7 @@ export default function ReportingPage() {
   const [reviewing, setReviewing]       = useState(false)
   const [reviewResult, setReviewResult] = useState(null)
   const [activeTab, setActiveTab]       = useState('flow')
+  const [totalSteps, setTotalSteps]     = useState(13)
 
   const router = useRouter()
   const hasRun = useRef(false)
@@ -162,6 +164,7 @@ export default function ReportingPage() {
     const r = getResearch(id)
     if (!r) { router.push('/'); return }
     setResearch(r)
+    setTotalSteps(getStepCount(r.researchTypeKey || 'SYSTEMATIC_REVIEW'))
 
     if (r.data?.reporting) {
       const d = r.data.reporting
@@ -346,7 +349,7 @@ VERDICT: NEEDS WORK`
       <div className="max-w-2xl mx-auto space-y-6">
 
         <div>
-          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Steps 11–12 of 14</p>
+          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Steps 11–12 of {totalSteps}</p>
           <h1 className="text-2xl font-bold mb-1">PRISMA Flow Diagram &amp; Manuscript</h1>
           <p className="text-gray-400 text-sm">
             Complete your PRISMA flow diagram (step 11) and write your manuscript sections (step 12),

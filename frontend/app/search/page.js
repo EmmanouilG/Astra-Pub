@@ -131,12 +131,24 @@ export default function SearchPage() {
       return
     }
 
-    // Pre-populate keywords from PICO
-    const pico = r.data?.pico
-    if (pico) {
-      const picoKeywords = extractKeywordsFromPico(pico)
-      setKeywords(picoKeywords)
+    // Pre-populate keywords from final_summary (correct source)
+const summary = sessionStorage.getItem('final_summary')
+if (summary) {
+  try {
+    const s = JSON.parse(summary)
+    if (s.keywords?.length) {
+      setKeywords(s.keywords)
     }
+  } catch {}
+}
+// Fallback to PICO if no summary keywords
+if (!sessionStorage.getItem('final_summary')) {
+  const pico = r.data?.pico
+  if (pico) {
+    const picoKeywords = extractKeywordsFromPico(pico)
+    setKeywords(picoKeywords)
+  }
+}
 
     // Pre-select suggested databases based on domain
     const domain = r.domainKey?.toLowerCase() || ''
@@ -332,7 +344,7 @@ VERDICT: NEEDS WORK`
       <div className="max-w-2xl mx-auto space-y-6">
 
         <div>
-          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 3 of 14</p>
+          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 3 of 13</p>
           <h1 className="text-2xl font-bold mb-1">Search Strategy</h1>
           <p className="text-gray-400 text-sm">
             Define your keywords, select your databases, and generate boolean search strings.

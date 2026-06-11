@@ -1,4 +1,5 @@
 'use client'
+import { getStepCount } from '../lib/stepRegistry'
 import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { saveStepData, markStepComplete, saveStepReview, getResearch } from '../lib/researchStore'
@@ -99,6 +100,7 @@ export default function Synthesizer() {
     matchesProtocol: false,
     preRegistered:   false,
   })
+  const [totalSteps, setTotalSteps]     = useState(13)
   const [reviewing, setReviewing]       = useState(false)
   const [reviewResult, setReviewResult] = useState(null)
   const router = useRouter()
@@ -110,6 +112,7 @@ export default function Synthesizer() {
     const id = sessionStorage.getItem('active_research_id')
     if (id) {
       const r = getResearch(id)
+      if (r) setTotalSteps(getStepCount(r.researchTypeKey || 'SYSTEMATIC_REVIEW'))
       if (r?.data?.synthesizer) {
         loadData(r.data.synthesizer)
         if (r.reviews?.[10]) setReviewResult(r.reviews[10])
@@ -264,7 +267,7 @@ VERDICT: NEEDS WORK`
       <div className="max-w-2xl mx-auto space-y-6">
 
         <div>
-          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 10 of 14</p>
+          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 10 of {totalSteps}</p>
           <h1 className="text-2xl font-bold mb-1">Synthesise Results</h1>
           <p className="text-gray-400 text-sm">Review and confirm your analysis plan before seeing any results. All edits are recorded in your audit trail.</p>
         </div>

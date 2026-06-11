@@ -1,4 +1,5 @@
 'use client'
+import { getStepCount } from '../lib/stepRegistry'
 import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import {
@@ -117,6 +118,7 @@ export default function ExtractionPage() {
   const [reviewResult, setReviewResult] = useState(null)
   const [downloading, setDownloading]   = useState(false)
   const [activeTab, setActiveTab]       = useState('table')
+const [totalSteps, setTotalSteps]     = useState(13)
 
   const router = useRouter()
   const hasRun = useRef(false)
@@ -131,6 +133,7 @@ export default function ExtractionPage() {
     const r = getResearch(id)
     if (!r) { router.push('/'); return }
     setResearch(r)
+    setTotalSteps(getStepCount(r.researchTypeKey || 'SYSTEMATIC_REVIEW'))
 
     if (r.data?.extraction) {
       const d = r.data.extraction
@@ -348,7 +351,7 @@ VERDICT: NEEDS WORK`
       <div className="max-w-3xl mx-auto space-y-6">
 
         <div>
-          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 8 of 14</p>
+          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 8 of {totalSteps}</p>
           <h1 className="text-2xl font-bold mb-1">Data Extraction — vFINAL</h1>
           <p className="text-gray-400 text-sm">
             Extract the data from every included study into the vFINAL table — your single source of

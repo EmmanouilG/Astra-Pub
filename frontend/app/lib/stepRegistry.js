@@ -11,29 +11,33 @@
 // PRINCIPLE (from the thesis):
 //   - Every step is REAL researcher work, recorded + auditable.
 //     No "acknowledge only" steps.
-//   - Each step is peer-reviewed individually before the next
-//     unlocks; a FINAL review checks all steps together.
+//   - Each step can be peer-reviewed individually by Claude.
+//     Peer review NEVER gates completion — user decides.
+//   - Every completed step remains EDITABLE — researcher can
+//     return and refine at any time.
 //   - The app OWNS the data (vFINAL = single source of truth).
 //     External tools (Zotero, Rayyan, scite) are OPTIONAL
 //     orchestrated assists, never mandatory detours.
+//   - Keywords and databases are LOCKED after research type
+//     is selected — changing them would invalidate extracted data.
 //
-// This file defines DATA ONLY. It changes no page behaviour by
-// itself. Pages will read from it in later steps.
-// ============================================================
-
 // Status legend for the `pageStatus` field (build tracking only):
 //   'exists'   -> a working page already implements this step
 //   'partial'  -> a page exists but needs work to match the spec
 //   'tobuild'  -> no page yet; must be created
 //   'shared'   -> handled within another step's page (sub-section)
+// ============================================================
 
+// ============================================================
+// 1. SYSTEMATIC REVIEW — PRISMA 2020 (13 steps)
+// ============================================================
 export const SYSTEMATIC_REVIEW_STEPS = [
   {
     number: 1,
     key: 'pico',
     label: 'Define PICO & research question',
     page: '/pico',
-    pageStatus: 'exists', // working: drafts from research, editable, peer-reviewed, gated
+    pageStatus: 'exists',
     reviewFocus:
       'Each PICO element specific and operationalizable; primary vs secondary outcomes distinguished; research question derives clearly from PICO and is answerable by a systematic review.',
   },
@@ -42,90 +46,213 @@ export const SYSTEMATIC_REVIEW_STEPS = [
     key: 'registration',
     label: 'Register protocol (PROSPERO / OSF / INPLASY)',
     page: '/registration',
-    pageStatus: 'exists', // chosen over duplicate /prospero (retire /prospero later)
+    pageStatus: 'exists',
     reviewFocus:
-      'Prospective registration (PRISMA Item 2); valid registry number or an academically acceptable justification.',
+      'Prospective registration confirmed (PRISMA 2020 Item 2); valid registry number recorded or an academically justified reason for non-registration provided.',
   },
   {
     number: 3,
     key: 'search_strategy',
-    label: 'Build search strategy (MeSH terms + Boolean operators)',
+    label: 'Build search strategy (MeSH + Boolean)',
     page: '/search',
-    pageStatus: 'partial', // exists but calls a missing /search/generate route; needs reconciliation
+    pageStatus: 'partial',
     reviewFocus:
-      'Controlled vocabulary + free text + Boolean; derived from PICO; date/language limits documented.',
+      'Controlled vocabulary (MeSH/Emtree) combined with free-text terms using Boolean operators; search string derived directly from PICO; date limits, language limits, and database-specific adaptations documented.',
   },
   {
     number: 4,
     key: 'search_execute',
-    label: 'Search databases (PubMed, Scopus, Cochrane, …)',
-    page: '/search',
-    pageStatus: 'shared', // executed via the working /audit + database_search backend
-    reviewFocus:
-      'At least 2 databases (PRISMA); search reproducible and fully documented per database.',
-  },
-  {
-    number: 5,
-    key: 'dedup',
-    label: 'Deduplicate results (app-owned; optional Zotero import)',
+    label: 'Execute database search & deduplicate',
     page: '/literature',
     pageStatus: 'partial',
     reviewFocus:
-      'Records-identified and records-after-deduplication recorded and mathematically consistent; dedup method stated.',
+      'At least 2 databases searched (PRISMA 2020); each database, date, and result count recorded; deduplication method stated; total records after deduplication documented and mathematically consistent.',
+  },
+  {
+    number: 5,
+    key: 'screen_title_abstract',
+    label: 'Title/abstract screening',
+    page: '/screening',
+    pageStatus: 'exists',
+    reviewFocus:
+      'Inclusion/exclusion criteria applied consistently; title/abstract screened count matches records after deduplication; screening tool noted; single-reviewer limitation disclosed if applicable.',
   },
   {
     number: 6,
-    key: 'screen_title_abstract',
-    label: 'Title/abstract screening (criteria + counts)',
+    key: 'resolve_conflicts',
+    label: 'Resolve reviewer conflicts (or disclose limitation)',
     page: '/screening',
-    pageStatus: 'exists',
+    pageStatus: 'shared',
     reviewFocus:
-      'Inclusion/exclusion criteria based on PICO; title/abstract counts consistent; screening tool noted.',
+      'If dual screening: conflict resolution method described and inter-rater reliability reported. If single reviewer: limitation explicitly acknowledged for disclosure in manuscript (PRISMA 2020 Item 22).',
   },
   {
     number: 7,
-    key: 'resolve_conflicts',
-    label: 'Resolve reviewer conflicts (or disclose single-reviewer limitation)',
+    key: 'screen_full_text',
+    label: 'Full-text screening & exclusion reasons',
     page: '/screening',
     pageStatus: 'shared',
     reviewFocus:
-      'Two-reviewer conflicts resolved, OR single-reviewer limitation explicitly acknowledged for disclosure.',
+      'Full-text assessed and excluded counts are consistent; reasons for each full-text exclusion recorded per PRISMA 2020 Item 17; final included study count documented.',
   },
   {
     number: 8,
-    key: 'screen_full_text',
-    label: 'Full-text screening (counts + exclusion reasons)',
-    page: '/screening',
-    pageStatus: 'shared',
-    reviewFocus:
-      'Full-text assessed/excluded counts consistent; PRISMA Item 17 exclusion reasons recorded.',
-  },
-  {
-    number: 9,
     key: 'extraction',
-    label: 'Data extraction into vFINAL Excel (standardised form)',
+    label: 'Data extraction into vFINAL Excel',
     page: '/extraction',
     pageStatus: 'exists',
     reviewFocus:
-      'Extraction fields consistent and complete across studies; vFINAL is the single source of truth.',
+      'Standardised extraction form used consistently across all included studies; vFINAL Excel is the single source of truth; all key fields (population, intervention, comparator, outcomes, study design, sample size) captured.',
   },
   {
-    number: 10,
+    number: 9,
     key: 'risk_of_bias',
-    label: 'Risk-of-bias assessment (e.g. Cochrane RoB 2)',
+    label: 'Risk-of-bias assessment (Cochrane RoB 2)',
     page: '/quality',
     pageStatus: 'exists',
     reviewFocus:
-      'Tool matches included study designs; bias assessed at study/outcome level; overall judgement recorded.',
+      'Appropriate tool used for included study designs (RoB 2 for RCTs, ROBINS-I for observational); bias assessed at study and outcome level; overall judgement per study recorded; high-risk studies flagged.',
   },
   {
-    number: 11,
+    number: 10,
     key: 'synthesis',
     label: 'Synthesise results (narrative or meta-analysis)',
     page: '/synthesizer',
-    pageStatus: 'exists', // chosen over /extraction overlap for synthesis
+    pageStatus: 'exists',
     reviewFocus:
-      'Synthesis method fits data/question; heterogeneity (I²) if meta-analysis; findings tied to the research question.',
+      'Synthesis method justified by data type and research question; if meta-analysis: heterogeneity (I²) reported, pooled effect sizes with confidence intervals; if narrative: findings clearly tied back to the research question.',
+  },
+  {
+    number: 11,
+    key: 'flow_diagram',
+    label: 'Generate PRISMA 2020 flow diagram',
+    page: '/reporting',
+    pageStatus: 'partial',
+    reviewFocus:
+      'All four PRISMA 2020 phases present (Identification, Screening, Eligibility, Included); all counts mathematically consistent with screening steps; diagram ready for manuscript submission.',
+  },
+  {
+    number: 12,
+    key: 'manuscript',
+    label: 'Write manuscript (PRISMA 2020 27-item checklist)',
+    page: '/reporting',
+    pageStatus: 'shared',
+    reviewFocus:
+      'All 27 PRISMA 2020 items addressed in the manuscript; limitations section includes single-reviewer disclosure if applicable; abstract structured per journal requirements.',
+  },
+  {
+    number: 13,
+    key: 'submit',
+    label: 'Assemble submission package',
+    page: '/packager',
+    pageStatus: 'partial',
+    reviewFocus:
+      'Package complete: manuscript (.docx), PRISMA flow diagram (.png), cover letter (.docx), PRISMA checklist (.pdf), vFINAL Excel, verified citations — all files present and submission-ready.',
+  },
+]
+
+// ============================================================
+// 2. META-ANALYSIS — PRISMA 2020 + MOOSE (14 steps)
+// ============================================================
+export const META_ANALYSIS_STEPS = [
+  {
+    number: 1,
+    key: 'research_question',
+    label: 'Define research question & PICO',
+    page: '/pico',
+    pageStatus: 'exists',
+    reviewFocus:
+      'Research question clearly states the exposure/intervention and outcome to be pooled; PICO operationalizable; quantitative pooling of effect sizes is appropriate for this question.',
+  },
+  {
+    number: 2,
+    key: 'registration',
+    label: 'Register protocol (PROSPERO)',
+    page: '/registration',
+    pageStatus: 'exists',
+    reviewFocus:
+      'Protocol registered prospectively in PROSPERO; statistical methods pre-specified including planned subgroup analyses and heterogeneity assessment.',
+  },
+  {
+    number: 3,
+    key: 'search_strategy',
+    label: 'Comprehensive search strategy',
+    page: '/search',
+    pageStatus: 'partial',
+    reviewFocus:
+      'Search strategy comprehensive enough to minimise publication bias; grey literature and unpublished studies considered; at least 3 databases; no language or date restrictions unless justified.',
+  },
+  {
+    number: 4,
+    key: 'search_execute',
+    label: 'Execute search & deduplicate',
+    page: '/literature',
+    pageStatus: 'partial',
+    reviewFocus:
+      'Each database, date searched, and result count documented; deduplication method stated; total records after deduplication mathematically consistent.',
+  },
+  {
+    number: 5,
+    key: 'screen_title_abstract',
+    label: 'Title/abstract screening',
+    page: '/screening',
+    pageStatus: 'exists',
+    reviewFocus:
+      'Inclusion/exclusion criteria applied; screened count matches records after dedup; screening tool noted; inter-rater reliability reported if dual screening.',
+  },
+  {
+    number: 6,
+    key: 'screen_full_text',
+    label: 'Full-text screening & exclusion reasons',
+    page: '/screening',
+    pageStatus: 'shared',
+    reviewFocus:
+      'Full-text assessed and excluded counts consistent; all exclusion reasons recorded per PRISMA Item 17; final included study count documented.',
+  },
+  {
+    number: 7,
+    key: 'extraction',
+    label: 'Data extraction (effect sizes, SD, N per group)',
+    page: '/extraction',
+    pageStatus: 'exists',
+    reviewFocus:
+      'Effect size data extracted consistently: means, SDs, sample sizes per group, or pre-calculated effect sizes with confidence intervals; missing data handling documented.',
+  },
+  {
+    number: 8,
+    key: 'risk_of_bias',
+    label: 'Risk-of-bias assessment per study',
+    page: '/quality',
+    pageStatus: 'exists',
+    reviewFocus:
+      'Appropriate risk-of-bias tool used per study design; bias assessed at outcome level; influence of high-risk studies on pooled estimates considered in sensitivity analysis.',
+  },
+  {
+    number: 9,
+    key: 'pooling',
+    label: 'Statistical pooling (fixed / random effects)',
+    page: '/synthesizer',
+    pageStatus: 'exists',
+    reviewFocus:
+      'Choice between fixed and random effects model justified; pooled effect size with 95% CI reported; statistical model appropriate for the data structure.',
+  },
+  {
+    number: 10,
+    key: 'heterogeneity',
+    label: 'Heterogeneity analysis (I², Cochran Q, subgroups)',
+    page: '/synthesizer',
+    pageStatus: 'shared',
+    reviewFocus:
+      'I² and Cochran Q reported; heterogeneity interpreted in context; pre-specified subgroup analyses conducted; meta-regression if sufficient studies; tau² reported for random effects.',
+  },
+  {
+    number: 11,
+    key: 'publication_bias',
+    label: 'Publication bias assessment (funnel plot, Egger\'s)',
+    page: '/synthesizer',
+    pageStatus: 'shared',
+    reviewFocus:
+      'Funnel plot generated if ≥10 studies; Egger\'s or Begg\'s test conducted; trim-and-fill analysis if asymmetry detected; limitations of publication bias assessment acknowledged.',
   },
   {
     number: 12,
@@ -134,35 +261,501 @@ export const SYSTEMATIC_REVIEW_STEPS = [
     page: '/reporting',
     pageStatus: 'partial',
     reviewFocus:
-      'Four phases present; counts match the screening steps; diagram mathematically consistent.',
+      'All PRISMA 2020 phases present; counts mathematically consistent; diagram submission-ready.',
   },
   {
     number: 13,
     key: 'manuscript',
-    label: 'Write manuscript (PRISMA 2020 27-item checklist)',
+    label: 'Write manuscript (PRISMA + MOOSE checklist)',
     page: '/reporting',
     pageStatus: 'shared',
     reviewFocus:
-      'All 27 PRISMA items addressed; limitations (incl. single reviewer) disclosed.',
+      'PRISMA 2020 27 items and MOOSE checklist both addressed; forest plot and funnel plot included; statistical methods fully described; limitations of meta-analysis acknowledged.',
   },
   {
     number: 14,
     key: 'submit',
     label: 'Assemble submission package',
     page: '/packager',
-    pageStatus: 'partial', // packager exists but download routes missing
+    pageStatus: 'partial',
     reviewFocus:
-      'Package complete: manuscript, flow diagram, cover letter, vFINAL, verified citations — submission-ready.',
+      'Package complete: manuscript, forest plot, funnel plot, PRISMA flow diagram, cover letter, PRISMA + MOOSE checklists, vFINAL Excel, verified citations.',
   },
 ]
 
 // ============================================================
-// REGISTRY: research type -> its ordered steps + metadata
-// (Only SYSTEMATIC_REVIEW is filled now. Others are placeholders
-//  to be filled in later phases — CONSORT for RCT, STROBE for
-//  cohort, etc. The MECHANISM is type-agnostic.)
+// 3. SCOPING REVIEW — PRISMA-ScR 2018 (11 steps)
+// Note: NO quality/risk-of-bias assessment — correct per PRISMA-ScR
 // ============================================================
+export const SCOPING_REVIEW_STEPS = [
+  {
+    number: 1,
+    key: 'research_question',
+    label: 'Define research question (PCC framework)',
+    page: '/pico',
+    pageStatus: 'exists',
+    reviewFocus:
+      'Research question uses PCC (Population, Concept, Context) framework appropriate for scoping; question maps the breadth of evidence rather than synthesising a specific effect; scope is explicitly defined.',
+  },
+  {
+    number: 2,
+    key: 'registration',
+    label: 'Register protocol (OSF / INPLASY)',
+    page: '/registration',
+    pageStatus: 'exists',
+    reviewFocus:
+      'Protocol registered; inclusion/exclusion criteria pre-specified and broad enough for a scoping review; no quality threshold applied at eligibility stage.',
+  },
+  {
+    number: 3,
+    key: 'search_strategy',
+    label: 'Build broad, exhaustive search strategy',
+    page: '/search',
+    pageStatus: 'partial',
+    reviewFocus:
+      'Search strategy is broad and exhaustive — scoping reviews require wider nets than systematic reviews; multiple databases including grey literature; no study design filters unless justified.',
+  },
+  {
+    number: 4,
+    key: 'search_execute',
+    label: 'Execute search & deduplicate',
+    page: '/literature',
+    pageStatus: 'partial',
+    reviewFocus:
+      'All databases, dates, and result counts documented; deduplication method stated; total records mathematically consistent.',
+  },
+  {
+    number: 5,
+    key: 'screen_title_abstract',
+    label: 'Title/abstract screening',
+    page: '/screening',
+    pageStatus: 'exists',
+    reviewFocus:
+      'Inclusion criteria applied broadly as appropriate for scoping; screened count matches records after dedup; screening decisions documented.',
+  },
+  {
+    number: 6,
+    key: 'screen_full_text',
+    label: 'Full-text screening (broader inclusion than SR)',
+    page: '/screening',
+    pageStatus: 'shared',
+    reviewFocus:
+      'Full-text screening applies broader eligibility than a systematic review; exclusion reasons documented; final included source count recorded.',
+  },
+  {
+    number: 7,
+    key: 'charting',
+    label: 'Data charting (key characteristics — no quality assessment)',
+    page: '/extraction',
+    pageStatus: 'exists',
+    reviewFocus:
+      'Charting form captures key characteristics: author, year, country, study design, population, concept, context, key findings; NO quality appraisal conducted — this is correct per PRISMA-ScR methodology.',
+  },
+  {
+    number: 8,
+    key: 'synthesis',
+    label: 'Collate & summarise (thematic or narrative)',
+    page: '/synthesizer',
+    pageStatus: 'exists',
+    reviewFocus:
+      'Results collated and summarised by theme or concept; tables and figures used to map the evidence; findings answer the scoping question without quantitative pooling.',
+  },
+  {
+    number: 9,
+    key: 'flow_diagram',
+    label: 'Generate PRISMA-ScR flow diagram',
+    page: '/reporting',
+    pageStatus: 'partial',
+    reviewFocus:
+      'PRISMA-ScR flow diagram present with all phases; counts consistent; diagram correctly labelled as PRISMA-ScR (not standard PRISMA 2020).',
+  },
+  {
+    number: 10,
+    key: 'manuscript',
+    label: 'Write manuscript (20-item PRISMA-ScR checklist)',
+    page: '/reporting',
+    pageStatus: 'shared',
+    reviewFocus:
+      'All 20 PRISMA-ScR items addressed; manuscript clearly states no quality assessment was conducted and explains why this is appropriate for a scoping review; implications for future research identified.',
+  },
+  {
+    number: 11,
+    key: 'submit',
+    label: 'Assemble submission package',
+    page: '/packager',
+    pageStatus: 'partial',
+    reviewFocus:
+      'Package complete: manuscript, PRISMA-ScR flow diagram, cover letter, PRISMA-ScR checklist, charting Excel, verified citations — submission-ready.',
+  },
+]
 
+// ============================================================
+// 4. UMBRELLA REVIEW — PRIOR 2022 (13 steps)
+// ============================================================
+export const UMBRELLA_REVIEW_STEPS = [
+  {
+    number: 1,
+    key: 'research_question',
+    label: 'Define research question (reviews of reviews)',
+    page: '/pico',
+    pageStatus: 'exists',
+    reviewFocus:
+      'Research question explicitly targets existing systematic reviews and meta-analyses (not primary studies); PICO adapted to review-level evidence; scope justifies an umbrella review over a new systematic review.',
+  },
+  {
+    number: 2,
+    key: 'registration',
+    label: 'Register protocol (PROSPERO)',
+    page: '/registration',
+    pageStatus: 'exists',
+    reviewFocus:
+      'Protocol registered in PROSPERO; eligibility criteria restrict inclusion to systematic reviews and/or meta-analyses; AMSTAR 2 pre-specified as quality assessment tool.',
+  },
+  {
+    number: 3,
+    key: 'search_strategy',
+    label: 'Search strategy (SRs & meta-analyses only)',
+    page: '/search',
+    pageStatus: 'partial',
+    reviewFocus:
+      'Search strategy targets systematic reviews and meta-analyses specifically; filters applied to restrict to review-level evidence; at least 3 bibliographic databases searched.',
+  },
+  {
+    number: 4,
+    key: 'search_execute',
+    label: 'Execute search & deduplicate',
+    page: '/literature',
+    pageStatus: 'partial',
+    reviewFocus:
+      'All databases, dates, result counts documented; deduplication stated; total records consistent.',
+  },
+  {
+    number: 5,
+    key: 'screen_title_abstract',
+    label: 'Title/abstract screening',
+    page: '/screening',
+    pageStatus: 'exists',
+    reviewFocus:
+      'Eligibility criteria correctly restrict to systematic reviews; screened count matches post-dedup records; screening documented.',
+  },
+  {
+    number: 6,
+    key: 'screen_full_text',
+    label: 'Full-text screening',
+    page: '/screening',
+    pageStatus: 'shared',
+    reviewFocus:
+      'Full-text eligibility confirmed as systematic reviews; exclusion reasons documented; final included review count recorded.',
+  },
+  {
+    number: 7,
+    key: 'quality_amstar',
+    label: 'Quality of included reviews (AMSTAR 2)',
+    page: '/quality',
+    pageStatus: 'exists',
+    reviewFocus:
+      'AMSTAR 2 applied to every included systematic review; overall confidence rating (high/moderate/low/critically low) assigned per review; critically low confidence reviews flagged for sensitivity analysis.',
+  },
+  {
+    number: 8,
+    key: 'extraction',
+    label: 'Data extraction from included reviews',
+    page: '/extraction',
+    pageStatus: 'exists',
+    reviewFocus:
+      'Data extracted at review level: PICO of each included review, number of primary studies, total participants, effect estimates, heterogeneity measures; extraction consistent across all included reviews.',
+  },
+  {
+    number: 9,
+    key: 'overlap',
+    label: 'Overlap assessment (corrected covered area — CCA)',
+    page: '/umbrella-overlap',
+    pageStatus: 'exists',
+    reviewFocus:
+      'Primary study overlap across included reviews quantified using corrected covered area (CCA); overlap categorised as slight (<5%), moderate (5-10%), high (10-15%), or very high (>15%); implications for interpretation discussed.',
+  },
+  {
+    number: 10,
+    key: 'synthesis',
+    label: 'Synthesis & certainty of evidence (GRADE)',
+    page: '/synthesizer',
+    pageStatus: 'exists',
+    reviewFocus:
+      'Evidence synthesised across included reviews; GRADE applied to assess certainty of evidence for each outcome; high overlap handled appropriately; conclusions grounded in certainty ratings.',
+  },
+  {
+    number: 11,
+    key: 'flow_diagram',
+    label: 'Generate PRIOR 2022 flow diagram',
+    page: '/reporting',
+    pageStatus: 'partial',
+    reviewFocus:
+      'Flow diagram follows PRIOR 2022 format; all phases present; counts mathematically consistent; diagram labelled as umbrella review flow.',
+  },
+  {
+    number: 12,
+    key: 'manuscript',
+    label: 'Write manuscript (PRIOR 2022 checklist)',
+    page: '/reporting',
+    pageStatus: 'shared',
+    reviewFocus:
+      'PRIOR 2022 checklist items addressed; CCA reported; GRADE certainty ratings presented per outcome; limitations include overlap discussion and quality of included reviews.',
+  },
+  {
+    number: 13,
+    key: 'submit',
+    label: 'Assemble submission package',
+    page: '/packager',
+    pageStatus: 'partial',
+    reviewFocus:
+      'Package complete: manuscript, flow diagram, cover letter, PRIOR checklist, AMSTAR 2 summary table, extraction Excel, verified citations — submission-ready.',
+  },
+]
+
+// ============================================================
+// 5. RCT PROTOCOL — CONSORT 2010 (13 steps)
+// Note: This is a prospective TRIAL DESIGN, not a literature review.
+// No database search or screening steps — different workflow entirely.
+// ============================================================
+export const RCT_STEPS = [
+  {
+    number: 1,
+    key: 'pico_objectives',
+    label: 'Define PICO & trial objectives',
+    page: '/pico',
+    pageStatus: 'exists',
+    reviewFocus:
+      'Primary and secondary objectives clearly stated; PICO operationalizable as a trial (intervention vs control); hypothesis explicitly stated as directional or non-directional; estimand defined.',
+  },
+  {
+    number: 2,
+    key: 'registration',
+    label: 'Trial registration (ClinicalTrials.gov / WHO ICTRP)',
+    page: '/registration',
+    pageStatus: 'exists',
+    reviewFocus:
+      'Trial registered in a WHO-approved registry before enrolment begins (CONSORT requirement); registration number recorded; protocol publicly accessible.',
+  },
+  {
+    number: 3,
+    key: 'eligibility',
+    label: 'Participant eligibility criteria',
+    page: '/rct-eligibility',
+    pageStatus: 'tobuild',
+    reviewFocus:
+      'Inclusion and exclusion criteria operationalizable and clinically justified; criteria specific enough to define a homogeneous population; setting and locations where data will be collected described.',
+  },
+  {
+    number: 4,
+    key: 'interventions',
+    label: 'Interventions — detailed description of each arm',
+    page: '/rct-interventions',
+    pageStatus: 'tobuild',
+    reviewFocus:
+      'Each intervention described with sufficient detail for replication (CONSORT Item 5); control/comparator described; procedures for each arm documented; fidelity monitoring plan stated.',
+  },
+  {
+    number: 5,
+    key: 'outcomes',
+    label: 'Outcomes — primary & secondary with measurement tools',
+    page: '/rct-outcomes',
+    pageStatus: 'tobuild',
+    reviewFocus:
+      'Primary outcome pre-specified and clinically meaningful; secondary outcomes listed; measurement tools validated; timepoints for each outcome assessment defined; outcome assessor qualification stated.',
+  },
+  {
+    number: 6,
+    key: 'sample_size',
+    label: 'Sample size & power calculation',
+    page: '/rct-samplesize',
+    pageStatus: 'tobuild',
+    reviewFocus:
+      'Power calculation shows: assumed effect size (justified), alpha level, power (≥80%), resulting sample size with attrition adjustment; software or formula used stated; clinically meaningful effect size justified.',
+  },
+  {
+    number: 7,
+    key: 'randomisation',
+    label: 'Randomisation — sequence generation & allocation ratio',
+    page: '/rct-randomisation',
+    pageStatus: 'tobuild',
+    reviewFocus:
+      'Method of sequence generation described (e.g. computer-generated, random number table); allocation ratio stated; stratification or blocking described if used; method guarantees unpredictability.',
+  },
+  {
+    number: 8,
+    key: 'allocation_concealment',
+    label: 'Allocation concealment mechanism',
+    page: '/rct-randomisation',
+    pageStatus: 'shared',
+    reviewFocus:
+      'Mechanism used to implement allocation concealment described (e.g. central telephone randomisation, sealed envelopes); concealment maintained until moment of assignment; no opportunity for foreknowledge.',
+  },
+  {
+    number: 9,
+    key: 'blinding',
+    label: 'Blinding — who is blinded and how',
+    page: '/rct-blinding',
+    pageStatus: 'tobuild',
+    reviewFocus:
+      'Explicitly states who is blinded: participants, care providers, outcome assessors, data analysts; method of blinding described; if blinding not possible, reason stated and impact on bias discussed.',
+  },
+  {
+    number: 10,
+    key: 'statistical_methods',
+    label: 'Statistical analysis plan (ITT & per-protocol)',
+    page: '/rct-analysis',
+    pageStatus: 'tobuild',
+    reviewFocus:
+      'Primary analysis method pre-specified; intention-to-treat (ITT) analysis planned; per-protocol analysis described; missing data handling defined; subgroup analyses pre-specified with justification.',
+  },
+  {
+    number: 11,
+    key: 'flow_diagram',
+    label: 'Generate CONSORT flow diagram',
+    page: '/reporting',
+    pageStatus: 'partial',
+    reviewFocus:
+      'CONSORT flow diagram shows: enrolled, allocated, follow-up, analysed for each arm; all dropout and exclusion counts present; mathematically consistent across arms.',
+  },
+  {
+    number: 12,
+    key: 'manuscript',
+    label: 'Write manuscript (25-item CONSORT checklist)',
+    page: '/reporting',
+    pageStatus: 'shared',
+    reviewFocus:
+      'All 25 CONSORT 2010 items addressed; trial registration number included in abstract; CONSORT checklist completed with page numbers; harms reporting included.',
+  },
+  {
+    number: 13,
+    key: 'submit',
+    label: 'Assemble submission package',
+    page: '/packager',
+    pageStatus: 'partial',
+    reviewFocus:
+      'Package complete: manuscript, CONSORT flow diagram, cover letter, CONSORT checklist, statistical analysis plan, ethics approval documentation — submission-ready.',
+  },
+]
+
+// ============================================================
+// 6. COHORT STUDY — STROBE 2007 (12 steps)
+// Note: Observational prospective or retrospective study design.
+// No randomisation — exposure is observed, not assigned.
+// ============================================================
+export const COHORT_STUDY_STEPS = [
+  {
+    number: 1,
+    key: 'research_question',
+    label: 'Define research question & objectives',
+    page: '/pico',
+    pageStatus: 'exists',
+    reviewFocus:
+      'Research question appropriate for a cohort design (exposure → outcome over time); exposure and outcome clearly defined; prospective vs retrospective design decision justified; hypothesis stated.',
+  },
+  {
+    number: 2,
+    key: 'study_design',
+    label: 'Study design & setting',
+    page: '/cohort-design',
+    pageStatus: 'tobuild',
+    reviewFocus:
+      'Study design stated as cohort (prospective or retrospective); setting described including location, dates of data collection, follow-up period; data sources described (medical records, registry, survey); study period justified.',
+  },
+  {
+    number: 3,
+    key: 'participants',
+    label: 'Participants — eligibility, source & recruitment',
+    page: '/cohort-participants',
+    pageStatus: 'tobuild',
+    reviewFocus:
+      'Eligibility criteria for exposed and unexposed groups clearly defined; source population described; recruitment method documented; matching criteria stated if matched cohort; number eligible, recruited, and enrolled reported.',
+  },
+  {
+    number: 4,
+    key: 'exposure',
+    label: 'Exposure definition & measurement',
+    page: '/cohort-exposure',
+    pageStatus: 'tobuild',
+    reviewFocus:
+      'Exposure clearly defined and operationalizable; measurement method described (self-report, clinical measurement, records); exposure categories defined if categorical; potential for exposure misclassification assessed.',
+  },
+  {
+    number: 5,
+    key: 'outcomes',
+    label: 'Outcome definition & follow-up assessment',
+    page: '/cohort-outcomes',
+    pageStatus: 'tobuild',
+    reviewFocus:
+      'Primary and secondary outcomes clearly defined; outcome ascertainment method described (blinded assessors preferred); follow-up period stated; loss to follow-up handling defined; competing risks considered.',
+  },
+  {
+    number: 6,
+    key: 'confounders',
+    label: 'Confounders — identification & control methods',
+    page: '/cohort-confounders',
+    pageStatus: 'tobuild',
+    reviewFocus:
+      'All major confounders identified with justification; measurement method for each confounder described; statistical control method stated (multivariable regression, propensity score, stratification); residual confounding acknowledged.',
+  },
+  {
+    number: 7,
+    key: 'data_sources',
+    label: 'Data sources & measurement instruments',
+    page: '/extraction',
+    pageStatus: 'exists',
+    reviewFocus:
+      'All data sources listed with reliability information; measurement instruments validated where applicable; data collection procedures described; inter-rater reliability for key measures reported.',
+  },
+  {
+    number: 8,
+    key: 'statistical_methods',
+    label: 'Statistical methods & sensitivity analyses',
+    page: '/synthesizer',
+    pageStatus: 'exists',
+    reviewFocus:
+      'Primary statistical method appropriate for cohort data (Cox regression, logistic regression, Poisson); confounders included in multivariable model; sensitivity analyses planned for key assumptions; missing data approach defined.',
+  },
+  {
+    number: 9,
+    key: 'bias',
+    label: 'Bias assessment (selection, information, confounding)',
+    page: '/quality',
+    pageStatus: 'exists',
+    reviewFocus:
+      'Selection bias assessed: cohort entry criteria, dropout patterns; information bias assessed: exposure and outcome measurement quality; confounding bias assessed: completeness of confounder control; direction and magnitude of bias discussed.',
+  },
+  {
+    number: 10,
+    key: 'results_followup',
+    label: 'Results & follow-up — STROBE flow diagram',
+    page: '/reporting',
+    pageStatus: 'partial',
+    reviewFocus:
+      'STROBE flow diagram shows numbers at each stage: eligible, recruited, follow-up, analysed; dropout reasons described; follow-up duration reported; main results presented with effect estimates and confidence intervals.',
+  },
+  {
+    number: 11,
+    key: 'manuscript',
+    label: 'Write manuscript (22-item STROBE checklist)',
+    page: '/reporting',
+    pageStatus: 'shared',
+    reviewFocus:
+      'All 22 STROBE items addressed; limitations section covers selection bias, information bias, and residual confounding; generalisability discussed; funding and conflicts of interest declared.',
+  },
+  {
+    number: 12,
+    key: 'submit',
+    label: 'Assemble submission package',
+    page: '/packager',
+    pageStatus: 'partial',
+    reviewFocus:
+      'Package complete: manuscript, STROBE flow diagram, cover letter, STROBE checklist, data extraction table, statistical analysis plan — submission-ready.',
+  },
+]
+
+// ============================================================
+// REGISTRY — research type key → metadata + steps
+// ============================================================
 export const RESEARCH_TYPE_REGISTRY = {
   SYSTEMATIC_REVIEW: {
     label: 'Systematic Review',
@@ -170,20 +763,43 @@ export const RESEARCH_TYPE_REGISTRY = {
     steps: SYSTEMATIC_REVIEW_STEPS,
     hasFinalReview: true,
   },
-
-  // Placeholders — mechanism supports them; content added later, one type at a time.
-  META_ANALYSIS:  { label: 'Meta-Analysis',  checklist: 'PRISMA 2020 + MOOSE', steps: null, hasFinalReview: true },
-  SCOPING_REVIEW: { label: 'Scoping Review', checklist: 'PRISMA-ScR 2018',     steps: null, hasFinalReview: true },
-  UMBRELLA_REVIEW:{ label: 'Umbrella Review',checklist: 'PRIOR 2022',          steps: null, hasFinalReview: true },
-  RCT:            { label: 'RCT Protocol',   checklist: 'CONSORT 2010',        steps: null, hasFinalReview: true },
-  COHORT_STUDY:   { label: 'Cohort Study',   checklist: 'STROBE 2007',         steps: null, hasFinalReview: true },
+  META_ANALYSIS: {
+    label: 'Meta-Analysis',
+    checklist: 'PRISMA 2020 + MOOSE',
+    steps: META_ANALYSIS_STEPS,
+    hasFinalReview: true,
+  },
+  SCOPING_REVIEW: {
+    label: 'Scoping Review',
+    checklist: 'PRISMA-ScR 2018',
+    steps: SCOPING_REVIEW_STEPS,
+    hasFinalReview: true,
+  },
+  UMBRELLA_REVIEW: {
+    label: 'Umbrella Review',
+    checklist: 'PRIOR 2022',
+    steps: UMBRELLA_REVIEW_STEPS,
+    hasFinalReview: true,
+  },
+  RCT: {
+    label: 'RCT Protocol',
+    checklist: 'CONSORT 2010',
+    steps: RCT_STEPS,
+    hasFinalReview: true,
+  },
+  COHORT_STUDY: {
+    label: 'Cohort Study',
+    checklist: 'STROBE 2007',
+    steps: COHORT_STUDY_STEPS,
+    hasFinalReview: true,
+  },
 }
 
 // ============================================================
 // HELPERS
 // ============================================================
 
-// Return the ordered steps for a research type key, or [] if not yet defined.
+// Return the ordered steps for a research type key, or [] if not defined.
 export function getStepsForType(researchTypeKey) {
   const entry = RESEARCH_TYPE_REGISTRY[researchTypeKey]
   if (!entry || !entry.steps) return []
@@ -194,10 +810,14 @@ export function getStepsForType(researchTypeKey) {
 export function getTypeMeta(researchTypeKey) {
   const entry = RESEARCH_TYPE_REGISTRY[researchTypeKey]
   if (!entry) return null
-  return { label: entry.label, checklist: entry.checklist, hasFinalReview: entry.hasFinalReview }
+  return {
+    label: entry.label,
+    checklist: entry.checklist,
+    hasFinalReview: entry.hasFinalReview,
+  }
 }
 
-// Is this research type fully defined (has its step list) yet?
+// Is this research type fully defined (has its step list)?
 export function isTypeImplemented(researchTypeKey) {
   return !!RESEARCH_TYPE_REGISTRY[researchTypeKey]?.steps
 }
@@ -205,4 +825,16 @@ export function isTypeImplemented(researchTypeKey) {
 // Total step count for a type (0 if undefined).
 export function getStepCount(researchTypeKey) {
   return getStepsForType(researchTypeKey).length
+}
+
+// Get all types that are fully implemented (for UI display).
+export function getImplementedTypes() {
+  return Object.entries(RESEARCH_TYPE_REGISTRY)
+    .filter(([, entry]) => !!entry.steps)
+    .map(([key, entry]) => ({
+      key,
+      label: entry.label,
+      checklist: entry.checklist,
+      stepCount: entry.steps.length,
+    }))
 }

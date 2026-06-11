@@ -1,4 +1,5 @@
 'use client'
+import { getStepCount } from './lib/stepRegistry'
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import {
@@ -156,7 +157,7 @@ export default function Home() {
     if (research.data.packager)
       sessionStorage.setItem('packager', JSON.stringify(research.data.packager))
 
-    router.push('/dashboard')
+    router.push('/playbook')
   }
 
   // ── Delete ───────────────────────────────────────────────────
@@ -169,9 +170,9 @@ export default function Home() {
 
   // ── Progress bar ─────────────────────────────────────────────
   const progressPercent = (research) => {
-    const total     = 9
-    const completed = research.completedSteps.length
-    return Math.round((completed / total) * 100)
+  const total     = getStepCount(research.researchTypeKey || 'SYSTEMATIC_REVIEW')
+  const completed = Math.min(research.completedSteps.length, total)
+  return Math.round((completed / total) * 100)
   }
 
   const lastCompletedLabel = (research) => {
@@ -245,7 +246,7 @@ export default function Home() {
 
                   {/* Step dots */}
                   <div className="flex gap-1.5">
-                    {Array.from({ length: 9 }, (_, i) => {
+                    {Array.from({ length: getStepCount(r.researchTypeKey || 'SYSTEMATIC_REVIEW') }, (_, i) => {
                       const stepNum   = i + 1
                       const completed = r.completedSteps.includes(stepNum)
                       const current   = r.currentStep === stepNum

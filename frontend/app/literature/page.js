@@ -237,7 +237,7 @@ VERDICT: NEEDS WORK`
       <div className="max-w-2xl mx-auto space-y-6">
 
         <div>
-          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 4 of 14</p>
+          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 4 of 13</p>
           <h1 className="text-2xl font-bold mb-1">Search &amp; Deduplicate Results</h1>
           <p className="text-gray-400 text-sm">
             Record the results from each database and remove duplicate records. The app owns this data
