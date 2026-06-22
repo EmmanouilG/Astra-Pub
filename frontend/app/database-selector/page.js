@@ -10,12 +10,15 @@ const ALL_DATABASES = [
   { id: 'semantic_scholar', label: 'Semantic Scholar',      description: 'AI-powered academic search engine',            available: true  },
   { id: 'scopus',           label: 'Scopus',                description: 'Elsevier citation database',                   available: true  },
   { id: 'cochrane',         label: 'Cochrane Library',      description: 'Systematic reviews and clinical trials',       available: true  },
+  { id: 'openalex',         label: 'OpenAlex',              description: '250M+ works across all disciplines — open & free', available: true  },
+  { id: 'europe_pmc',       label: 'Europe PMC',            description: 'Biomedical & life sciences open access',       available: true  },
+  { id: 'eric',             label: 'ERIC',                  description: 'Education research (US Dept of Education)',    available: true  },
+  { id: 'arxiv',            label: 'arXiv',                 description: 'CS, AI, physics, maths & biology preprints',  available: true  },
   { id: 'web_of_science',   label: 'Web of Science',        description: 'Multidisciplinary citation index',             available: false },
   { id: 'ieee',             label: 'IEEE Xplore',           description: 'Engineering and computer science',             available: false },
-  { id: 'acm',              label: 'ACM Digital Library',   description: 'Computing and information technology',          available: false },
-  { id: 'embase',           label: 'Embase',                description: 'Biomedical and pharmacological literature',     available: false },
+  { id: 'acm',              label: 'ACM Digital Library',   description: 'Computing and information technology',         available: false },
+  { id: 'embase',           label: 'Embase',                description: 'Biomedical and pharmacological literature',    available: false },
   { id: 'psycinfo',         label: 'PsycINFO',              description: 'Psychology and behavioural sciences',          available: false },
-  { id: 'eric',             label: 'ERIC',                  description: 'Education research literature',                 available: false },
   { id: 'cinahl',           label: 'CINAHL',                description: 'Nursing and allied health',                    available: false },
   { id: 'business_source',  label: 'Business Source',       description: 'Business and management research',             available: false },
 ]
@@ -23,31 +26,76 @@ const ALL_DATABASES = [
 // IDs the backend can actually search
 const AVAILABLE_IDS = ALL_DATABASES.filter(db => db.available).map(db => db.id)
 
-// Suggest databases based on keywords (unchanged logic — only suggests available ones)
+// Suggest databases based on semantic keyword categories
 function suggestDatabases(keywords) {
   const keywordText = keywords.join(' ').toLowerCase()
-  const suggested = []
+  const suggested = new Set()
 
-  // PubMed: biomedical, health, medicine, psychology, nursing
-  const pubmedKeywords = ['health', 'medical', 'clinical', 'patient', 'disease', 'therapy', 'treatment', 'mental', 'anxiety', 'depression', 'cancer', 'diabetes', 'hospital', 'nursing', 'psychology', 'psychiatric', 'biomedical']
-  if (pubmedKeywords.some(kw => keywordText.includes(kw))) {
-    suggested.push('pubmed')
+  // Semantic Scholar: always included (broad AI-powered coverage)
+  suggested.add('semantic_scholar')
+
+  // Clinical / biomedical / health interventions → PubMed + Cochrane
+  const clinicalKw = ['health', 'medical', 'clinical', 'patient', 'disease', 'therapy', 'treatment',
+    'cancer', 'diabetes', 'hospital', 'biomedical', 'drug', 'vaccine', 'placebo',
+    'intervention', 'efficacy', 'safety', 'randomis', 'randomiz', 'controlled trial',
+    'rct', 'trial', 'dose', 'pharmacolog', 'surgery', 'rehabilitation']
+  if (clinicalKw.some(kw => keywordText.includes(kw))) {
+    suggested.add('pubmed')
+    suggested.add('cochrane')
   }
 
-  // Semantic Scholar: all topics (always suggest)
-  suggested.push('semantic_scholar')
-
-  // Scopus: broad scientific coverage (always suggest)
-  suggested.push('scopus')
-
-  // Cochrane: systematic reviews, clinical trials, evidence-based medicine
-  const cochraneKeywords = ['systematic review', 'clinical trial', 'randomized', 'cochrane', 'evidence-based', 'meta-analysis', 'intervention', 'placebo', 'efficacy', 'safety', 'drug', 'vaccine', 'therapy effectiveness']
-  if (cochraneKeywords.some(kw => keywordText.includes(kw))) {
-    suggested.push('cochrane')
+  // Mental health / psychology / behaviour → PubMed + Cochrane
+  const mentalHealthKw = ['mental', 'anxiety', 'depression', 'stress', 'wellbeing', 'well-being',
+    'mindfulness', 'mbsr', 'cbt', 'psycholog', 'psychiatric', 'behaviour', 'behavior',
+    'cognitive', 'emotion', 'mood', 'burnout', 'trauma', 'ptsd', 'schizophrenia',
+    'counselling', 'counseling', 'psychotherap', 'gad', 'phobia']
+  if (mentalHealthKw.some(kw => keywordText.includes(kw))) {
+    suggested.add('pubmed')
+    suggested.add('cochrane')
   }
 
-  // Remove duplicates, and only ever suggest databases we can actually search
-  return [...new Set(suggested)].filter(id => AVAILABLE_IDS.includes(id))
+  // Systematic review / meta-analysis → Cochrane always
+  const synthesisKw = ['systematic review', 'meta-analysis', 'evidence-based', 'cochrane',
+    'prisma', 'scoping review', 'umbrella review', 'literature review']
+  if (synthesisKw.some(kw => keywordText.includes(kw))) {
+    suggested.add('cochrane')
+    suggested.add('pubmed')
+  }
+
+  // Computer science / AI / engineering → arXiv + OpenAlex
+  const csKw = ['machine learning', 'deep learning', 'neural network', 'artificial intelligence',
+    'algorithm', 'computer vision', 'nlp', 'natural language', 'robotics', 'software',
+    'data science', 'classification', 'reinforcement learning', 'transformer', 'llm']
+  if (csKw.some(kw => keywordText.includes(kw))) {
+    suggested.add('arxiv')
+    suggested.add('openalex')
+  }
+
+  // Education / learning → ERIC + OpenAlex
+  const educationKw = ['education', 'learning', 'teaching', 'student', 'curriculum', 'pedagogy',
+    'school', 'university', 'academic', 'literacy', 'assessment', 'elearning', 'e-learning']
+  if (educationKw.some(kw => keywordText.includes(kw))) {
+    suggested.add('eric')
+    suggested.add('openalex')
+  }
+
+  // Biomedical / health → Europe PMC + OpenAlex
+  const biomedKw = ['biomedical', 'genomic', 'proteomics', 'molecular', 'cell', 'gene', 'virus',
+    'bacteria', 'infection', 'epidemiol', 'public health', 'nursing', 'pharmacol',
+    'mental', 'anxiety', 'depression', 'stress', 'wellbeing', 'psychiatric', 'gad',
+    'clinical', 'health', 'medical', 'therapy', 'treatment', 'patient', 'disease']
+  if (biomedKw.some(kw => keywordText.includes(kw))) {
+    suggested.add('europe_pmc')
+    suggested.add('openalex')
+  }
+
+  // Multidisciplinary / general → OpenAlex always a good fallback
+  if (suggested.size <= 1) {
+    suggested.add('openalex')
+  }
+
+  // Only return databases the backend can actually search
+  return [...suggested].filter(id => AVAILABLE_IDS.includes(id))
 }
 
 export default function DatabaseSelector() {

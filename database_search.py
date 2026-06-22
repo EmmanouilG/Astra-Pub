@@ -54,10 +54,6 @@ def search_pubmed(keywords, max_results=10):
         root = ET.fromstring(fetch_resp.content)
 
         for article in root.findall(".//PubmedArticle"):
-            # Guard against both a missing element AND an element whose
-            # .text is None (e.g. an empty <AbstractText></AbstractText> tag).
-            # Indexing None (None[:500]) was the source of the
-            # "'NoneType' object is not subscriptable" crash.
             title_elem = article.find(".//ArticleTitle")
             title = title_elem.text if (title_elem is not None and title_elem.text) else "N/A"
 
@@ -67,10 +63,28 @@ def search_pubmed(keywords, max_results=10):
             abstract_elem = article.find(".//Abstract/AbstractText")
             abstract = abstract_elem.text if (abstract_elem is not None and abstract_elem.text) else ""
 
+            # Authors
+            author_elems = article.findall(".//Author")
+            names = []
+            for a in author_elems[:5]:
+                last  = a.findtext("LastName") or ""
+                first = a.findtext("ForeName") or a.findtext("Initials") or ""
+                name  = f"{last} {first}".strip()
+                if name:
+                    names.append(name)
+            authors = ", ".join(names) + (" et al." if len(author_elems) > 5 else "") if names else "N/A"
+
+            # Journal
+            journal_elem = article.find(".//Journal/Title")
+            journal = journal_elem.text if (journal_elem is not None and journal_elem.text) else "N/A"
+
+            # DOI
+            doi_elem = article.find(".//ArticleId[@IdType='doi']")
+            doi = doi_elem.text if (doi_elem is not None and doi_elem.text) else "N/A"
+
             papers.append({
-                "title": title,
-                "abstract": abstract[:500],
-                "year": year,
+                "title": title, "abstract": abstract[:500], "year": year,
+                "authors": authors, "journal": journal, "doi": doi,
                 "source": "PubMed"
             })
 
@@ -97,7 +111,8 @@ def search_semantic_scholar(keywords, max_results=5):
 
     try:
         resp = requests.get(url, params={
-            "query": query, "limit": max_results, "fields": "title,abstract,year"
+            "query": query, "limit": max_results,
+            "fields": "title,abstract,year,authors,venue,externalIds"
         }, headers=headers, timeout=10)
 
         if resp.status_code != 200:
@@ -106,10 +121,19 @@ def search_semantic_scholar(keywords, max_results=5):
 
         papers = []
         for paper in resp.json().get("data", []):
+            raw_authors = paper.get("authors") or []
+            names = [a.get("name", "") for a in raw_authors[:5] if a.get("name")]
+            authors = ", ".join(names) + (" et al." if len(raw_authors) > 5 else "") if names else "N/A"
+
+            ext_ids = paper.get("externalIds") or {}
+            doi = ext_ids.get("DOI") or "N/A"
+            journal = paper.get("venue") or "N/A"
+
             papers.append({
                 "title": paper.get("title", "N/A"),
                 "abstract": (paper.get("abstract") or "")[:500],
                 "year": str(paper.get("year", "N/A")),
+                "authors": authors, "journal": journal, "doi": doi,
                 "source": "Semantic Scholar"
             })
         print(f"  Semantic Scholar: Found {len(papers)} papers")
@@ -149,14 +173,17 @@ def search_scopus(keywords, max_results=10):
         entries = resp.json().get("search-results", {}).get("entry", [])
 
         for entry in entries[:max_results]:
-            title = entry.get("dc:title", "N/A")
+            title    = entry.get("dc:title", "N/A")
             abstract = (entry.get("dc:description") or "")[:500]
-            year = entry.get("prism:coverDate", "")[:4]
+            year     = entry.get("prism:coverDate", "")[:4]
+            journal  = entry.get("prism:publicationName") or "N/A"
+            doi      = entry.get("prism:doi") or "N/A"
+            authors  = entry.get("dc:creator") or "N/A"
 
             papers.append({
-                "title": title,
-                "abstract": abstract,
+                "title": title, "abstract": abstract,
                 "year": year if year else "N/A",
+                "authors": authors, "journal": journal, "doi": doi,
                 "source": "Scopus"
             })
 
@@ -182,21 +209,218 @@ def search_cochrane(keywords, max_results=10):
         papers = []
 
         for entry in feed.entries[:max_results]:
-            # Extract year from published date
-            year = entry.published[:4] if hasattr(entry, 'published') else "N/A"
+            year    = entry.published[:4] if hasattr(entry, 'published') else "N/A"
+            title   = entry.get("title", "N/A")
+            abstract = entry.summary[:500] if hasattr(entry, 'summary') else ""
+            doi     = entry.get("link", "N/A")  # Cochrane link is the stable URL/DOI
+
+            # Authors from feedparser tags
+            raw_authors = entry.get("authors", [])
+            if raw_authors:
+                names = [a.get("name", "") for a in raw_authors[:5] if a.get("name")]
+                authors = ", ".join(names) + (" et al." if len(raw_authors) > 5 else "") if names else "N/A"
+            else:
+                authors = "Cochrane Collaboration"
 
             papers.append({
-                "title": entry.title,
-                "abstract": entry.summary[:500] if hasattr(entry, 'summary') else "",
-                "year": year,
-                "source": "Cochrane Library",
-                "url": entry.link if hasattr(entry, 'link') else ""
+                "title": title, "abstract": abstract, "year": year,
+                "authors": authors, "journal": "Cochrane Database of Systematic Reviews",
+                "doi": doi, "source": "Cochrane Library"
             })
 
         print(f"  Cochrane: Found {len(papers)} papers")
         return papers
     except Exception as e:
         print(f"  Cochrane error: {e}")
+        return []
+
+
+def search_openalex(keywords, max_results=10):
+    """Search OpenAlex — 250M+ works, fully free, no API key required."""
+    query = " ".join(keywords[:4])
+    url = "https://api.openalex.org/works"
+    try:
+        resp = requests.get(url, params={
+            "search": query,
+            "per-page": max_results,
+            "select": "title,abstract_inverted_index,publication_year,doi,authorships,primary_location"
+        }, headers={"User-Agent": "AstraPub/2.0 (mailto:research@astrapub.ai)"}, timeout=15)
+        if resp.status_code != 200:
+            print(f"  OpenAlex: HTTP {resp.status_code}")
+            return []
+        papers = []
+        for work in resp.json().get("results", []):
+            title = work.get("title") or "N/A"
+            year  = str(work.get("publication_year") or "N/A")
+            doi   = work.get("doi") or "N/A"
+
+            # Abstract: OpenAlex stores as inverted index — reconstruct plain text
+            inv = work.get("abstract_inverted_index") or {}
+            abstract = ""
+            if inv:
+                words = {pos: word for word, positions in inv.items() for pos in positions}
+                abstract = " ".join(words[i] for i in sorted(words))[:500]
+
+            # Authors from authorships list
+            authorships = work.get("authorships") or []
+            names = [a.get("author", {}).get("display_name", "") for a in authorships[:5] if a.get("author")]
+            names = [n for n in names if n]
+            authors = ", ".join(names) + (" et al." if len(authorships) > 5 else "") if names else "N/A"
+
+            # Journal from primary_location
+            loc = work.get("primary_location") or {}
+            source = loc.get("source") or {}
+            journal = source.get("display_name") or "N/A"
+
+            papers.append({
+                "title": title, "abstract": abstract, "year": year,
+                "authors": authors, "journal": journal, "doi": doi,
+                "source": "OpenAlex"
+            })
+        print(f"  OpenAlex: Found {len(papers)} papers")
+        return papers
+    except Exception as e:
+        print(f"  OpenAlex error: {e}")
+        return []
+
+
+def search_europe_pmc(keywords, max_results=10):
+    """Search Europe PMC — biomedical open access, fully free."""
+    query = " ".join(keywords[:4])
+    url = "https://www.ebi.ac.uk/europepmc/webservices/rest/search"
+    try:
+        resp = requests.get(url, params={
+            "query": query,
+            "resultType": "core",
+            "pageSize": max_results,
+            "format": "json"
+        }, timeout=15)
+        if resp.status_code != 200:
+            print(f"  Europe PMC: HTTP {resp.status_code}")
+            return []
+        papers = []
+        for item in resp.json().get("resultList", {}).get("result", []):
+            title    = (item.get("title") or "N/A").rstrip(".")
+            abstract = (item.get("abstractText") or "")[:500]
+            year     = str(item.get("pubYear") or "N/A")
+            journal  = item.get("journalTitle") or item.get("bookOrReportDetails", {}).get("publisher") or "N/A"
+            doi      = item.get("doi") or "N/A"
+
+            # Authors: authorList → author[] → fullName or lastName+firstName
+            author_list = item.get("authorList", {}).get("author", [])
+            if author_list:
+                names = []
+                for a in author_list[:5]:
+                    full = a.get("fullName") or f"{a.get('lastName', '')} {a.get('firstName', '')}".strip()
+                    if full:
+                        names.append(full)
+                authors = ", ".join(names) + (" et al." if len(author_list) > 5 else "")
+            else:
+                authors = "N/A"
+
+            papers.append({
+                "title": title, "abstract": abstract, "year": year,
+                "authors": authors, "journal": journal, "doi": doi,
+                "source": "Europe PMC"
+            })
+        print(f"  Europe PMC: Found {len(papers)} papers")
+        return papers
+    except Exception as e:
+        print(f"  Europe PMC error: {e}")
+        return []
+
+
+def search_eric(keywords, max_results=10):
+    """Search ERIC (Education Resources Information Center) — free US Dept of Education API."""
+    query = " ".join(keywords[:4])
+    url = "https://api.ies.ed.gov/eric/"
+    try:
+        resp = requests.get(url, params={
+            "search": query,
+            "format": "json",
+            "rows": max_results,
+            "fields": "title,description,publicationdateyear,author,issn,source,id"
+        }, timeout=15)
+        if resp.status_code != 200:
+            print(f"  ERIC: HTTP {resp.status_code}")
+            return []
+        papers = []
+        for doc in resp.json().get("response", {}).get("docs", []):
+            title    = doc.get("title") or "N/A"
+            abstract = (doc.get("description") or "")[:500]
+            year     = str(doc.get("publicationdateyear") or "N/A")
+            journal  = doc.get("source") or "N/A"
+
+            # Authors: ERIC returns a list
+            raw_authors = doc.get("author") or []
+            if isinstance(raw_authors, list):
+                authors = ", ".join(raw_authors[:5]) + (" et al." if len(raw_authors) > 5 else "")
+            else:
+                authors = str(raw_authors) if raw_authors else "N/A"
+
+            # ERIC uses ED/EJ IDs — construct a stable URL as DOI equivalent
+            eric_id = doc.get("id") or ""
+            doi = f"https://eric.ed.gov/?id={eric_id}" if eric_id else "N/A"
+
+            papers.append({
+                "title": title, "abstract": abstract, "year": year,
+                "authors": authors, "journal": journal, "doi": doi,
+                "source": "ERIC"
+            })
+        print(f"  ERIC: Found {len(papers)} papers")
+        return papers
+    except Exception as e:
+        print(f"  ERIC error: {e}")
+        return []
+
+
+def search_arxiv(keywords, max_results=10):
+    """Search arXiv — CS, AI, physics, maths, biology preprints. Free, no key."""
+    query = " AND ".join(f"all:{kw}" for kw in keywords[:3])
+    url = "http://export.arxiv.org/api/query"
+    try:
+        resp = requests.get(url, params={
+            "search_query": query,
+            "max_results": max_results,
+            "sortBy": "relevance"
+        }, timeout=15)
+        if resp.status_code != 200:
+            print(f"  arXiv: HTTP {resp.status_code}")
+            return []
+        feed = feedparser.parse(resp.content)
+        papers = []
+        for entry in feed.entries:
+            title    = entry.get("title", "N/A").replace("\n", " ").strip()
+            abstract = entry.get("summary", "")[:500]
+            year     = entry.get("published", "N/A")[:4]
+
+            # Authors: feedparser gives a list of {'name': ...} dicts
+            raw_authors = entry.get("authors", [])
+            if raw_authors:
+                names = [a.get("name", "") for a in raw_authors[:5] if a.get("name")]
+                authors = ", ".join(names) + (" et al." if len(raw_authors) > 5 else "")
+            else:
+                authors = "N/A"
+
+            # DOI: arXiv entries have arxiv_doi when published in a journal,
+            # otherwise use the arXiv ID URL as the stable identifier
+            doi = entry.get("arxiv_doi") or ""
+            if not doi:
+                arxiv_id = entry.get("id", "")  # e.g. http://arxiv.org/abs/2301.12345v1
+                doi = arxiv_id.replace("http://", "https://") if arxiv_id else "N/A"
+
+            # Journal: arXiv preprints have no journal — label honestly
+            journal = entry.get("arxiv_journal_ref") or "arXiv preprint"
+
+            papers.append({
+                "title": title, "abstract": abstract, "year": year,
+                "authors": authors, "journal": journal, "doi": doi,
+                "source": "arXiv"
+            })
+        print(f"  arXiv: Found {len(papers)} papers")
+        return papers
+    except Exception as e:
+        print(f"  arXiv error: {e}")
         return []
 
 
@@ -218,6 +442,18 @@ def search_databases(keywords, selected_databases, max_results_per_db=10):
             all_papers.extend(papers)
         elif db_id == "cochrane":
             papers = search_cochrane(keywords, max_results_per_db)
+            all_papers.extend(papers)
+        elif db_id == "openalex":
+            papers = search_openalex(keywords, max_results_per_db)
+            all_papers.extend(papers)
+        elif db_id == "europe_pmc":
+            papers = search_europe_pmc(keywords, max_results_per_db)
+            all_papers.extend(papers)
+        elif db_id == "eric":
+            papers = search_eric(keywords, max_results_per_db)
+            all_papers.extend(papers)
+        elif db_id == "arxiv":
+            papers = search_arxiv(keywords, max_results_per_db)
             all_papers.extend(papers)
         else:
             print(f"  \u26a0\ufe0f Unknown database: {db_id}")

@@ -119,7 +119,7 @@ export default function Audit() {
       const res = await fetch('http://localhost:8000/gatekeeper/citations.xlsx', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ summary, audit })
+        body: JSON.stringify({ summary, audit: { ...audit, _gatekeeper_result: gatekeeper } })
       })
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const blob = await res.blob()

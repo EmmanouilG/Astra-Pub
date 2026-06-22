@@ -181,14 +181,19 @@ async def gatekeeper_run(req: GatekeeperRequest):
 
 @app.post("/gatekeeper/citations.xlsx")
 async def gatekeeper_citations_excel(req: GatekeeperRequest):
-    loop = asyncio.get_event_loop()
-    try:
-        audit_trail = await asyncio.wait_for(
-            loop.run_in_executor(executor, run_evidence_gatekeeper, req.summary, req.audit),
-            timeout=180.0
-        )
-    except asyncio.TimeoutError:
-        raise HTTPException(status_code=504, detail="Evidence Gatekeeper timed out")
+    # Use the already-verified gatekeeper result stored in audit (_gatekeeper_result)
+    # to avoid re-running the full verification just for the Excel download.
+    audit_trail = req.audit.get("_gatekeeper_result")
+    if not audit_trail:
+        # Fallback: re-run if result not cached (should not normally happen)
+        loop = asyncio.get_event_loop()
+        try:
+            audit_trail = await asyncio.wait_for(
+                loop.run_in_executor(executor, run_evidence_gatekeeper, req.summary, req.audit),
+                timeout=180.0
+            )
+        except asyncio.TimeoutError:
+            raise HTTPException(status_code=504, detail="Evidence Gatekeeper timed out")
 
     raw_papers = req.audit.get("_raw_papers", [])
     xlsx_bytes = citations_excel_bytes(audit_trail, raw_papers=raw_papers)
