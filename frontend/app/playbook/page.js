@@ -11,6 +11,9 @@ const DB_LABELS = {
   semantic_scholar: 'Semantic Scholar',
   scopus:           'Scopus',
   cochrane:         'Cochrane Library',
+  openalex:         'OpenAlex',
+  europe_pmc:       'Europe PMC',
+  arxiv:            'arXiv',
   web_of_science:   'Web of Science',
   ieee:             'IEEE Xplore',
   acm:              'ACM Digital Library',
@@ -102,7 +105,7 @@ export default function Playbook() {
           <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Methodology Protocol</p>
           <h1 className="text-2xl font-bold mb-1">{typeMeta?.label || 'Research'} — Steps</h1>
           <p className="text-gray-400 text-sm">
-            Complete each step in order. Each step is verified by Claude (peer review) before the next unlocks.
+            Complete each step in order. Each step is verified by Claude (review) before the next unlocks.
           </p>
         </div>
 

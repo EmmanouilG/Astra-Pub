@@ -221,7 +221,7 @@ export default function Packager() {
     const prompt = `You are a strict systematic review methodology expert.
 Reviewing Step ${lastStepNumber} (Publication Packager) — assembling the final submission package.
 
-Research Title: ${r?.data?.setup?.title || r?.title || 'Unknown'}
+Research Title: ${r?.title || 'Unknown'}
 Target Journal: ${targetJournal || 'Not specified'}
 Manuscript Sections (${sectionKeys.length}): ${sectionKeys.join(', ')}
 
@@ -269,7 +269,7 @@ VERDICT: NEEDS WORK`
         <div>
           <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step {lastStepNumber} of {totalSteps} — Final</p>
           <h1 className="text-2xl font-bold mb-1">Assemble Submission Package</h1>
-          <p className="text-gray-400 text-sm">Review and finalise your complete submission package. All edits are recorded. Completing this is the last methodology step — the full Final Peer Review then becomes available.</p>
+          <p className="text-gray-400 text-sm">Review and finalise your complete submission package. All edits are recorded. Completing this is the last methodology step — the full Final Review then becomes available.</p>
         </div>
 
         {userEdits.length > 0 && <div className="bg-blue-950 border border-blue-800 rounded-xl px-4 py-3 flex items-center justify-between"><p className="text-blue-300 text-xs">✎ {userEdits.length} edit{userEdits.length > 1 ? 's' : ''} recorded</p><button onClick={saveEdits} className="text-blue-400 hover:text-blue-200 text-xs underline transition">Save edits</button></div>}
@@ -362,7 +362,7 @@ VERDICT: NEEDS WORK`
         )}
 
         <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
-          <div><h2 className="text-sm font-medium text-white mb-1">Step {lastStepNumber} — Final Researcher Checklist</h2><p className="text-gray-500 text-xs">Confirm each item. You can optionally request peer review, and complete when ready.</p></div>
+          <div><h2 className="text-sm font-medium text-white mb-1">Step {lastStepNumber} — Final Researcher Checklist</h2><p className="text-gray-500 text-xs">Confirm each item. You can optionally request review and complete when ready.</p></div>
           <div className="space-y-3">
             {[
               { key: 'manuscriptReviewed', label: `I have reviewed all ${sectionKeys.length} manuscript sections and they accurately represent my research` },
@@ -382,7 +382,7 @@ VERDICT: NEEDS WORK`
         {allChecked && reviewResult && (
           <div className={`rounded-2xl border p-5 space-y-3 ${reviewResult.verdict === 'APPROVED' ? 'bg-green-950/40 border-green-700' : reviewResult.verdict === 'NEEDS WORK' ? 'bg-yellow-950/40 border-yellow-700' : 'bg-red-950/40 border-red-800'}`}>
             <div className="flex items-center justify-between">
-              <p className="text-sm font-medium text-white">Claude Peer Review — Step {lastStepNumber}</p>
+              <p className="text-sm font-medium text-white">Claude Review — Step {lastStepNumber}</p>
               <span className={`text-xs font-bold px-3 py-1 rounded-full ${reviewResult.verdict === 'APPROVED' ? 'bg-green-800 text-green-200' : reviewResult.verdict === 'NEEDS WORK' ? 'bg-yellow-800 text-yellow-200' : 'bg-red-800 text-red-200'}`}>{reviewResult.verdict}</span>
             </div>
             <div className="bg-gray-900 rounded-xl p-4 max-h-72 overflow-y-auto"><pre className="text-gray-300 text-xs leading-relaxed whitespace-pre-wrap font-sans">{reviewResult.feedback}</pre></div>
@@ -393,7 +393,7 @@ VERDICT: NEEDS WORK`
           <div className="flex gap-3">
             <button onClick={requestReview} disabled={reviewing}
               className="flex-1 bg-purple-700 hover:bg-purple-600 disabled:opacity-50 text-white text-sm font-medium py-3 rounded-xl transition">
-              {reviewing ? 'Reviewing...' : reviewResult ? '↺ Re-run Peer Review' : '🔍 Request Peer Review'}
+              {reviewing ? 'Reviewing...' : reviewResult ? '↺ Re-run Review' : '🔍 Review'}
             </button>
             <button onClick={confirmComplete}
               className="flex-1 bg-green-600 hover:bg-green-500 text-white text-sm font-medium py-3 rounded-xl transition">

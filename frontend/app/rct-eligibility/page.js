@@ -160,13 +160,13 @@ VERDICT: NEEDS WORK`
   const verdictConfig = {
     APPROVED: {
       border: 'border-green-700', bg: 'bg-green-950/40', badge: 'bg-green-800 text-green-200',
-      icon: '✓', title: 'Peer Review Passed',
+      icon: '✓', title: 'Review Passed',
       message: 'Claude found no issues. Your eligibility criteria meet CONSORT 2010 standards. You may complete the step or continue refining.',
     },
     'NEEDS WORK': {
       border: 'border-yellow-700', bg: 'bg-yellow-950/40', badge: 'bg-yellow-800 text-yellow-200',
       icon: '⚠', title: 'Issues Identified — Review Feedback',
-      message: 'Claude identified issues to address. Edit the fields above and re-run peer review — or complete the step if you are satisfied.',
+      message: 'Claude identified issues to address. Edit the fields above and re-run review — or complete the step if you are satisfied.',
     },
     ERROR: {
       border: 'border-red-800', bg: 'bg-red-950/40', badge: 'bg-red-800 text-red-200',
@@ -185,7 +185,7 @@ VERDICT: NEEDS WORK`
           <p className="text-gray-400 text-sm">
             CONSORT 2010 Item 4 requires explicit inclusion and exclusion criteria defining
             who is eligible to participate. Claude has drafted criteria from your PICO.
-            Edit any field, optionally request peer review, and complete when ready.
+            Edit any field, optionally request review and complete when ready.
           </p>
         </div>
 
@@ -226,7 +226,7 @@ VERDICT: NEEDS WORK`
                   <div className={`rounded-xl border p-4 space-y-3 ${cfg.border} ${cfg.bg}`}>
                     <div className="flex items-center justify-between">
                       <span className={`text-xs font-bold px-3 py-1 rounded-full ${cfg.badge}`}>{cfg.icon} {cfg.title}</span>
-                      <span className="text-xs text-gray-500">Step 3 — Claude Peer Review</span>
+                      <span className="text-xs text-gray-500">Step 3 — Claude Review</span>
                     </div>
                     <p className={`text-xs leading-relaxed ${
                       review.verdict === 'APPROVED' ? 'text-green-300' :
@@ -245,7 +245,7 @@ VERDICT: NEEDS WORK`
                 <div className="flex gap-3 pt-1">
                   <button onClick={requestReview} disabled={verifying}
                     className="flex-1 bg-purple-700 hover:bg-purple-600 disabled:opacity-50 text-white text-sm font-medium py-2.5 rounded-xl transition">
-                    {verifying ? 'Reviewing...' : review ? '↺ Re-run Peer Review' : '🔍 Request Peer Review'}
+                    {verifying ? 'Reviewing...' : review ? '↺ Re-run Review' : '🔍 Review'}
                   </button>
                   <button onClick={completeStep}
                     className="flex-1 bg-green-600 hover:bg-green-500 text-white text-sm font-medium py-2.5 rounded-xl transition">

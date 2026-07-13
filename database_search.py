@@ -6,6 +6,7 @@ Unified search across PubMed, Semantic Scholar, Scopus, and Cochrane
 import os
 import time
 import re
+import html
 import requests
 import xml.etree.ElementTree as ET
 import feedparser
@@ -40,6 +41,10 @@ def search_pubmed(keywords, max_results=10):
         search_resp = requests.get(search_url, params={
             "db": "pubmed", "term": query, "retmax": max_results, "retmode": "json"
         }, timeout=10)
+
+        if search_resp.status_code != 200:
+            print(f"  PubMed: HTTP {search_resp.status_code}")
+            return None
 
         ids = search_resp.json().get("esearchresult", {}).get("idlist", [])
         if not ids:
@@ -92,7 +97,7 @@ def search_pubmed(keywords, max_results=10):
         return papers
     except Exception as e:
         print(f"  PubMed error: {e}")
-        return []
+        return None
 
 
 def search_semantic_scholar(keywords, max_results=5):
@@ -117,7 +122,7 @@ def search_semantic_scholar(keywords, max_results=5):
 
         if resp.status_code != 200:
             print(f"  Semantic Scholar: non-200 response (HTTP {resp.status_code}) — likely rate-limited")
-            return []
+            return None
 
         papers = []
         for paper in resp.json().get("data", []):
@@ -140,7 +145,7 @@ def search_semantic_scholar(keywords, max_results=5):
         return papers
     except Exception as e:
         print(f"  Semantic Scholar error: {e}")
-        return []
+        return None
 
 
 def search_scopus(keywords, max_results=10):
@@ -167,7 +172,7 @@ def search_scopus(keywords, max_results=10):
 
         if resp.status_code != 200:
             print(f"  Scopus error: HTTP {resp.status_code}")
-            return []
+            return None
 
         papers = []
         entries = resp.json().get("search-results", {}).get("entry", [])
@@ -191,7 +196,7 @@ def search_scopus(keywords, max_results=10):
         return papers
     except Exception as e:
         print(f"  Scopus error: {e}")
-        return []
+        return None
 
 
 def search_cochrane(keywords, max_results=10):
@@ -206,6 +211,15 @@ def search_cochrane(keywords, max_results=10):
 
     try:
         feed = feedparser.parse(url)
+
+        # feedparser swallows network/parse errors internally rather than
+        # raising — it sets bozo=1 and stashes the exception instead. If
+        # that happened and we got no entries either, treat it as a failed
+        # request rather than a genuine zero-result search.
+        if getattr(feed, "bozo", 0) and not feed.entries:
+            print(f"  Cochrane: feed error — {getattr(feed, 'bozo_exception', 'unknown')}")
+            return None
+
         papers = []
 
         for entry in feed.entries[:max_results]:
@@ -232,7 +246,7 @@ def search_cochrane(keywords, max_results=10):
         return papers
     except Exception as e:
         print(f"  Cochrane error: {e}")
-        return []
+        return None
 
 
 def search_openalex(keywords, max_results=10):
@@ -247,7 +261,7 @@ def search_openalex(keywords, max_results=10):
         }, headers={"User-Agent": "AstraPub/2.0 (mailto:research@astrapub.ai)"}, timeout=15)
         if resp.status_code != 200:
             print(f"  OpenAlex: HTTP {resp.status_code}")
-            return []
+            return None
         papers = []
         for work in resp.json().get("results", []):
             title = work.get("title") or "N/A"
@@ -281,7 +295,7 @@ def search_openalex(keywords, max_results=10):
         return papers
     except Exception as e:
         print(f"  OpenAlex error: {e}")
-        return []
+        return None
 
 
 def search_europe_pmc(keywords, max_results=10):
@@ -297,7 +311,7 @@ def search_europe_pmc(keywords, max_results=10):
         }, timeout=15)
         if resp.status_code != 200:
             print(f"  Europe PMC: HTTP {resp.status_code}")
-            return []
+            return None
         papers = []
         for item in resp.json().get("resultList", {}).get("result", []):
             title    = (item.get("title") or "N/A").rstrip(".")
@@ -327,7 +341,7 @@ def search_europe_pmc(keywords, max_results=10):
         return papers
     except Exception as e:
         print(f"  Europe PMC error: {e}")
-        return []
+        return None
 
 
 def search_eric(keywords, max_results=10):
@@ -343,7 +357,7 @@ def search_eric(keywords, max_results=10):
         }, timeout=15)
         if resp.status_code != 200:
             print(f"  ERIC: HTTP {resp.status_code}")
-            return []
+            return None
         papers = []
         for doc in resp.json().get("response", {}).get("docs", []):
             title    = doc.get("title") or "N/A"
@@ -371,7 +385,7 @@ def search_eric(keywords, max_results=10):
         return papers
     except Exception as e:
         print(f"  ERIC error: {e}")
-        return []
+        return None
 
 
 def search_arxiv(keywords, max_results=10):
@@ -386,7 +400,7 @@ def search_arxiv(keywords, max_results=10):
         }, timeout=15)
         if resp.status_code != 200:
             print(f"  arXiv: HTTP {resp.status_code}")
-            return []
+            return None
         feed = feedparser.parse(resp.content)
         papers = []
         for entry in feed.entries:
@@ -421,42 +435,55 @@ def search_arxiv(keywords, max_results=10):
         return papers
     except Exception as e:
         print(f"  arXiv error: {e}")
-        return []
+        return None
+
+
+SEARCH_FUNCTIONS = {
+    "pubmed":           search_pubmed,
+    "semantic_scholar": search_semantic_scholar,
+    "scopus":           search_scopus,
+    "cochrane":         search_cochrane,
+    "openalex":         search_openalex,
+    "europe_pmc":       search_europe_pmc,
+    "eric":             search_eric,
+    "arxiv":            search_arxiv,
+}
 
 
 def search_databases(keywords, selected_databases, max_results_per_db=10):
-    """Search multiple databases and return combined results."""
+    """Search multiple databases and return combined results.
+
+    Returns:
+        (papers, failed_databases) \u2014 a search_X() function returns None when
+        its request failed (network error, rate limit, non-200 response),
+        distinct from a database that searched successfully and genuinely
+        found nothing (returns []). failed_databases lists the ids that hit
+        the former case, so callers can offer an honest retry instead of
+        silently reporting "no papers found".
+    """
     all_papers = []
+    failed_databases = []
 
     print(f"\n  Searching {len(selected_databases)} database(s): {', '.join(selected_databases)}")
 
     for db_id in selected_databases:
-        if db_id == "pubmed":
-            papers = search_pubmed(keywords, max_results_per_db)
-            all_papers.extend(papers)
-        elif db_id == "semantic_scholar":
-            papers = search_semantic_scholar(keywords, max_results_per_db)
-            all_papers.extend(papers)
-        elif db_id == "scopus":
-            papers = search_scopus(keywords, max_results_per_db)
-            all_papers.extend(papers)
-        elif db_id == "cochrane":
-            papers = search_cochrane(keywords, max_results_per_db)
-            all_papers.extend(papers)
-        elif db_id == "openalex":
-            papers = search_openalex(keywords, max_results_per_db)
-            all_papers.extend(papers)
-        elif db_id == "europe_pmc":
-            papers = search_europe_pmc(keywords, max_results_per_db)
-            all_papers.extend(papers)
-        elif db_id == "eric":
-            papers = search_eric(keywords, max_results_per_db)
-            all_papers.extend(papers)
-        elif db_id == "arxiv":
-            papers = search_arxiv(keywords, max_results_per_db)
-            all_papers.extend(papers)
-        else:
+        fn = SEARCH_FUNCTIONS.get(db_id)
+        if fn is None:
             print(f"  \u26a0\ufe0f Unknown database: {db_id}")
+            continue
+        papers = fn(keywords, max_results_per_db)
+        if papers is None:
+            failed_databases.append(db_id)
+        else:
+            all_papers.extend(papers)
+
+    # Decode HTML entities (e.g. "&amp;" -> "&") in text fields. Several
+    # source APIs (e.g. Semantic Scholar) return venue/title text HTML-escaped;
+    # done before dedup so two records differing only by encoding still match.
+    for p in all_papers:
+        for field in ("title", "authors", "journal", "abstract"):
+            if p.get(field):
+                p[field] = html.unescape(p[field])
 
     # Deduplicate by title
     seen = set()
@@ -467,4 +494,4 @@ def search_databases(keywords, selected_databases, max_results_per_db=10):
             seen.add(title)
             unique.append(p)
 
-    return unique
+    return unique, failed_databases

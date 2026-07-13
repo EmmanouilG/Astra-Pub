@@ -42,16 +42,27 @@ def verify_paper_crossref(paper: Dict) -> Dict:
             )
             if response.status_code == 200:
                 work = response.json().get("message", {})
-                return {
-                    "verified":      True,
-                    "method":        "DOI",
-                    "doi":           doi,
-                    "title":         work.get("title", ["N/A"])[0],
-                    "authors":       [a.get("family", "") for a in work.get("author", [])][:3],
-                    "journal":       work.get("container-title", ["N/A"])[0],
-                    "year":          str(work.get("published", {}).get("date-parts", [[None]])[0][0]),
-                    "reason":        "Verified via CrossRef DOI lookup"
-                }
+                crossref_title = work.get("title", ["N/A"])[0]
+
+                # Sanity check: a DOI can be wrong at the source (e.g. a
+                # paper's own metadata pointing to a mismatched/neighboring
+                # DOI). If the title CrossRef returns for this DOI barely
+                # resembles the paper we looked it up for, don't trust it —
+                # that would silently overwrite this paper's identity with
+                # a different paper's. Fall through to title search instead.
+                similarity = _title_similarity(title.lower(), crossref_title.lower())
+
+                if similarity > 0.3:
+                    return {
+                        "verified":      True,
+                        "method":        "DOI",
+                        "doi":           doi,
+                        "title":         crossref_title,
+                        "authors":       [a.get("family", "") for a in work.get("author", [])][:3],
+                        "journal":       work.get("container-title", ["N/A"])[0],
+                        "year":          str(work.get("published", {}).get("date-parts", [[None]])[0][0]),
+                        "reason":        "Verified via CrossRef DOI lookup"
+                    }
         except Exception as e:
             pass
 
@@ -92,13 +103,19 @@ def verify_paper_crossref(paper: Dict) -> Dict:
         except Exception as e:
             pass
 
+    # Verification failed, but we already had authors/journal from the
+    # original database search — carry those over instead of discarding
+    # them. `authors` here is a plain string (e.g. "M. Shahiduzzaman"), so
+    # it's wrapped in a list to match the list-of-names shape the successful
+    # branch returns (citation_export.py does ", ".join(authors)).
+    original_authors = paper.get("authors")
     return {
         "verified": False,
         "method":   "N/A",
         "doi":      doi or "N/A",
         "title":    title,
-        "authors":  [],
-        "journal":  "N/A",
+        "authors":  [original_authors] if original_authors not in (None, "N/A") else [],
+        "journal":  paper.get("journal") or "N/A",
         "year":     paper.get("year", "N/A"),
         "reason":   "Could not verify via CrossRef"
     }

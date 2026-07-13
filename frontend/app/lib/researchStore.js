@@ -504,7 +504,7 @@ You are reviewing Step ${stepNumber} (${step.label}) of a systematic review.
 Research Title: ${research.title}
 Review Type: ${research.researchTypeKey || 'Not selected'}
 Domain: ${research.domainKey || 'Not selected'}
-Framework: ${research.data?.setup?.framework || 'Not selected'}
+Framework: ${research.data?.select?.framework_label || 'Not selected'}
 
 Rules:
 - Be honest and precise. Flag anything that violates PRISMA 2020.
@@ -630,7 +630,7 @@ You are conducting a FINAL review of a complete systematic review pipeline.
 Research Title: ${research.title}
 Review Type: ${research.researchTypeKey}
 Domain: ${research.domainKey}
-Framework: ${research.data?.setup?.framework}
+Framework: ${research.data?.select?.framework_label}
 
 All step data:
 ${JSON.stringify(research.data, null, 2)}

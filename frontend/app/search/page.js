@@ -7,7 +7,7 @@ import {
   markStepComplete,
   saveStepReview,
 } from '../lib/researchStore'
-import { getStepsForType } from '../lib/stepRegistry'
+import { getStepsForType, getTypeMeta } from '../lib/stepRegistry'
 
 const ALL_DATABASES = [
   { id: 'pubmed',          label: 'PubMed',           domain: ['health', 'nursing', 'psychology'] },
@@ -214,7 +214,7 @@ if (!sessionStorage.getItem('final_summary')) {
         headers: { 'Content-Type': 'application/json' },
         body:    JSON.stringify({
           pico:        r?.data?.pico || {},
-          review_type: r?.data?.setup?.reviewTypeLabel || '',
+          review_type: getTypeMeta(r?.researchTypeKey)?.label || '',
           domain:      r?.data?.setup?.domainLabel || '',
           keywords,
         })
@@ -281,8 +281,8 @@ if (!sessionStorage.getItem('final_summary')) {
     const prompt = `You are a strict systematic review methodology expert following PRISMA 2020.
 Reviewing Step 3 (Search Strategy).
 
-Research Title : ${r?.data?.setup?.title || 'Unknown'}
-Review Type    : ${r?.data?.setup?.reviewTypeLabel || 'Unknown'}
+Research Title : ${r?.title || 'Unknown'}
+Review Type    : ${getTypeMeta(r?.researchTypeKey)?.label || 'Unknown'}
 Domain         : ${r?.data?.setup?.domainLabel || 'Unknown'}
 
 Research Question: ${r?.data?.pico?.researchQuestion || r?.data?.pico?.question || 'Unknown'}
@@ -515,7 +515,7 @@ VERDICT: NEEDS WORK`
             'bg-red-950/40 border-red-800'
           }`}>
             <div className="flex items-center justify-between">
-              <p className="text-sm font-medium text-white">Claude Peer Review — Step 3</p>
+              <p className="text-sm font-medium text-white">Claude Review — Step 3</p>
               <span className={`text-xs font-bold px-3 py-1 rounded-full ${
                 reviewResult.verdict === 'APPROVED'   ? 'bg-green-800 text-green-200' :
                 reviewResult.verdict === 'NEEDS WORK' ? 'bg-yellow-800 text-yellow-200' :
@@ -535,7 +535,7 @@ VERDICT: NEEDS WORK`
           <div className="flex gap-3">
             <button onClick={requestReview} disabled={reviewing}
               className="flex-1 bg-purple-700 hover:bg-purple-600 disabled:opacity-50 text-white text-sm font-medium py-3 rounded-xl transition">
-              {reviewing ? 'Reviewing...' : reviewResult ? '↺ Re-run Peer Review' : '🔍 Request Peer Review'}
+              {reviewing ? 'Reviewing...' : reviewResult ? '↺ Re-run Review' : '🔍 Review'}
             </button>
             <button onClick={confirmComplete}
               className="flex-1 bg-green-600 hover:bg-green-500 text-white text-sm font-medium py-3 rounded-xl transition">

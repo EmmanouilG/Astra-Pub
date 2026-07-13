@@ -19,6 +19,19 @@ export default function Audit() {
   const router = useRouter()
   const hasRun = useRef(false)
 
+  // All databases the backend can actually search — used as the default so
+  // the automatic audit search (run right after chat, before any manual
+  // database selection exists) covers everything for maximum accuracy.
+  const ALL_DB_IDS = [
+    'pubmed', 'semantic_scholar', 'scopus', 'cochrane',
+    'openalex', 'europe_pmc', 'eric', 'arxiv'
+  ]
+  const DB_LABELS = {
+    pubmed: 'PubMed', semantic_scholar: 'Semantic Scholar', scopus: 'Scopus',
+    cochrane: 'Cochrane', openalex: 'OpenAlex', europe_pmc: 'Europe PMC',
+    eric: 'ERIC', arxiv: 'arXiv'
+  }
+
   useEffect(() => {
     if (hasRun.current) return
     hasRun.current = true
@@ -46,7 +59,7 @@ export default function Audit() {
   const runAudit = async (s) => {
     setLoading(true)
 
-    const selectedDatabases = JSON.parse(sessionStorage.getItem('selected_databases') || '["pubmed", "semantic_scholar"]')
+    const selectedDatabases = JSON.parse(sessionStorage.getItem('selected_databases') || JSON.stringify(ALL_DB_IDS))
 
     try {
       const res = await fetch('http://localhost:8000/audit/run', {
@@ -137,20 +150,43 @@ export default function Audit() {
     setDownloading(false)
   }
 
-  const confirmComplete = () => {
-    const finalSummary = selectedField
-      ? { ...summary, innovation_direction: selectedField }
-      : summary
+  // Re-search and re-score for a suggested innovation direction, in place —
+  // no navigation. Recursive: the user can keep refining, since the result
+  // shows new suggestions too.
+  const refineDirection = async () => {
+    if (!selectedField) return
+    setLoading(true)
+    setError('')
+    try {
+      const res = await fetch('http://localhost:8000/dialogue/refine_direction', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ summary, direction: selectedField })
+      })
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      const refinedSummary = await res.json()
 
-    sessionStorage.setItem('final_summary', JSON.stringify(finalSummary))
+      setSummary(refinedSummary)
+      setSelectedField(null)
+      sessionStorage.setItem('summary', JSON.stringify(refinedSummary))
+
+      await runAudit(refinedSummary)
+    } catch (err) {
+      setError('Could not refine this direction. Make sure the API is running.')
+      setLoading(false)
+    }
+  }
+
+  const confirmComplete = () => {
+    sessionStorage.setItem('final_summary', JSON.stringify(summary))
     sessionStorage.setItem('audit', JSON.stringify(audit))
 
     const id = sessionStorage.getItem('active_research_id')
     if (id) {
       saveStepData(id, 'audit', audit)
-          }
+    }
 
-    router.push('/select')
+    router.push('/database-selector')
   }
 
   const goBackToChat = () => {
@@ -158,7 +194,7 @@ export default function Audit() {
   }
 
   const auditMessages = [
-    { main: 'Searching selected databases...', sub: 'Querying academic databases' },
+    { main: 'Searching every database...', sub: 'PubMed, Semantic Scholar, Scopus, Cochrane, OpenAlex, Europe PMC, ERIC, arXiv' },
     { main: 'Retrieving paper metadata...', sub: 'Fetching titles and abstracts' },
     { main: 'Removing duplicates...', sub: 'Deduplicating results across databases' },
     { main: 'Analysing papers with Claude...', sub: 'Evaluating existing research' },
@@ -216,7 +252,18 @@ export default function Audit() {
           <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 3</p>
           <h1 className="text-2xl font-bold mb-1">Innovation Audit</h1>
           <p className="text-gray-400 text-sm">Assess whether your research adds new value to the existing literature.</p>
+          {summary?.title && (
+            <p className="text-gray-500 text-xs mt-2 border-l-2 border-gray-700 pl-2">Currently auditing: <span className="text-gray-300">{summary.title}</span></p>
+          )}
         </div>
+
+        {audit?.failed_databases?.length > 0 && (
+          <div className="bg-yellow-950 border border-yellow-800 rounded-xl px-4 py-3">
+            <p className="text-yellow-400 text-xs leading-relaxed">
+              ⚠ <span className="font-medium">Could not search: {audit.failed_databases.map(id => DB_LABELS[id] || id).join(', ')}</span> — the request failed (rate limit or network issue), not a genuine zero-result search. The score above doesn't include whatever these might have found. Go back and re-run if that matters for this topic.
+            </p>
+          </div>
+        )}
 
         {/* Innovation Score */}
         <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6">
@@ -372,16 +419,16 @@ export default function Audit() {
             ← Back to Chat / Edit Keywords
           </button>
           <button
-            onClick={confirmComplete}
+            onClick={selectedField ? refineDirection : confirmComplete}
             className="flex-1 bg-blue-600 hover:bg-blue-500 text-white font-medium py-3 rounded-xl text-sm transition"
           >
-            {selectedField ? 'Continue with Selected Direction →' : 'Continue with Original Idea →'}
+            {selectedField ? 'Search This Direction →' : 'Continue with Original Idea →'}
           </button>
         </div>
 
         {selectedField && (
           <p className="text-green-500 text-xs text-center">
-            ✓ You have selected an innovation direction. Your research will be updated accordingly.
+            ✓ Direction selected — this will re-search and re-score for this new angle.
           </p>
         )}
 

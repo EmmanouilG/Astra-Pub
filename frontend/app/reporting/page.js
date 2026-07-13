@@ -1,5 +1,5 @@
 'use client'
-import { getStepCount } from '../lib/stepRegistry'
+import { getStepCount, getTypeMeta } from '../lib/stepRegistry'
 import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import {
@@ -273,8 +273,8 @@ export default function ReportingPage() {
     const prompt = `You are a strict systematic review methodology expert following PRISMA 2020.
 Reviewing Steps 11-12 (PRISMA flow diagram + Manuscript writing).
 
-Research Title  : ${r?.data?.setup?.title || 'Unknown'}
-Review Type     : ${r?.data?.setup?.reviewTypeLabel || 'Unknown'}
+Research Title  : ${r?.title || 'Unknown'}
+Review Type     : ${getTypeMeta(r?.researchTypeKey)?.label || 'Unknown'}
 Target Journal  : ${targetJournal || 'Not specified'}
 
 PRISMA Flow Diagram:
@@ -537,7 +537,7 @@ VERDICT: NEEDS WORK`
                   rows={8}
                   placeholder={`Dear Editor,
 
-I am pleased to submit our systematic review titled "${research?.data?.setup?.title || '[title]'}" for consideration in [Journal Name].
+I am pleased to submit our systematic review titled "${research?.title || '[title]'}" for consideration in [Journal Name].
 
 This review addresses [brief description of the gap and contribution].
 
@@ -568,7 +568,7 @@ Yours sincerely,
           <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
             <div>
               <h2 className="text-sm font-medium text-white mb-1">Steps 11–12 — Researcher Checklist</h2>
-              <p className="text-gray-500 text-xs">Confirm each item. You can optionally request peer review, and complete when ready.</p>
+              <p className="text-gray-500 text-xs">Confirm each item. You can optionally request review and complete when ready.</p>
             </div>
             <div className="space-y-3">
               {[
@@ -604,7 +604,7 @@ Yours sincerely,
             'bg-red-950/40 border-red-800'
           }`}>
             <div className="flex items-center justify-between">
-              <p className="text-sm font-medium text-white">Claude Peer Review — Steps 11–12</p>
+              <p className="text-sm font-medium text-white">Claude Review — Steps 11–12</p>
               <span className={`text-xs font-bold px-3 py-1 rounded-full ${
                 reviewResult.verdict === 'APPROVED'   ? 'bg-green-800 text-green-200' :
                 reviewResult.verdict === 'NEEDS WORK' ? 'bg-yellow-800 text-yellow-200' :
@@ -624,7 +624,7 @@ Yours sincerely,
           <div className="flex gap-3">
             <button onClick={requestReview} disabled={reviewing}
               className="flex-1 bg-purple-700 hover:bg-purple-600 disabled:opacity-50 text-white text-sm font-medium py-3 rounded-xl transition">
-              {reviewing ? 'Reviewing...' : reviewResult ? '↺ Re-run Peer Review' : '🔍 Request Peer Review'}
+              {reviewing ? 'Reviewing...' : reviewResult ? '↺ Re-run Review' : '🔍 Review'}
             </button>
             <button onClick={confirmComplete}
               className="flex-1 bg-green-600 hover:bg-green-500 text-white text-sm font-medium py-3 rounded-xl transition">

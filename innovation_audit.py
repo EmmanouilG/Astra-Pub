@@ -313,7 +313,7 @@ def run_innovation_audit(summary: Dict, selected_databases: List[str] = None) ->
     print(f"  Selected databases: {', '.join(selected_databases)}")
 
     # Search ALL selected databases using the unified function
-    unique_papers = search_databases(keywords, selected_databases, max_results_per_db=10)
+    unique_papers, failed_databases = search_databases(keywords, selected_databases, max_results_per_db=10)
 
     # Print breakdown by source
     print(f"\n\U0001f4ca Total unique papers found: {len(unique_papers)}")
@@ -323,6 +323,8 @@ def run_innovation_audit(summary: Dict, selected_databases: List[str] = None) ->
         sources[src] = sources.get(src, 0) + 1
     for src, count in sources.items():
         print(f"     - {src}: {count}")
+    if failed_databases:
+        print(f"  ⚠️  Failed (not just empty — the request itself failed): {', '.join(failed_databases)}")
 
     # Analyse with Claude
     print("\n\U0001f50d Analysing innovation...")
@@ -331,6 +333,7 @@ def run_innovation_audit(summary: Dict, selected_databases: List[str] = None) ->
     # Add databases searched to result
     audit_result["databases_searched"] = selected_databases
     audit_result["database_breakdown"] = sources
+    audit_result["failed_databases"] = failed_databases
 
     # Print results
     print(f"\n{'='*60}")

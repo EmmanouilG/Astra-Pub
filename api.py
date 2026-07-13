@@ -7,7 +7,7 @@ import uvicorn
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 
-from dialogue import start_dialogue, continue_dialogue, get_last_message
+from dialogue import start_dialogue, continue_dialogue, get_last_message, refine_direction
 from router import load_playbook, FRAMEWORKS, RESEARCH_TYPES
 from innovation_audit import run_innovation_audit
 from evidence_gatekeeper import run_evidence_gatekeeper
@@ -18,6 +18,8 @@ from publication_packager import run_publication_packager
 from citation_export import citations_excel_bytes
 from vfinal_export import vfinal_excel_bytes
 from packager_export import docx_bytes_from_markdown, checklist_pdf_bytes, flow_diagram_png_bytes
+from database_search import search_databases
+from paper_export import papers_excel_bytes, ris_bytes
 
 # ============================================================
 # ASTRA-PUB: FastAPI wrapper — v2.0
@@ -44,6 +46,10 @@ class StartDialogueRequest(BaseModel):
 class ContinueDialogueRequest(BaseModel):
     messages: list
     user_reply: str
+
+class RefineDirectionRequest(BaseModel):
+    summary: dict
+    direction: str
 
 class LoadPlaybookRequest(BaseModel):
     framework_key: str
@@ -96,6 +102,14 @@ class SearchGenerateRequest(BaseModel):
     domain: Optional[str] = None
     keywords: Optional[List[str]] = None
 
+class PaperPreviewRequest(BaseModel):
+    keywords: List[str]
+    databases: List[str]
+
+class PaperExportRequest(BaseModel):
+    papers: List[dict]
+    research_title: Optional[str] = ""
+
 # ============================================================
 # ROUTES — Phase 1: Dialogue
 # ============================================================
@@ -130,6 +144,19 @@ def dialogue_continue(req: ContinueDialogueRequest):
         "ready":        state["ready"],
         "last_message": get_last_message(state)
     }
+
+
+@app.post("/dialogue/refine_direction")
+async def dialogue_refine_direction(req: RefineDirectionRequest):
+    loop = asyncio.get_event_loop()
+    try:
+        result = await asyncio.wait_for(
+            loop.run_in_executor(executor, refine_direction, req.summary, req.direction),
+            timeout=60.0
+        )
+        return result
+    except asyncio.TimeoutError:
+        raise HTTPException(status_code=504, detail="Direction refinement timed out")
 
 
 # ============================================================
@@ -206,6 +233,43 @@ async def gatekeeper_citations_excel(req: GatekeeperRequest):
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers=headers,
     )
+
+
+# ============================================================
+# ROUTE — Live paper preview + selection (database-selector page)
+# Separate from /audit/run: this is the researcher-driven browse/select
+# flow, not the automatic full-search used for the Innovation Score.
+# ============================================================
+
+@app.post("/search/preview")
+async def search_preview(req: PaperPreviewRequest):
+    loop = asyncio.get_event_loop()
+    try:
+        papers, failed_databases = await asyncio.wait_for(
+            loop.run_in_executor(executor, search_databases, req.keywords, req.databases, 15),
+            timeout=60.0
+        )
+        return {"papers": papers, "failed_databases": failed_databases}
+    except asyncio.TimeoutError:
+        raise HTTPException(status_code=504, detail="Database search timed out")
+
+
+@app.post("/search/export.xlsx")
+def search_export_excel(req: PaperExportRequest):
+    xlsx_bytes = papers_excel_bytes(req.papers, research_title=req.research_title or "")
+    headers = {"Content-Disposition": 'attachment; filename="selected_papers.xlsx"'}
+    return Response(
+        content=xlsx_bytes,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers=headers,
+    )
+
+
+@app.post("/search/export.ris")
+def search_export_ris(req: PaperExportRequest):
+    body = ris_bytes(req.papers)
+    headers = {"Content-Disposition": 'attachment; filename="selected_papers.ris"'}
+    return Response(content=body, media_type="application/x-research-info-systems", headers=headers)
 
 
 # ============================================================

@@ -1,7 +1,12 @@
 import json
 import re
 from typing import Dict, List
-from llm_client import call_llm_conversation
+from llm_client import call_llm_conversation, call_llm
+
+VALID_DATABASE_IDS = {
+    "pubmed", "semantic_scholar", "scopus", "cochrane",
+    "openalex", "europe_pmc", "eric", "arxiv"
+}
 
 # ============================================================
 # ASTRA-PUB: DIALOGUE MODULE — Phase 1
@@ -23,12 +28,24 @@ RULES:
 - If the user's initial input already contains title + description + goal, go straight to [READY].
 
 When ready, say EXACTLY:
-[READY] {"title": "...", "description": "...", "keywords": [...], "goal": "...", "value": "...", "framework": ""}
+[READY] {"title": "...", "description": "...", "keywords": [...], "goal": "...", "value": "...", "framework": "", "suggested_databases": [...]}
 
 IMPORTANT:
 - keywords must be specific and searchable (5-7 terms).
 - Never fabricate information the user did not provide.
 - framework: only fill if user mentioned Publication / BSc / MSc / PhD / Grant. Otherwise "".
+- suggested_databases: pick the databases that actually match what this research is ABOUT
+  (its subject/domain and purpose), not just literal keyword overlap. Choose only from this
+  exact list of ids: "pubmed", "semantic_scholar", "scopus", "cochrane", "openalex",
+  "europe_pmc", "eric", "arxiv". Guidance:
+    - pubmed / cochrane / europe_pmc: clinical, biomedical, health, life sciences
+    - arxiv / openalex: computer science, AI/ML, engineering, physics, maths
+    - eric: genuinely about education/teaching/learners/curricula — NOT just any topic
+      that happens to use the word "learning" (e.g. "deep learning" / "machine learning"
+      are CS/AI, not education)
+    - semantic_scholar: always safe to include, broad AI-powered coverage
+    - scopus: broad multidisciplinary citation index, include for most topics
+  Return 2-5 ids that best fit the research's actual field, not every possible match.
 """
 
 
@@ -92,6 +109,13 @@ def continue_dialogue(state: Dict, user_reply: str) -> Dict:
     return state
 
 
+def _validate_suggested_databases(summary: Dict) -> Dict:
+    """Drops any database id the LLM returned that isn't one we actually support."""
+    raw_dbs = summary.get("suggested_databases") or []
+    summary["suggested_databases"] = [db for db in raw_dbs if db in VALID_DATABASE_IDS]
+    return summary
+
+
 def _check_if_ready(state: Dict, response: str) -> Dict:
     """
     Checks if Claude has collected enough info to proceed.
@@ -102,6 +126,7 @@ def _check_if_ready(state: Dict, response: str) -> Dict:
             json_match = re.search(r'\{.*\}', response, re.DOTALL)
             if json_match:
                 summary = json.loads(json_match.group())
+                summary = _validate_suggested_databases(summary)
                 state["summary"] = summary
                 state["ready"]   = True
                 print("\n✅ Dialogue complete. Research idea verified.")
@@ -109,6 +134,67 @@ def _check_if_ready(state: Dict, response: str) -> Dict:
             print(f"  ⚠️  Summary extraction failed: {e}")
 
     return state
+
+
+DIRECTION_REFINE_PROMPT = """
+You are Astra-Pub, refining a research idea toward a specific innovation direction
+the researcher chose after seeing an Innovation Audit of the existing literature.
+
+ORIGINAL RESEARCH:
+Title: {title}
+Description: {description}
+Keywords: {keywords}
+Goal: {goal}
+
+CHOSEN INNOVATION DIRECTION:
+{direction}
+
+Produce an updated research summary that pivots the original idea toward this specific
+direction, while staying grounded in the same overall topic — this is a refinement, not
+a brand new unrelated idea.
+
+Return ONLY valid JSON in this exact shape:
+{{"title": "...", "description": "...", "keywords": [...], "goal": "...", "value": "...", "framework": "", "suggested_databases": [...]}}
+
+Rules:
+- keywords: 5-7 specific, searchable terms reflecting the NEW direction.
+- title/description/goal: updated to reflect the pivot, not just copied from the original.
+- framework: carry over from the original if it had one, otherwise "".
+- suggested_databases: choose only from "pubmed", "semantic_scholar", "scopus", "cochrane",
+  "openalex", "europe_pmc", "eric", "arxiv" — based on what this REFINED research is
+  actually about (same rules as before: eric is only for genuine education topics, not
+  anything containing the word "learning").
+"""
+
+
+def refine_direction(summary: Dict, direction: str) -> Dict:
+    """
+    Regenerates the research summary for a specific innovation direction the
+    researcher chose on the Innovation Audit page, so a fresh search can be
+    run for that refined angle instead of the original broad topic.
+    """
+    prompt = DIRECTION_REFINE_PROMPT.format(
+        title=summary.get("title", ""),
+        description=summary.get("description", ""),
+        keywords=", ".join(summary.get("keywords", [])),
+        goal=summary.get("goal", ""),
+        direction=direction,
+    )
+
+    raw = call_llm(prompt, max_tokens=800)
+
+    cleaned = raw.strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r'^```[a-zA-Z]*\n?', '', cleaned)
+        cleaned = re.sub(r'\n?```$', '', cleaned.strip())
+
+    json_match = re.search(r'\{.*\}', cleaned, re.DOTALL)
+    if not json_match:
+        raise ValueError("Direction refinement: no JSON object found in LLM response.")
+
+    refined = json.loads(json_match.group())
+    refined = _validate_suggested_databases(refined)
+    return refined
 
 
 def get_last_message(state: Dict) -> str:

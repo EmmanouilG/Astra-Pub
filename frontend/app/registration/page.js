@@ -9,7 +9,7 @@ import {
   getRegistrationPath,
   getRegistrationSkipReason,
 } from '../lib/researchStore'
-import { getStepsForType } from '../lib/stepRegistry'
+import { getStepsForType, getTypeMeta } from '../lib/stepRegistry'
 
 export default function RegistrationPage() {
   const [research, setResearch]         = useState(null)
@@ -145,8 +145,8 @@ export default function RegistrationPage() {
     const prompt = `You are a strict systematic review methodology expert following PRISMA 2020.
 Reviewing Step 2 (Protocol Registration).
 
-Research Title : ${r?.data?.setup?.title || 'Unknown'}
-Review Type    : ${r?.data?.setup?.reviewTypeLabel || 'Unknown'}
+Research Title : ${r?.title || 'Unknown'}
+Review Type    : ${getTypeMeta(r?.researchTypeKey)?.label || 'Unknown'}
 Domain         : ${r?.data?.setup?.domainLabel || 'Unknown'}
 Registration path determined: ${regPath}
 
@@ -356,11 +356,19 @@ VERDICT: NEEDS WORK`
                 </button>
               </div>
               {prospective === false && (
-                <div className="mt-3 bg-yellow-950 border border-yellow-800 rounded-xl px-4 py-3">
+                <div className="mt-3 bg-yellow-950 border border-yellow-800 rounded-xl px-4 py-3 space-y-2">
                   <p className="text-yellow-300 text-xs leading-relaxed">
                     ⚠ Retrospective registration must be disclosed in your Methods section per
                     PRISMA 2020 Item 2. Claude will flag this during the review.
                   </p>
+                  <p className="text-gray-400 text-xs leading-relaxed">
+                    Haven't registered yet? You can still register now — disclose the
+                    retrospective timing in your manuscript.
+                  </p>
+                  <a href="https://www.crd.york.ac.uk/prospero/" target="_blank" rel="noopener noreferrer"
+                    className="inline-block text-blue-400 hover:text-blue-300 text-xs underline transition">
+                    → Register on PROSPERO now (crd.york.ac.uk/prospero)
+                  </a>
                 </div>
               )}
             </div>
@@ -491,7 +499,7 @@ VERDICT: NEEDS WORK`
             'bg-red-950/40 border-red-800'
           }`}>
             <div className="flex items-center justify-between">
-              <p className="text-sm font-medium text-white">Claude Peer Review — Step 2</p>
+              <p className="text-sm font-medium text-white">Claude Review — Step 2</p>
               <span className={`text-xs font-bold px-3 py-1 rounded-full ${
                 reviewResult.verdict === 'APPROVED'   ? 'bg-green-800 text-green-200' :
                 reviewResult.verdict === 'NEEDS WORK' ? 'bg-yellow-800 text-yellow-200' :
@@ -511,7 +519,7 @@ VERDICT: NEEDS WORK`
           <div className="flex gap-3">
             <button onClick={requestReview} disabled={reviewing}
               className="flex-1 bg-purple-700 hover:bg-purple-600 disabled:opacity-50 text-white text-sm font-medium py-3 rounded-xl transition">
-              {reviewing ? 'Reviewing...' : reviewResult ? '↺ Re-run Peer Review' : '🔍 Request Peer Review'}
+              {reviewing ? 'Reviewing...' : reviewResult ? '↺ Re-run Review' : '🔍 Review'}
             </button>
             <button onClick={confirmComplete}
               className="flex-1 bg-green-600 hover:bg-green-500 text-white text-sm font-medium py-3 rounded-xl transition">

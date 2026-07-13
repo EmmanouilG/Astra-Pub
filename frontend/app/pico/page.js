@@ -164,13 +164,13 @@ VERDICT: NEEDS WORK`
   const verdictConfig = {
     APPROVED: {
       border: 'border-green-700', bg: 'bg-green-950/40', badge: 'bg-green-800 text-green-200',
-      icon: '✓', title: 'Peer Review Passed',
+      icon: '✓', title: 'Review Passed',
       message: 'Claude found no methodological issues. Your PICO meets PRISMA 2020 standards. You may complete the step or continue refining.',
     },
     'NEEDS WORK': {
       border: 'border-yellow-700', bg: 'bg-yellow-950/40', badge: 'bg-yellow-800 text-yellow-200',
       icon: '⚠', title: 'Issues Identified — Review Feedback',
-      message: 'Claude identified specific issues to address. Read the feedback below, edit the fields above, and re-run peer review — or complete the step if you have considered the points and are satisfied with your PICO.',
+      message: 'Claude identified specific issues to address. Read the feedback below, edit the fields above, and re-run review — or complete the step if you have considered the points and are satisfied with your PICO.',
     },
     ERROR: {
       border: 'border-red-800', bg: 'bg-red-950/40', badge: 'bg-red-800 text-red-200',
@@ -189,7 +189,7 @@ VERDICT: NEEDS WORK`
           <p className="text-gray-400 text-sm">
             PICO is the foundation of your systematic review — it defines your research question and
             determines which studies you include or exclude. Claude has drafted a PICO from your title,
-            keywords, and audit. Edit any field. You can optionally request Claude&apos;s peer review, and
+            keywords, and audit. Edit any field. You can optionally request review and
             complete the step whenever you judge it ready.
           </p>
         </div>
@@ -238,7 +238,7 @@ VERDICT: NEEDS WORK`
                   <div className={`rounded-xl border p-4 space-y-3 ${cfg.border} ${cfg.bg}`}>
                     <div className="flex items-center justify-between">
                       <span className={`text-xs font-bold px-3 py-1 rounded-full ${cfg.badge}`}>{cfg.icon} {cfg.title}</span>
-                      <span className="text-xs text-gray-500">Step 1 — Claude Peer Review</span>
+                      <span className="text-xs text-gray-500">Step 1 — Claude Review</span>
                     </div>
                     <p className={`text-xs leading-relaxed ${
                       picoReview.verdict === 'APPROVED' ? 'text-green-300' :
@@ -257,7 +257,7 @@ VERDICT: NEEDS WORK`
                 <div className="flex gap-3 pt-1">
                   <button onClick={verifyPICO} disabled={picoVerifying}
                     className="flex-1 bg-purple-700 hover:bg-purple-600 disabled:opacity-50 text-white text-sm font-medium py-2.5 rounded-xl transition">
-                    {picoVerifying ? 'Reviewing...' : picoReview ? '↺ Re-run Peer Review' : '🔍 Request Peer Review'}
+                    {picoVerifying ? 'Reviewing...' : picoReview ? '↺ Re-run Review' : '🔍 Review'}
                   </button>
                   <button onClick={completeStep}
                     className="flex-1 bg-green-600 hover:bg-green-500 text-white text-sm font-medium py-2.5 rounded-xl transition">

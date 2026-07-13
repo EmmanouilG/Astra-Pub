@@ -7,7 +7,7 @@ import {
   markStepComplete,
   saveStepReview,
 } from '../lib/researchStore'
-import { getStepsForType } from '../lib/stepRegistry'
+import { getStepsForType, getTypeMeta } from '../lib/stepRegistry'
 
 function CountField({ label, value, onChange, hint }) {
   return (
@@ -180,8 +180,8 @@ export default function LiteraturePage() {
     const prompt = `You are a strict systematic review methodology expert following PRISMA 2020.
 Reviewing Step 4 (Literature Search & Deduplication).
 
-Research Title : ${r?.data?.setup?.title || 'Unknown'}
-Review Type    : ${r?.data?.setup?.reviewTypeLabel || 'Unknown'}
+Research Title : ${r?.title || 'Unknown'}
+Review Type    : ${getTypeMeta(r?.researchTypeKey)?.label || 'Unknown'}
 
 Search Results per Database:
 ${dbSummary}
@@ -200,7 +200,7 @@ Check per PRISMA 2020:
 2. Is the total count mathematically consistent (sum of per-db counts)?
 3. Is the deduplication method clearly described and appropriate?
 4. Are the search execution dates recorded? (required for reproducibility)
-5. Are the numbers plausible for a ${r?.data?.setup?.reviewTypeLabel}?
+5. Are the numbers plausible for a ${getTypeMeta(r?.researchTypeKey)?.label}?
 6. Were any additional sources searched (grey literature, reference lists)?
 
 End with exactly one of:
@@ -419,7 +419,7 @@ VERDICT: NEEDS WORK`
             'bg-red-950/40 border-red-800'
           }`}>
             <div className="flex items-center justify-between">
-              <p className="text-sm font-medium text-white">Claude Peer Review — Step 4</p>
+              <p className="text-sm font-medium text-white">Claude Review — Step 4</p>
               <span className={`text-xs font-bold px-3 py-1 rounded-full ${
                 reviewResult.verdict === 'APPROVED'   ? 'bg-green-800 text-green-200' :
                 reviewResult.verdict === 'NEEDS WORK' ? 'bg-yellow-800 text-yellow-200' :
@@ -439,7 +439,7 @@ VERDICT: NEEDS WORK`
           <div className="flex gap-3">
             <button onClick={requestReview} disabled={reviewing}
               className="flex-1 bg-purple-700 hover:bg-purple-600 disabled:opacity-50 text-white text-sm font-medium py-3 rounded-xl transition">
-              {reviewing ? 'Reviewing...' : reviewResult ? '↺ Re-run Peer Review' : '🔍 Request Peer Review'}
+              {reviewing ? 'Reviewing...' : reviewResult ? '↺ Re-run Review' : '🔍 Review'}
             </button>
             <button onClick={confirmComplete}
               className="flex-1 bg-green-600 hover:bg-green-500 text-white text-sm font-medium py-3 rounded-xl transition">

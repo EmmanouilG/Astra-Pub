@@ -12,8 +12,8 @@ print("=" * 60)
 for db in databases:
     print(f"\n--- {db} ---")
     try:
-        results = search_databases(keywords, [db], max_results_per_db=5)
-        print(f"RESULT: {len(results)} papers returned")
+        results, failed = search_databases(keywords, [db], max_results_per_db=5)
+        print(f"RESULT: {len(results)} papers returned" + (" (FAILED)" if failed else ""))
         if results:
             print(f"SAMPLE TITLE: {results[0].get('title', 'N/A')[:80]}")
     except Exception as e:
