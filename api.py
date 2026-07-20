@@ -237,7 +237,7 @@ async def gatekeeper_run(req: GatekeeperRequest):
     try:
         result = await asyncio.wait_for(
             loop.run_in_executor(executor, run_evidence_gatekeeper, req.summary, req.audit),
-            timeout=180.0
+            timeout=300.0
         )
         return result
     except asyncio.TimeoutError:
@@ -255,7 +255,7 @@ async def gatekeeper_citations_excel(req: GatekeeperRequest):
         try:
             audit_trail = await asyncio.wait_for(
                 loop.run_in_executor(executor, run_evidence_gatekeeper, req.summary, req.audit),
-                timeout=180.0
+                timeout=300.0
             )
         except asyncio.TimeoutError:
             raise HTTPException(status_code=504, detail="Evidence Gatekeeper timed out")
@@ -285,7 +285,7 @@ async def search_preview(req: PaperPreviewRequest):
     loop = asyncio.get_event_loop()
     try:
         papers, failed_databases = await asyncio.wait_for(
-            loop.run_in_executor(executor, search_databases, req.keywords, req.databases, 15),
+            loop.run_in_executor(executor, search_databases, req.keywords, req.databases, 50),
             timeout=60.0
         )
         return {"papers": papers, "failed_databases": failed_databases}

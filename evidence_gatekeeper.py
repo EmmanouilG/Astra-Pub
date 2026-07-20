@@ -1,8 +1,8 @@
 import html
 import json
 import re
-import time
 import requests
+from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, List
 from datetime import datetime
 from llm_client import call_llm
@@ -544,22 +544,32 @@ def run_evidence_gatekeeper(summary: Dict, audit: Dict) -> Dict:
     papers = audit.get("_raw_papers", [])
     fields = audit.get("innovation_fields", [])
 
-    # Step 1: Verify papers via CrossRef
-    print(f"📋 Verifying {len(papers)} paper(s) via CrossRef...")
-    verified_papers = []
-    for i, paper in enumerate(papers, 1):
-        print(f"  [{i}/{len(papers)}] {paper.get('title', 'N/A')[:60]}...")
-        result = verify_paper_crossref(paper)
-        verified_papers.append(result)
-        time.sleep(0.5)  # Polite rate limiting
+    # Step 1: Verify papers via CrossRef. Runs concurrently (bounded pool)
+    # instead of one-at-a-time with a sleep between each — at 50 papers per
+    # database across several databases, the old serial approach could take
+    # several minutes; CrossRef's polite pool comfortably supports far more
+    # than 8 requests in flight, so this stays well within their guidelines
+    # while finishing in a fraction of the time. executor.map preserves
+    # input order, so verified_papers still lines up with `papers`.
+    print(f"📋 Verifying {len(papers)} paper(s) via CrossRef (parallel)...")
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        verified_papers = list(pool.map(verify_paper_crossref, papers))
 
     verified_count = sum(1 for p in verified_papers if p.get("verified"))
     print(f"\n  ✅ Verified: {verified_count}/{len(verified_papers)} papers")
 
-    # Step 1b: Judge each paper's own topical relevance (one batched call,
-    # not one call per paper) — replaces the old per-database heuristic.
+    # Step 1b: Judge each paper's own topical relevance — batched, but
+    # chunked to a safe size per call. classify_paper_relevance's own
+    # max_tokens budget caps out at 4000 once a single call passes ~95
+    # papers; beyond that, a large `papers` list (now up to several hundred
+    # at 50/database across multiple databases) risks the model's JSON
+    # response getting cut off mid-array, silently failing the whole batch.
+    # 40 papers/chunk keeps every call comfortably under that ceiling.
     print(f"\n🎯 Classifying topical relevance of {len(papers)} paper(s)...")
-    relevance = classify_paper_relevance(papers, summary)
+    CHUNK_SIZE = 40
+    relevance = []
+    for i in range(0, len(papers), CHUNK_SIZE):
+        relevance.extend(classify_paper_relevance(papers[i:i + CHUNK_SIZE], summary))
     for vp, r in zip(verified_papers, relevance):
         vp["domain_relevant"]  = r["relevant"]
         vp["relevance_reason"] = r["reason"]
