@@ -45,6 +45,13 @@ def verify_paper_crossref(paper: Dict) -> Dict:
     title = paper.get("title", "")
     doi   = paper.get("doi", "")
 
+    # Some source databases (e.g. OpenAlex) return the DOI as a full
+    # resolver URL rather than the bare "10.xxxx/..." form CrossRef's API
+    # expects — strip that prefix so those DOIs still get the reliable
+    # direct-lookup path instead of silently falling through to fuzzy
+    # title search (or being marked unverified if that doesn't match well).
+    doi = re.sub(r'^https?://(dx\.)?doi\.org/', '', doi) if doi else doi
+
     # Try DOI first
     if doi and doi.startswith("10."):
         try:
