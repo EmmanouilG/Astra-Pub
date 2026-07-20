@@ -30,23 +30,70 @@ def rate_limit():
     _last_call_time = now
 
 
+def grouped_and_query(keywords, field_prefix=""):
+    """Build "(half1 OR'd) AND (half2 OR'd)" from the FULL keyword list.
+
+    Databases that AND-join a flat prefix of the keyword list (old approach)
+    silently never search anything past that prefix — e.g. a 7-keyword list
+    truncated to top-3 means keywords 4-7 (which may include the comparator
+    or a secondary outcome the researcher deliberately added) are never sent
+    to that database at all. Splitting into two OR-groups and ANDing the
+    groups keeps every keyword in play on the very first query, without the
+    zero-results risk of ANDing every keyword together individually.
+    field_prefix: optional per-term prefix, e.g. "all:" for arXiv.
+    """
+    if not keywords:
+        return ""
+    mid = (len(keywords) + 1) // 2
+    group1, group2 = keywords[:mid], keywords[mid:]
+    fmt = lambda group: " OR ".join(f"{field_prefix}{kw}" for kw in group)
+    if not group2:
+        return f"({fmt(group1)})"
+    return f"({fmt(group1)}) AND ({fmt(group2)})"
+
+
 def search_pubmed(keywords, max_results=10):
-    """Search PubMed via NCBI E-utilities"""
-    query = " AND ".join(keywords[:3])
+    """Search PubMed via NCBI E-utilities.
+
+    Tries progressively broader queries: first every keyword, split into two
+    OR-groups ANDed together (so all of them are actually searched, not just
+    a truncated prefix); then every keyword OR'd together (broader still);
+    then just the single top keyword — before concluding there are no
+    results. ANDing several long, specific keyword phrases together
+    individually can be too restrictive and silently return zero even when
+    PubMed genuinely has hundreds of relevant papers (confirmed: a 3-keyword
+    AND query returned 0, while the single broadest keyword alone found
+    1,964). Never changes, reorders, or substitutes any keyword — only how
+    they're combined in one query.
+    """
     search_url = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi"
     fetch_url = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi"
 
+    strategies = [
+        grouped_and_query(keywords),
+        " OR ".join(keywords),
+        keywords[0] if keywords else "",
+    ]
+
+    ids = []
     try:
         # Search for IDs
-        search_resp = requests.get(search_url, params={
-            "db": "pubmed", "term": query, "retmax": max_results, "retmode": "json"
-        }, timeout=10)
+        for query in strategies:
+            if not query:
+                continue
+            search_resp = requests.get(search_url, params={
+                "db": "pubmed", "term": query, "retmax": max_results, "retmode": "json"
+            }, timeout=10)
 
-        if search_resp.status_code != 200:
-            print(f"  PubMed: HTTP {search_resp.status_code}")
-            return None
+            if search_resp.status_code != 200:
+                print(f"  PubMed: HTTP {search_resp.status_code}")
+                return None
 
-        ids = search_resp.json().get("esearchresult", {}).get("idlist", [])
+            ids = search_resp.json().get("esearchresult", {}).get("idlist", [])
+            if ids:
+                print(f"  PubMed: matched with query '{query[:60]}'")
+                break
+
         if not ids:
             return []
 
@@ -65,8 +112,21 @@ def search_pubmed(keywords, max_results=10):
             year_elem = article.find(".//PubDate/Year")
             year = year_elem.text if (year_elem is not None and year_elem.text) else "N/A"
 
-            abstract_elem = article.find(".//Abstract/AbstractText")
-            abstract = abstract_elem.text if (abstract_elem is not None and abstract_elem.text) else ""
+            # Use itertext() (not .text) so text after inline tags like
+            # <b>Background:</b> isn't silently dropped — ElementTree's
+            # .text only captures text before the first nested element.
+            # Structured abstracts (BACKGROUND/METHODS/RESULTS/CONCLUSIONS)
+            # are split across multiple <AbstractText> elements, so join
+            # findall() results rather than taking only the first one.
+            abstract_elems = article.findall(".//Abstract/AbstractText")
+            abstract_parts = []
+            for elem in abstract_elems:
+                text = "".join(elem.itertext()).strip()
+                if not text:
+                    continue
+                label = elem.get("Label")
+                abstract_parts.append(f"{label}: {text}" if label else text)
+            abstract = " ".join(abstract_parts)
 
             # Authors
             author_elems = article.findall(".//Author")
@@ -107,7 +167,7 @@ def search_semantic_scholar(keywords, max_results=5):
     which provides a higher rate limit. Falls back to an unauthenticated
     request when no key is present.
     """
-    query = " ".join(keywords[:4])
+    query = " ".join(keywords)
     url = "https://api.semanticscholar.org/graph/v1/paper/search"
 
     headers = {}
@@ -137,7 +197,7 @@ def search_semantic_scholar(keywords, max_results=5):
             papers.append({
                 "title": paper.get("title", "N/A"),
                 "abstract": (paper.get("abstract") or "")[:500],
-                "year": str(paper.get("year", "N/A")),
+                "year": str(paper.get("year") or "N/A"),
                 "authors": authors, "journal": journal, "doi": doi,
                 "source": "Semantic Scholar"
             })
@@ -154,7 +214,7 @@ def search_scopus(keywords, max_results=10):
         print("  \u26a0\ufe0f Scopus: No API key found. Skipping.")
         return []
 
-    query = " AND ".join(keywords[:5])
+    query = grouped_and_query(keywords)
     url = "https://api.elsevier.com/content/search/scopus"
     headers = {
         "X-ELS-APIKey": ELSEVIER_API_KEY,
@@ -178,6 +238,13 @@ def search_scopus(keywords, max_results=10):
         entries = resp.json().get("search-results", {}).get("entry", [])
 
         for entry in entries[:max_results]:
+            # A genuine zero-match search comes back as one placeholder
+            # entry like {"error": "Result set was empty..."} instead of an
+            # empty list — skip it rather than turning it into a fake paper
+            # with every field "N/A".
+            if "error" in entry or "dc:title" not in entry:
+                continue
+
             title    = entry.get("dc:title", "N/A")
             abstract = (entry.get("dc:description") or "")[:500]
             year     = entry.get("prism:coverDate", "")[:4]
@@ -203,7 +270,7 @@ def search_cochrane(keywords, max_results=10):
     """Search Cochrane Library via RSS feeds (no API key required)"""
     # Build query from keywords, then URL-encode so spaces and special
     # characters are safe to place inside the URL query string.
-    query = " ".join(keywords[:3])
+    query = " ".join(keywords)
     encoded_query = quote_plus(query)
 
     # Cochrane RSS feed URL (free, no key)
@@ -251,7 +318,7 @@ def search_cochrane(keywords, max_results=10):
 
 def search_openalex(keywords, max_results=10):
     """Search OpenAlex — 250M+ works, fully free, no API key required."""
-    query = " ".join(keywords[:4])
+    query = " ".join(keywords)
     url = "https://api.openalex.org/works"
     try:
         resp = requests.get(url, params={
@@ -300,7 +367,7 @@ def search_openalex(keywords, max_results=10):
 
 def search_europe_pmc(keywords, max_results=10):
     """Search Europe PMC — biomedical open access, fully free."""
-    query = " ".join(keywords[:4])
+    query = " ".join(keywords)
     url = "https://www.ebi.ac.uk/europepmc/webservices/rest/search"
     try:
         resp = requests.get(url, params={
@@ -317,7 +384,15 @@ def search_europe_pmc(keywords, max_results=10):
             title    = (item.get("title") or "N/A").rstrip(".")
             abstract = (item.get("abstractText") or "")[:500]
             year     = str(item.get("pubYear") or "N/A")
-            journal  = item.get("journalTitle") or item.get("bookOrReportDetails", {}).get("publisher") or "N/A"
+            # journalTitle is rarely populated for standard journal articles —
+            # the real name lives at journalInfo.journal.title instead (e.g.
+            # a record whose journalTitle was None had journalInfo.journal.title
+            # = "MedComm"). Check that before falling back to bookOrReportDetails
+            # (for books/reports) or finally "N/A".
+            journal  = (item.get("journalTitle")
+                        or item.get("journalInfo", {}).get("journal", {}).get("title")
+                        or item.get("bookOrReportDetails", {}).get("publisher")
+                        or "N/A")
             doi      = item.get("doi") or "N/A"
 
             # Authors: authorList → author[] → fullName or lastName+firstName
@@ -346,7 +421,7 @@ def search_europe_pmc(keywords, max_results=10):
 
 def search_eric(keywords, max_results=10):
     """Search ERIC (Education Resources Information Center) — free US Dept of Education API."""
-    query = " ".join(keywords[:4])
+    query = " ".join(keywords)
     url = "https://api.ies.ed.gov/eric/"
     try:
         resp = requests.get(url, params={
@@ -390,7 +465,7 @@ def search_eric(keywords, max_results=10):
 
 def search_arxiv(keywords, max_results=10):
     """Search arXiv — CS, AI, physics, maths, biology preprints. Free, no key."""
-    query = " AND ".join(f"all:{kw}" for kw in keywords[:3])
+    query = grouped_and_query(keywords, field_prefix="all:")
     url = "http://export.arxiv.org/api/query"
     try:
         resp = requests.get(url, params={
@@ -477,13 +552,16 @@ def search_databases(keywords, selected_databases, max_results_per_db=10):
         else:
             all_papers.extend(papers)
 
-    # Decode HTML entities (e.g. "&amp;" -> "&") in text fields. Several
-    # source APIs (e.g. Semantic Scholar) return venue/title text HTML-escaped;
-    # done before dedup so two records differing only by encoding still match.
+    # Strip HTML tags (e.g. Europe PMC's "<h4>Background</h4>...") and decode
+    # HTML entities (e.g. "&amp;" -> "&") in text fields. Several source APIs
+    # return venue/title/abstract text with markup or HTML-escaping; done
+    # before dedup so two records differing only by encoding still match.
     for p in all_papers:
         for field in ("title", "authors", "journal", "abstract"):
             if p.get(field):
-                p[field] = html.unescape(p[field])
+                cleaned = re.sub(r'<[^>]+>', ' ', p[field])
+                cleaned = re.sub(r'\s+', ' ', cleaned).strip()
+                p[field] = html.unescape(cleaned)
 
     # Deduplicate by title
     seen = set()

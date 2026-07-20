@@ -372,11 +372,11 @@ export const SCOPING_REVIEW_STEPS = [
   {
     number: 10,
     key: 'manuscript',
-    label: 'Write manuscript (20-item PRISMA-ScR checklist)',
+    label: 'Write manuscript (22-item PRISMA-ScR checklist)',
     page: '/reporting',
     pageStatus: 'shared',
     reviewFocus:
-      'All 20 PRISMA-ScR items addressed; manuscript clearly states no quality assessment was conducted and explains why this is appropriate for a scoping review; implications for future research identified.',
+      'All 22 PRISMA-ScR items addressed; manuscript clearly states no quality assessment was conducted and explains why this is appropriate for a scoping review; implications for future research identified.',
   },
   {
     number: 11,

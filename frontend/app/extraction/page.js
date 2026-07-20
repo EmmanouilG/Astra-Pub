@@ -1,5 +1,5 @@
 'use client'
-import { getStepCount, getTypeMeta } from '../lib/stepRegistry'
+import { getStepCount, getTypeMeta, getStepsForType } from '../lib/stepRegistry'
 import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import {
@@ -7,7 +7,20 @@ import {
   saveStepData,
   markStepComplete,
   saveStepReview,
+  markDependentsStale,
+  clearStale,
 } from '../lib/researchStore'
+import { STEP_LABELS } from '../lib/stepDependencies'
+import { API_BASE } from '../lib/apiBase'
+
+// Which step number this page (/extraction) is, per research type.
+// Systematic Review & Umbrella Review: step 8. Meta-Analysis, Scoping
+// Review, and Cohort Study: step 7 (different page structure/step count).
+function getExtractionStepNumber(researchTypeKey) {
+  const steps = getStepsForType(researchTypeKey || 'SYSTEMATIC_REVIEW')
+  const step = steps.find(s => s.page === '/extraction')
+  return step ? step.number : 8
+}
 
 const DEFAULT_EXTRACTION_FIELDS = [
   'Study design',
@@ -18,6 +31,30 @@ const DEFAULT_EXTRACTION_FIELDS = [
   'Outcome measures',
   'Key findings',
   'Risk of bias judgement',
+]
+
+// PRISMA-ScR / JBI charting fields — no risk-of-bias/quality field, since
+// scoping reviews do not conduct quality appraisal (unlike systematic reviews).
+const DEFAULT_CHARTING_FIELDS = [
+  'Study design',
+  'Population',
+  'Concept (intervention/phenomenon/issue)',
+  'Context (setting, location, circumstance)',
+  'Country / setting',
+  'Sample size / participants',
+  'Key findings',
+]
+
+// STROBE Item 8 — a cohort study is the researcher's own primary study, so
+// this step lists the researcher's OWN data sources/measurement instruments
+// (EHR, registry, questionnaire), not published studies found via a search.
+const DEFAULT_DATA_SOURCES_FIELDS = [
+  'Data source / instrument name',
+  'Variable(s) captured',
+  'Measurement method',
+  'Validity / reliability evidence',
+  'Coverage period',
+  'Linkage method (if applicable)',
 ]
 
 const ACCESS_OPTIONS = ['', 'Open access', 'Via library', 'Requested', 'Unavailable']
@@ -119,6 +156,7 @@ export default function ExtractionPage() {
   const [downloading, setDownloading]   = useState(false)
   const [activeTab, setActiveTab]       = useState('table')
 const [totalSteps, setTotalSteps]     = useState(13)
+  const [staleWarning, setStaleWarning] = useState(null)
 
   const router = useRouter()
   const hasRun = useRef(false)
@@ -133,27 +171,42 @@ const [totalSteps, setTotalSteps]     = useState(13)
     const r = getResearch(id)
     if (!r) { router.push('/'); return }
     setResearch(r)
+    if (r.staleSteps?.extraction) setStaleWarning(r.staleSteps.extraction)
     setTotalSteps(getStepCount(r.researchTypeKey || 'SYSTEMATIC_REVIEW'))
+    const defaultFields = r.researchTypeKey === 'SCOPING_REVIEW' ? DEFAULT_CHARTING_FIELDS
+      : r.researchTypeKey === 'COHORT_STUDY' ? DEFAULT_DATA_SOURCES_FIELDS
+      : DEFAULT_EXTRACTION_FIELDS
 
     if (r.data?.extraction) {
       const d = r.data.extraction
-      setFields(d.fields || DEFAULT_EXTRACTION_FIELDS)
+      setFields(d.fields || defaultFields)
       setStudies(d.studies || [])
       setLimitations(d.limitations || [])
       setConflictStatement(d.conflictStatement || 'The authors declare no conflicts of interest.')
       setOsfLink(d.osfLink || '')
       setNotes(d.notes || '')
-      if (r.reviews?.[8]) setReviewResult(r.reviews[8])
+      if (d.checks) setChecks(d.checks)
+      const extractionStepNumber = getExtractionStepNumber(r.researchTypeKey)
+      if (r.reviews?.[extractionStepNumber]) setReviewResult(r.reviews[extractionStepNumber])
       return
     }
 
+    setFields(defaultFields)
     // Default single-reviewer limitation in a thesis context
     setLimitations(['Single-reviewer screening and data extraction (thesis context)'])
   }, [])
 
   // ── Study row operations ──
   const addStudy = () => {
-    setStudies(prev => [...prev, { id: Date.now(), citation: '', access_status: '', values: {} }])
+    // Date.now() alone can collide when rows are added within the same
+    // millisecond (e.g. rapid clicks), causing two rows to share an id —
+    // since updateStudy/removeStudy match by id, that silently merges
+    // edits/removals across every row sharing it. crypto.randomUUID() (or
+    // the Math.random fallback) guarantees each row gets a distinct id.
+    const id = typeof crypto !== 'undefined' && crypto.randomUUID
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+    setStudies(prev => [...prev, { id, citation: '', access_status: '', values: {} }])
     setReviewResult(null)
   }
   const updateStudy = (id, patch) => {
@@ -235,9 +288,17 @@ const [totalSteps, setTotalSteps]     = useState(13)
       osfLink,
       notes,
       studyCount,
+      checks,
     }
     saveStepData(id, 'extraction', data)
+    markDependentsStale(id, 'extraction')
     sessionStorage.setItem('extraction', JSON.stringify(data))
+  }
+
+  const dismissStaleWarning = () => {
+    const id = sessionStorage.getItem('active_research_id')
+    if (id) clearStale(id, 'extraction')
+    setStaleWarning(null)
   }
 
   const downloadVFinal = async () => {
@@ -246,7 +307,7 @@ const [totalSteps, setTotalSteps]     = useState(13)
     const id = sessionStorage.getItem('active_research_id')
     const r  = id ? getResearch(id) : null
     try {
-      const res = await fetch('http://localhost:8000/extraction/vfinal.xlsx', {
+      const res = await fetch(`${API_BASE}/extraction/vfinal.xlsx`, {
         method:  'POST',
         headers: { 'Content-Type': 'application/json' },
         body:    JSON.stringify(buildVFinalPayload(r)),
@@ -260,7 +321,7 @@ const [totalSteps, setTotalSteps]     = useState(13)
       a.click()
       URL.revokeObjectURL(url)
     } catch {
-      alert('Could not generate the vFINAL Excel. Make sure the API is running on localhost:8000.')
+      alert('Could not generate the vFINAL Excel. Make sure the API server is reachable.')
     }
     setDownloading(false)
   }
@@ -284,20 +345,57 @@ const [totalSteps, setTotalSteps]     = useState(13)
       `  ${i + 1}. ${s.citation || 'Untitled'} | access: ${s.access_status || 'unknown'}`
     ).join('\n')
 
-    const prompt = `You are a strict systematic review methodology expert following PRISMA 2020.
-Reviewing Step 8 (Data Extraction — the vFINAL single source of truth).
+    const extractionStepNumber = getExtractionStepNumber(r?.researchTypeKey)
+    const checklistName = getTypeMeta(r?.researchTypeKey)?.checklist || 'PRISMA 2020'
+    const isPrisma2020Family = checklistName === 'PRISMA 2020' || checklistName === 'PRISMA 2020 + MOOSE'
+    const isScopingReview = r?.researchTypeKey === 'SCOPING_REVIEW'
+    const isCohortReview  = r?.researchTypeKey === 'COHORT_STUDY'
+    const prompt = isCohortReview ? `You are a strict epidemiologist following STROBE 2007.
+Reviewing Step ${extractionStepNumber} (Data Sources & Measurement Instruments).
+
+Research Title   : ${r?.title || 'Unknown'}
+Review Type      : Cohort Study
+Research Question: ${r?.data?.pico?.question || 'Unknown'}
+
+IMPORTANT CONTEXT: This is the researcher's OWN cohort study — this step lists the data
+sources and measurement instruments used to collect exposure, outcome, and confounder data
+(EHR systems, registries, questionnaires, biomarker assays), NOT a table of published studies
+found via literature search. Do not evaluate this as a systematic review extraction table.
+
+Data source fields / columns (${fields.length}):
+${fields.map((f, i) => `${i + 1}. ${f}`).join('\n')}
+
+Data sources / instruments listed (${studyCount}):
+${tablePreview || '  None entered'}
+
+Limitations acknowledged (${limitations.length}):
+${limitations.map((l, i) => `${i + 1}. ${l}`).join('\n') || 'None listed'}
+
+Conflict of interest: ${conflictStatement}
+
+Check per STROBE 2007 Item 8:
+1. Are all data sources and measurement instruments used in the study listed?
+2. Is each source's reliability/validity evidence described?
+3. Do the sources collectively cover exposure, outcome, and confounder data as defined in earlier steps?
+4. Are key limitations acknowledged (e.g. measurement error, missing linkage)?
+5. Is the conflict of interest statement present and complete?
+
+End with exactly one of:
+VERDICT: APPROVED
+VERDICT: NEEDS WORK` : `You are a strict ${isScopingReview ? 'scoping review' : 'systematic review'} methodology expert following ${checklistName}.
+Reviewing Step ${extractionStepNumber} (${isScopingReview ? 'Data Charting' : 'Data Extraction'} — the vFINAL single source of truth).
 
 Research Title   : ${r?.title || 'Unknown'}
 Review Type      : ${getTypeMeta(r?.researchTypeKey)?.label || 'Unknown'}
 Research Question: ${r?.data?.pico?.question || r?.data?.pico?.researchQuestion || 'Unknown'}
 
-Extraction fields / columns (${fields.length}):
+${isScopingReview ? 'Charting' : 'Extraction'} fields / columns (${fields.length}):
 ${fields.map((f, i) => `${i + 1}. ${f}`).join('\n')}
 
-Included studies extracted (${studyCount}):
+Included ${isScopingReview ? 'sources charted' : 'studies extracted'} (${studyCount}):
 ${tablePreview || '  None entered'}
 
-Access status known for ${accessKnown}/${studyCount} studies; full text obtained for ${obtainedCount}.
+Access status known for ${accessKnown}/${studyCount} ${isScopingReview ? 'sources' : 'studies'}; full text obtained for ${obtainedCount}.
 
 Limitations acknowledged (${limitations.length}):
 ${limitations.map((l, i) => `${i + 1}. ${l}`).join('\n') || 'None listed'}
@@ -305,34 +403,36 @@ ${limitations.map((l, i) => `${i + 1}. ${l}`).join('\n') || 'None listed'}
 Conflict of interest: ${conflictStatement}
 OSF link: ${osfLink || 'Not provided'}
 
-Check per PRISMA 2020:
-1. Are the extraction fields comprehensive and applied consistently across all studies? (Item 10)
-2. Do the fields capture enough to answer the research question and assess risk of bias?
-3. Is access status tracked for the included studies (the vFINAL access requirement)?
-4. Are key limitations acknowledged, including single-reviewer extraction if applicable?
+Check per ${checklistName}:
+1. Are the ${isScopingReview ? 'charting' : 'extraction'} fields comprehensive and applied consistently across all ${isScopingReview ? 'sources' : 'studies'}?${isPrisma2020Family ? ' (Item 10)' : ''}
+2. ${isScopingReview
+    ? 'Do the fields capture the key characteristics needed to map the evidence (study design, population, concept, context)? Confirm NO risk-of-bias/quality appraisal field is present or required — this is correct per PRISMA-ScR.'
+    : 'Do the fields capture enough to answer the research question and assess risk of bias?'}
+3. Is access status tracked for the included ${isScopingReview ? 'sources' : 'studies'} (the vFINAL access requirement)?
+4. Are key limitations acknowledged, including single-reviewer ${isScopingReview ? 'charting' : 'extraction'} if applicable?
 5. Is the conflict of interest statement present and complete?
-6. Does this form a usable single source of truth (the vFINAL dataset) for synthesis?
+6. Does this form a usable single source of truth (the vFINAL dataset) for ${isScopingReview ? 'narrative synthesis' : 'synthesis'}?
 
 End with exactly one of:
 VERDICT: APPROVED
 VERDICT: NEEDS WORK`
 
     try {
-      const res = await fetch('http://localhost:8000/review/step', {
+      const res = await fetch(`${API_BASE}/review/step`, {
         method:  'POST',
         headers: { 'Content-Type': 'application/json' },
         body:    JSON.stringify({ prompt })
       })
       const data   = await res.json()
       const result = {
-        stepNumber: 8,
-        stepLabel:  'Data Extraction (vFINAL)',
+        stepNumber: extractionStepNumber,
+        stepLabel:  isCohortReview ? 'Data Sources & Measurement Instruments' : isScopingReview ? 'Data Charting (vFINAL)' : 'Data Extraction (vFINAL)',
         verdict:    data.verdict,
         feedback:   data.feedback,
         timestamp:  Date.now(),
       }
       setReviewResult(result)
-      if (id) saveStepReview(id, 8, result)
+      if (id) saveStepReview(id, extractionStepNumber, result)
     } catch {
       setReviewResult({ verdict: 'ERROR', feedback: 'Could not connect to API.', timestamp: Date.now() })
     }
@@ -342,28 +442,43 @@ VERDICT: NEEDS WORK`
   const confirmComplete = () => {
     saveData()
     const id = sessionStorage.getItem('active_research_id')
-    if (id) markStepComplete(id, 8)
+    if (id) markStepComplete(id, getExtractionStepNumber(research?.researchTypeKey))
     router.push('/playbook')
   }
+
+  const extractionStepNumber = getExtractionStepNumber(research?.researchTypeKey)
+  const isScoping = research?.researchTypeKey === 'SCOPING_REVIEW'
+  const isCohort = research?.researchTypeKey === 'COHORT_STUDY'
 
   return (
     <main className="min-h-screen bg-gray-950 text-white px-4 py-10">
       <div className="max-w-3xl mx-auto space-y-6">
 
         <div>
-          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 8 of {totalSteps}</p>
-          <h1 className="text-2xl font-bold mb-1">Data Extraction — vFINAL</h1>
+          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step {extractionStepNumber} of {totalSteps}</p>
+          <h1 className="text-2xl font-bold mb-1">{isScoping ? 'Data Charting — vFINAL' : isCohort ? 'Data Sources & Measurement Instruments' : 'Data Extraction — vFINAL'}</h1>
           <p className="text-gray-400 text-sm">
-            Extract the data from every included study into the vFINAL table — your single source of
-            truth for screening, extraction, and access status. Define your columns, add each study,
-            and download the vFINAL Excel. The statistical synthesis is the next step.
+            {isScoping
+              ? `Chart the key characteristics of every included source into the vFINAL table — your single source of truth for screening, charting, and access status. Define your columns, add each source, and download the vFINAL Excel. Per PRISMA-ScR, no quality/risk-of-bias appraisal is conducted at this step. The narrative synthesis is next.`
+              : isCohort
+              ? `STROBE 2007 Item 8 requires all data sources and measurement instruments to be listed with reliability information. List each data source or instrument used to collect your exposure, outcome, and confounder data as a row — EHR system, questionnaire, registry, biomarker assay — and describe what it captures and how validated it is. This is your OWN study's data collection infrastructure, not a table of published studies.`
+              : `Extract the data from every included study into the vFINAL table — your single source of truth for screening, extraction, and access status. Define your columns, add each study, and download the vFINAL Excel. The statistical synthesis is the next step.`}
           </p>
         </div>
+
+        {staleWarning && (
+          <div className="bg-yellow-950/40 border border-yellow-700 rounded-2xl px-5 py-4 flex items-start justify-between gap-4">
+            <p className="text-yellow-300 text-xs leading-relaxed">
+              ⚠ {STEP_LABELS[staleWarning.source] || staleWarning.source} was edited after this step was completed — review this step to confirm it's still consistent.
+            </p>
+            <button onClick={dismissStaleWarning} className="text-yellow-500 hover:text-yellow-300 text-xs font-medium shrink-0">Dismiss</button>
+          </div>
+        )}
 
         {/* Progress summary */}
         <div className="grid grid-cols-3 gap-3">
           {[
-            { label: 'Studies',       value: studyCount, ok: studyCount > 0 },
+            { label: isScoping ? 'Sources' : isCohort ? 'Data Sources' : 'Studies',       value: studyCount, ok: studyCount > 0 },
             { label: 'Fields',        value: fields.length, ok: fields.length > 0 },
             { label: 'Access known',  value: `${accessKnown}/${studyCount || 0}`, ok: studyCount > 0 && accessKnown === studyCount },
           ].map(stat => (
@@ -381,27 +496,30 @@ VERDICT: NEEDS WORK`
               className={`px-4 py-2 rounded-xl text-sm font-medium transition capitalize ${
                 activeTab === tab ? 'bg-blue-600 text-white' : 'bg-gray-900 text-gray-400 hover:text-white border border-gray-800'
               }`}>
-              {tab === 'table' ? 'Extraction Table' : tab}
+              {tab === 'table' ? (isScoping ? 'Charting Table' : isCohort ? 'Data Sources Table' : 'Extraction Table') : tab}
             </button>
           ))}
         </div>
 
-        {/* ── Extraction Table tab ── */}
+        {/* ── Extraction/Charting Table tab ── */}
         {activeTab === 'table' && (
           <div className="space-y-4">
             <div className="bg-blue-950 border border-blue-800 rounded-xl px-4 py-3">
               <p className="text-blue-300 text-xs leading-relaxed">
-                ✦ Add each included study as a row. Fill the extraction fields and record full-text
-                access status. This table is exported as the vFINAL Excel (Screening / Access / Extraction sheets).
+                {isScoping
+                  ? '✦ Add each included source as a row. Fill the charting fields and record full-text access status. This table is exported as the vFINAL Excel (Screening / Access / Charting sheets).'
+                  : isCohort
+                  ? '✦ Add each data source or measurement instrument used in your cohort as a row (EHR, registry, questionnaire, biomarker assay). Fill in what it captures and how validated it is.'
+                  : '✦ Add each included study as a row. Fill the extraction fields and record full-text access status. This table is exported as the vFINAL Excel (Screening / Access / Extraction sheets).'}
               </p>
             </div>
 
             {studies.length === 0 && (
               <div className="bg-gray-900 border border-gray-800 rounded-2xl p-8 text-center">
-                <p className="text-gray-500 text-sm mb-3">No studies added yet.</p>
+                <p className="text-gray-500 text-sm mb-3">{isScoping ? 'No sources added yet.' : isCohort ? 'No data sources added yet.' : 'No studies added yet.'}</p>
                 <button onClick={addStudy}
                   className="bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium px-5 py-2.5 rounded-xl transition">
-                  + Add First Study
+                  {isScoping ? '+ Add First Source' : isCohort ? '+ Add First Data Source' : '+ Add First Study'}
                 </button>
               </div>
             )}
@@ -409,16 +527,16 @@ VERDICT: NEEDS WORK`
             {studies.map((study, idx) => (
               <div key={study.id} className="bg-gray-900 border border-gray-800 rounded-2xl p-5 space-y-3">
                 <div className="flex items-center justify-between gap-3">
-                  <span className="text-gray-500 text-xs font-medium shrink-0">Study {idx + 1}</span>
+                  <span className="text-gray-500 text-xs font-medium shrink-0">{isCohort ? `Data Source ${idx + 1}` : `Study ${idx + 1}`}</span>
                   <button onClick={() => removeStudy(study.id)}
                     className="text-red-500 hover:text-red-300 text-xs shrink-0">Remove</button>
                 </div>
 
                 <div>
-                  <label className="block text-xs text-gray-500 mb-1">Citation (Author, Year)</label>
+                  <label className="block text-xs text-gray-500 mb-1">{isCohort ? 'Data Source / Instrument Name' : 'Citation (Author, Year)'}</label>
                   <input type="text" value={study.citation || ''}
                     onChange={e => updateStudy(study.id, { citation: e.target.value })}
-                    placeholder="e.g. Smith et al., 2022"
+                    placeholder={isCohort ? 'e.g. Hospital EHR system (Epic)' : 'e.g. Smith et al., 2022'}
                     className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
                   />
                 </div>
@@ -433,7 +551,7 @@ VERDICT: NEEDS WORK`
                 </div>
 
                 <div className="border-t border-gray-800 pt-3 space-y-2">
-                  <p className="text-xs text-gray-500 font-medium">Extracted data</p>
+                  <p className="text-xs text-gray-500 font-medium">{isCohort ? 'Source details' : 'Extracted data'}</p>
                   {fields.map(field => (
                     <div key={field}>
                       <label className="block text-xs text-gray-500 mb-1">{field}</label>
@@ -543,14 +661,14 @@ VERDICT: NEEDS WORK`
         {hasMinData && (
           <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
             <div>
-              <h2 className="text-sm font-medium text-white mb-1">Step 8 — Researcher Checklist</h2>
+              <h2 className="text-sm font-medium text-white mb-1">Step {extractionStepNumber} — Researcher Checklist</h2>
               <p className="text-gray-500 text-xs">Confirm each item. You can optionally request review and complete when ready.</p>
             </div>
             <div className="space-y-3">
               {[
-                { key: 'studiesEntered',    label: `All ${studyCount} included studies have been entered into the extraction table` },
-                { key: 'fieldsConsistent',  label: `The ${fields.length} extraction fields were applied consistently across every study` },
-                { key: 'accessTracked',     label: `Full-text access status is recorded for the included studies (${accessKnown}/${studyCount})` },
+                { key: 'studiesEntered',    label: isCohort ? `All ${studyCount} data sources/instruments have been entered into the data sources table` : `All ${studyCount} included ${isScoping ? 'sources' : 'studies'} have been entered into the ${isScoping ? 'charting' : 'extraction'} table` },
+                { key: 'fieldsConsistent',  label: isCohort ? `The ${fields.length} data source fields were applied consistently across every source` : `The ${fields.length} ${isScoping ? 'charting' : 'extraction'} fields were applied consistently across every ${isScoping ? 'source' : 'study'}` },
+                { key: 'accessTracked',     label: isCohort ? `Reliability/validity evidence is recorded for the data sources (${accessKnown}/${studyCount})` : `Full-text access status is recorded for the included ${isScoping ? 'sources' : 'studies'} (${accessKnown}/${studyCount})` },
                 { key: 'limitationsListed', label: `All ${limitations.length} limitations are acknowledged and will be disclosed in my manuscript` },
                 { key: 'conflictDeclared',  label: 'The conflict of interest statement is accurate and complete' },
               ].map(item => (
@@ -580,7 +698,7 @@ VERDICT: NEEDS WORK`
             'bg-red-950/40 border-red-800'
           }`}>
             <div className="flex items-center justify-between">
-              <p className="text-sm font-medium text-white">Claude Review — Step 8</p>
+              <p className="text-sm font-medium text-white">Claude Review — Step {extractionStepNumber}</p>
               <span className={`text-xs font-bold px-3 py-1 rounded-full ${
                 reviewResult.verdict === 'APPROVED'   ? 'bg-green-800 text-green-200' :
                 reviewResult.verdict === 'NEEDS WORK' ? 'bg-yellow-800 text-yellow-200' :
@@ -611,7 +729,7 @@ VERDICT: NEEDS WORK`
 
         {!hasMinData && (
           <p className="text-yellow-400 text-xs">
-            ⚠ Add at least one study and keep at least one extraction field, then confirm the checklist to continue.
+            ⚠ Add at least one {isScoping ? 'source' : isCohort ? 'data source' : 'study'} and keep at least one {isScoping ? 'charting' : isCohort ? 'data source' : 'extraction'} field, then confirm the checklist to continue.
           </p>
         )}
 

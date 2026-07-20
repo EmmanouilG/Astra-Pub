@@ -1,8 +1,11 @@
 'use client'
 import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
-import { getResearch, saveStepData, saveStepReview, markStepComplete } from '../lib/researchStore'
+import { getResearch, saveStepData, saveStepReview, markStepComplete, clearStale } from '../lib/researchStore'
 import { getStepsForType } from '../lib/stepRegistry'
+import { parseLabeledSections } from '../lib/parseLabeledSections'
+import { STEP_LABELS } from '../lib/stepDependencies'
+import { API_BASE } from '../lib/apiBase'
 
 function EditableField({ label, value, onChange, hint, rows = 3 }) {
   return (
@@ -27,6 +30,7 @@ export default function RctRandomisationPage() {
   const [verifying, setVerifying] = useState(false)
   const [complete, setComplete]   = useState(false)
   const [totalSteps, setTotalSteps] = useState(13)
+  const [staleWarning, setStaleWarning] = useState(null)
   const router = useRouter()
   const hasRun = useRef(false)
 
@@ -39,6 +43,7 @@ export default function RctRandomisationPage() {
     if (!r) { router.push('/'); return }
     const steps = getStepsForType(r.researchTypeKey)
     if (steps.length) setTotalSteps(steps.length)
+    if (r.staleSteps?.rctRandomisation) setStaleWarning(r.staleSteps.rctRandomisation)
     if (r.data?.rctRandomisation) {
       const d = r.data.rctRandomisation
       setData({ sequenceGeneration: d.sequenceGeneration || '', allocationRatio: d.allocationRatio || '', stratification: d.stratification || '', concealment: d.concealment || '' })
@@ -73,7 +78,7 @@ STRATIFICATION: [Stratification factors if used — e.g. age, site, disease seve
 CONCEALMENT: [Allocation concealment mechanism — e.g. central telephone randomisation, IVRS, sequentially numbered opaque sealed envelopes (SNOSE); describe how concealment is maintained until the moment of assignment]
 
 CONSORT Items 8a, 8b, 9: sequence generation, allocation ratio, and concealment must each be described separately and in sufficient detail for replication.`
-      const res  = await fetch('http://localhost:8000/review/step', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) })
+      const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) })
       const json = await res.json()
       parseDraft(json.feedback)
     } catch {
@@ -84,23 +89,30 @@ CONSORT Items 8a, 8b, 9: sequence generation, allocation ratio, and concealment 
 
   const parseDraft = (text) => {
     if (!text) return
-    const get = (label, next) => {
-      const regex = new RegExp(`${label}:\\s*([\\s\\S]*?)(?=\\n\\s*(?:${next}):|$)`, 'i')
-      const m = text.match(regex)
-      return m ? m[1].trim() : ''
+    const r = parseLabeledSections(text, ['SEQUENCE_GENERATION', 'ALLOCATION_RATIO', 'STRATIFICATION', 'CONCEALMENT'])
+    const parsed = { sequenceGeneration: r.SEQUENCE_GENERATION, allocationRatio: r.ALLOCATION_RATIO, stratification: r.STRATIFICATION, concealment: r.CONCEALMENT }
+    setData(parsed)
+    if (!r.SEQUENCE_GENERATION && !r.CONCEALMENT) {
+      setError('Claude drafted a response but it could not be parsed into fields. Please fill in the fields manually, or retry.')
+    } else {
+      // Persist the draft immediately — without this, a reload/crash between
+      // drafting and clicking Review/Complete silently loses the AI's work,
+      // since persist() otherwise only fires from those two actions.
+      persist(parsed)
     }
-    setData({
-      sequenceGeneration: get('SEQUENCE_GENERATION', 'ALLOCATION_RATIO|STRATIFICATION|CONCEALMENT'),
-      allocationRatio:    get('ALLOCATION_RATIO',    'STRATIFICATION|CONCEALMENT'),
-      stratification:     get('STRATIFICATION',      'CONCEALMENT'),
-      concealment:        get('CONCEALMENT',         '$'),
-    })
   }
 
   const persist = (extra = {}) => {
     const id = sessionStorage.getItem('active_research_id')
     if (!id) return
     saveStepData(id, 'rctRandomisation', { ...data, ...extra })
+    clearStale(id, 'rctRandomisation')
+  }
+
+  const dismissStaleWarning = () => {
+    const id = sessionStorage.getItem('active_research_id')
+    if (id) clearStale(id, 'rctRandomisation')
+    setStaleWarning(null)
   }
 
   const requestReview = async () => {
@@ -137,7 +149,7 @@ State exactly what needs to be changed and why for any issues found.
 End with exactly one of:
 VERDICT: APPROVED
 VERDICT: NEEDS WORK`
-      const res  = await fetch('http://localhost:8000/review/step', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) })
+      const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) })
       const json = await res.json()
       const result = { stepNumber: 7, stepLabel: 'Randomisation & Allocation Concealment', verdict: json.verdict, feedback: json.feedback, timestamp: Date.now() }
       setReview(result)
@@ -153,7 +165,7 @@ VERDICT: NEEDS WORK`
     setComplete(true)
     persist({ complete: true })
     const id = sessionStorage.getItem('active_research_id')
-    if (id) markStepComplete(id, 7)
+    if (id) { markStepComplete(id, 7); markStepComplete(id, 8) }
   }
 
   const hasContent = data.sequenceGeneration.trim() && data.concealment.trim()
@@ -190,6 +202,15 @@ VERDICT: NEEDS WORK`
             Edit any field, optionally request review and complete when ready.
           </p>
         </div>
+
+        {staleWarning && (
+          <div className="bg-yellow-950/40 border border-yellow-700 rounded-2xl px-5 py-4 flex items-start justify-between gap-4">
+            <p className="text-yellow-300 text-xs leading-relaxed">
+              ⚠ {STEP_LABELS[staleWarning.source] || staleWarning.source} was edited after this step was completed — review this step to confirm it's still consistent.
+            </p>
+            <button onClick={dismissStaleWarning} className="text-yellow-500 hover:text-yellow-300 text-xs font-medium shrink-0">Dismiss</button>
+          </div>
+        )}
 
         {error && (
           <div className="bg-yellow-950 border border-yellow-700 rounded-xl px-4 py-3 flex items-center justify-between">

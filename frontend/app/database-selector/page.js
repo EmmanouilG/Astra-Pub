@@ -1,6 +1,8 @@
 'use client'
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
+import { getResearch, saveStepData } from '../lib/researchStore'
+import { API_BASE } from '../lib/apiBase'
 
 // List of all databases.
 // `available: true`  -> backend can actually search it (database_search.py)
@@ -128,6 +130,14 @@ export default function DatabaseSelector() {
   const [selectedPapers, setSelectedPapers] = useState({}) // paperKey -> paper object
   const [exporting, setExporting]       = useState(false) // 'xlsx' | 'ris' | false
   const [exportError, setExportError]   = useState('')
+  // Once methodology work has started, "Back to Chat" is a dead end with no
+  // guard against confusing/duplicating the already-progressed research —
+  // hide it rather than let the researcher re-enter Dialogue with nothing
+  // stopping them from thinking they need to redo it.
+  const [hasStarted, setHasStarted]     = useState(false)
+  // True when a durable "already chosen" record existed at load — drives a
+  // small informational banner, not a gate (this page is always editable).
+  const [hadPriorSelection, setHadPriorSelection] = useState(false)
 
   // Fetch real papers for a database the first time it gets checked.
   // Results are cached in papersByDb, so unchecking/rechecking is instant.
@@ -136,7 +146,7 @@ export default function DatabaseSelector() {
   const fetchPapersForDb = async (dbId, kw = keywords) => {
     setPapersByDb(prev => ({ ...prev, [dbId]: 'loading' }))
     try {
-      const res = await fetch('http://localhost:8000/search/preview', {
+      const res = await fetch(`${API_BASE}/search/preview`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ keywords: kw, databases: [dbId] })
@@ -152,14 +162,10 @@ export default function DatabaseSelector() {
     }
   }
 
-  useEffect(() => {
-    // Get research summary from sessionStorage
-    const stored = sessionStorage.getItem('summary')
-    if (!stored) {
-      router.push('/chat')
-      return
-    }
-    const s = JSON.parse(stored)
+  // Loads the live picker for a given summary, optionally pre-populated
+  // with a prior save so revisiting this page always shows an editable
+  // view of whatever was already chosen.
+  const loadLiveFlow = (s, priorSelection) => {
     setSummary(s)
     setKeywords(s.keywords || [])
 
@@ -169,7 +175,14 @@ export default function DatabaseSelector() {
     const llmSuggested = (s.suggested_databases || []).filter(id => AVAILABLE_IDS.includes(id))
     const suggestedDbIds = llmSuggested.length > 0 ? llmSuggested : suggestDatabases(s.keywords || [])
     setSuggestedIds(suggestedDbIds)
-    setSelectedDatabases(suggestedDbIds)
+    // If reopening a prior save, restore exactly what was chosen before
+    // instead of resetting to the default suggestion.
+    setSelectedDatabases(priorSelection?.selectedDatabases?.length ? priorSelection.selectedDatabases : suggestedDbIds)
+    if (priorSelection?.selectedPapers?.length) {
+      const restored = {}
+      priorSelection.selectedPapers.forEach(p => { restored[paperKey(p)] = p })
+      setSelectedPapers(restored)
+    }
 
     // The Innovation Audit (Step 3, runs right after chat) already searched
     // every database — reuse those results instead of searching again.
@@ -197,10 +210,36 @@ export default function DatabaseSelector() {
       })
       setPapersByDb(grouped)
     } else {
-      // No cached audit results (e.g. an older/legacy path) — fall back to
-      // live-fetching, same as before.
-      suggestedDbIds.forEach(dbId => fetchPapersForDb(dbId, s.keywords || []))
+      // No cached audit results (e.g. an older/legacy path, or a fresh
+      // session where sessionStorage.audit no longer exists) — fall back
+      // to live-fetching, same as before.
+      const targetDbIds = priorSelection?.selectedDatabases?.length ? priorSelection.selectedDatabases : suggestedDbIds
+      targetDbIds.forEach(dbId => fetchPapersForDb(dbId, s.keywords || []))
     }
+  }
+
+  useEffect(() => {
+    const id = sessionStorage.getItem('active_research_id')
+    const r  = id ? getResearch(id) : null
+    const started = (r?.completedSteps?.length || 0) > 0
+    setHasStarted(started)
+
+    // Unlike Dialogue/Audit (a one-shot AI-driven flow you shouldn't
+    // re-trigger), choosing which databases/papers to keep is an ongoing
+    // researcher decision — always land in the live, editable picker,
+    // pre-populated with whatever was already chosen. Prefer the
+    // session-only summary (still mid-flow), falling back to the durable
+    // dialogue record so this still works when revisiting after Step 1,
+    // in a fresh browser session, with no sessionStorage left.
+    const stored = sessionStorage.getItem('summary')
+    const s = stored ? JSON.parse(stored) : (r?.data?.dialogue?.summary
+      ? { ...r.data.dialogue.summary, keywords: r.data.dialogue.keywords || r.data.dialogue.summary?.keywords || [] }
+      : null)
+    if (!s) { router.push('/chat'); return }
+
+    const priorSelection = r?.data?.databases
+    setHadPriorSelection(!!priorSelection)
+    loadLiveFlow(s, priorSelection)
   }, [])
 
   const toggleDatabase = (dbId) => {
@@ -233,7 +272,7 @@ export default function DatabaseSelector() {
     setExportError('')
     setExporting(format)
     try {
-      const res = await fetch(`http://localhost:8000/search/export.${format}`, {
+      const res = await fetch(`${API_BASE}/search/export.${format}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ papers: selectedList, research_title: summary?.title || '' })
@@ -260,10 +299,13 @@ export default function DatabaseSelector() {
 
   const handleConfirm = () => {
     sessionStorage.setItem('selected_databases', JSON.stringify(selectedDatabases))
+    const id = sessionStorage.getItem('active_research_id')
+    if (id) saveStepData(id, 'databases', { selectedDatabases, selectedPapers: Object.values(selectedPapers) })
     router.push('/select')
   }
 
   const handleBack = () => {
+    if (hasStarted) return
     router.push('/chat')
   }
 
@@ -330,13 +372,20 @@ export default function DatabaseSelector() {
             {Array.isArray(papersByDb[db.id]) && papersByDb[db.id].map((paper, i) => {
               const key = paperKey(paper)
               const checked = !!selectedPapers[key]
+              // Only present once a Gatekeeper run has classified this exact
+              // paper (see audit/page.js's runGatekeeper, which merges
+              // domain_relevant back onto _raw_papers) — reuses that
+              // judgment instead of re-classifying here. A non-blocking
+              // signal only: the paper stays fully selectable either way.
+              const offTopic = paper.domain_relevant === false
               return (
                 <div
                   key={key + i}
                   onClick={() => togglePaper(paper)}
+                  title={offTopic ? `Flagged as likely off-topic: ${paper.relevance_reason || ''}` : undefined}
                   className={`flex items-start gap-2 py-1.5 px-2 rounded-lg cursor-pointer transition ${
                     checked ? 'bg-blue-950/50' : 'hover:bg-gray-800/60'
-                  }`}
+                  } ${offTopic ? 'opacity-60' : ''}`}
                 >
                   <div className={`w-4 h-4 rounded border-2 flex items-center justify-center shrink-0 mt-0.5 ${
                     checked ? 'border-blue-500 bg-blue-500' : 'border-gray-600'
@@ -344,8 +393,14 @@ export default function DatabaseSelector() {
                     {checked && <span className="text-white text-[10px]">✓</span>}
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className={`text-xs leading-snug ${checked ? 'text-blue-200' : 'text-gray-300'}`}>{paper.title}</p>
-                    <p className="text-gray-600 text-[11px] mt-0.5">{paper.year !== 'N/A' ? paper.year : ''} {paper.journal !== 'N/A' ? `· ${paper.journal}` : ''}</p>
+                    <p className={`text-xs leading-snug ${checked ? 'text-blue-200' : 'text-gray-300'}`}>
+                      {offTopic && <span className="text-yellow-500 mr-1" title="Likely off-topic">⚠</span>}
+                      {paper.title}
+                    </p>
+                    <p className="text-gray-600 text-[11px] mt-0.5">
+                      {paper.year !== 'N/A' ? paper.year : ''} {paper.journal !== 'N/A' ? `· ${paper.journal}` : ''}
+                      {offTopic && <span className="text-yellow-600 ml-1">· likely off-topic</span>}
+                    </p>
                   </div>
                 </div>
               )
@@ -362,12 +417,13 @@ export default function DatabaseSelector() {
 
         <div>
           <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">
-            Step 2.5 — Select Databases
+            Select Database
           </p>
           <h1 className="text-2xl font-bold mb-1">Papers found — choose what to keep</h1>
           <p className="text-gray-400 text-sm">
-            The Innovation Audit already searched every database for this topic. We've pre-selected
-            the most relevant ones below — untick any, or open “Show more databases” to review the rest.
+            {hadPriorSelection
+              ? 'Showing your previously chosen databases and papers — check or uncheck to update, then continue to save changes.'
+              : 'The Innovation Audit already searched every database for this topic. We’ve pre-selected the most relevant ones below — untick any, or open “Show more databases” to review the rest.'}
           </p>
         </div>
 
@@ -383,9 +439,11 @@ export default function DatabaseSelector() {
                 </span>
               ))}
             </div>
-            <button onClick={handleBack} className="text-green-500 hover:text-green-300 text-xs mt-3 transition">
-              ← Edit keywords
-            </button>
+            {!hasStarted && (
+              <button onClick={handleBack} className="text-green-500 hover:text-green-300 text-xs mt-3 transition">
+                ← Edit keywords
+              </button>
+            )}
           </div>
         )}
 
@@ -467,12 +525,14 @@ export default function DatabaseSelector() {
 
         {/* Buttons */}
         <div className="flex gap-3">
-          <button
-            onClick={handleBack}
-            className="flex-1 bg-gray-800 hover:bg-gray-700 text-white text-sm font-medium py-3 rounded-xl transition"
-          >
-            ← Back to Chat
-          </button>
+          {!hasStarted && (
+            <button
+              onClick={handleBack}
+              className="flex-1 bg-gray-800 hover:bg-gray-700 text-white text-sm font-medium py-3 rounded-xl transition"
+            >
+              ← Back to Chat
+            </button>
+          )}
           <button
             onClick={handleConfirm}
             disabled={selectedDatabases.length === 0}

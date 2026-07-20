@@ -2,6 +2,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { getResearch, saveStepData } from '../lib/researchStore'
+import { API_BASE } from '../lib/apiBase'
 
 // ── helpers ──────────────────────────────────────────────────
 
@@ -192,7 +193,7 @@ export default function AuditTrailPage() {
         synthesizer: synthesizer ? JSON.parse(synthesizer) : r?.data?.synthesizer || {},
       }
 
-      const res  = await fetch('http://localhost:8000/quality/run', {
+      const res  = await fetch(`${API_BASE}/quality/run`, {
         method:  'POST',
         headers: { 'Content-Type': 'application/json' },
         body:    JSON.stringify(body),

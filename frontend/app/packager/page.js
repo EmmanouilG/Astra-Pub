@@ -2,7 +2,9 @@
 import { getStepCount } from '../lib/stepRegistry'
 import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
-import { saveStepData, markStepComplete, saveStepReview, getResearch } from '../lib/researchStore'
+import { saveStepData, markStepComplete, saveStepReview, getResearch, clearStale } from '../lib/researchStore'
+import { STEP_LABELS } from '../lib/stepDependencies'
+import { API_BASE } from '../lib/apiBase'
 
 function EditableField({ label, value, onSave, hint, rows = 4, mono = false }) {
   const [editing, setEditing] = useState(false)
@@ -51,7 +53,29 @@ export default function Packager() {
   const [error, setError]         = useState('')
   const [activeTab, setActiveTab] = useState('manuscript')
   const [sections, setSections]   = useState({})
+  const [isRCT, setIsRCT] = useState(false)
+  const [researchTypeKey, setResearchTypeKey] = useState('SYSTEMATIC_REVIEW')
   const [flowNumbers, setFlowNumbers] = useState({ identified: 0, duplicates_removed: 0, screened: 0, excluded_title: 0, full_text: 0, excluded_fulltext: 0, included: 0 })
+  // RCT — planned/target CONSORT flow, carried over from the reporting step
+  const [rctFlowNumbers, setRctFlowNumbers] = useState({
+    assessedEligibility: 0, excludedPreRandomisation: 0, randomised: 0,
+    allocatedIntervention: 0, allocatedComparator: 0,
+    lostFollowUpIntervention: 0, lostFollowUpComparator: 0,
+    analysedIntervention: 0, analysedComparator: 0,
+  })
+  // Cohort Study — STROBE participant flow, carried over from the reporting step
+  const [cohortFlowNumbers, setCohortFlowNumbers] = useState({
+    assessedEligibility: 0, excludedIneligible: 0,
+    enrolledExposed: 0, enrolledUnexposed: 0,
+    lostFollowUpExposed: 0, lostFollowUpUnexposed: 0,
+    analysedExposed: 0, analysedUnexposed: 0,
+  })
+  const isUmbrella = researchTypeKey === 'UMBRELLA_REVIEW'
+  const isScoping = researchTypeKey === 'SCOPING_REVIEW'
+  const isCohort = researchTypeKey === 'COHORT_STUDY'
+  const checklistName = isUmbrella ? 'PRIOR 2022' : isScoping ? 'PRISMA-ScR 2018' : isRCT ? 'CONSORT 2010' : isCohort ? 'STROBE 2007' : 'PRISMA 2020'
+  const checklistShortLabel = isUmbrella ? 'PRIOR' : isScoping ? 'PRISMA-ScR' : isRCT ? 'CONSORT' : isCohort ? 'STROBE' : 'PRISMA'
+  const checklistTotal = isRCT ? 25 : isScoping ? 22 : isCohort ? 22 : 27
   const [coverLetter, setCoverLetter]     = useState('')
   const [targetJournal, setTargetJournal] = useState('')
   const [authorChecklist, setAuthorChecklist] = useState([])
@@ -62,6 +86,7 @@ export default function Packager() {
   const [reviewResult, setReviewResult] = useState(null)
   const [totalSteps, setTotalSteps]     = useState(13)
   const [lastStepNumber, setLastStepNumber] = useState(13)
+  const [staleWarning, setStaleWarning] = useState(null)
   const router = useRouter()
   const hasRun = useRef(false)
 
@@ -72,9 +97,13 @@ export default function Packager() {
     if (id) {
       const r = getResearch(id)
       if (r) {
+        const rIsRCT = r.researchTypeKey === 'RCT'
+        setIsRCT(rIsRCT)
+        setResearchTypeKey(r.researchTypeKey || 'SYSTEMATIC_REVIEW')
         const total = getStepCount(r.researchTypeKey || 'SYSTEMATIC_REVIEW')
         setTotalSteps(total)
         setLastStepNumber(total)
+        if (r.staleSteps?.packager) setStaleWarning(r.staleSteps.packager)
         if (r?.data?.packager) {
           loadData(r.data.packager)
           // Overlay any sections the user wrote in the reporting step
@@ -85,16 +114,23 @@ export default function Packager() {
             }
             if (rep.coverLetter)   setCoverLetter(rep.coverLetter)
             if (rep.targetJournal) setTargetJournal(rep.targetJournal)
-            if (rep.flow) setFlowNumbers(prev => ({
-              ...prev,
-              identified:         rep.flow.identified        || prev.identified,
-              duplicates_removed: rep.flow.duplicatesRemoved || prev.duplicates_removed,
-              screened:           rep.flow.screened          || prev.screened,
-              excluded_title:     rep.flow.excludedAbstract  || prev.excluded_title,
-              full_text:          rep.flow.fullTextAssessed  || prev.full_text,
-              excluded_fulltext:  rep.flow.excludedFullText  || prev.excluded_fulltext,
-              included:           rep.flow.included          || prev.included,
-            }))
+            if (rep.prismaChecklistItems?.length) setAuthorChecklist(rep.prismaChecklistItems)
+            if (rIsRCT) {
+              if (rep.rctFlow) setRctFlowNumbers(prev => ({ ...prev, ...rep.rctFlow }))
+            } else if (r.researchTypeKey === 'COHORT_STUDY') {
+              if (rep.cohortFlow) setCohortFlowNumbers(prev => ({ ...prev, ...rep.cohortFlow }))
+            } else if (rep.flow) {
+              setFlowNumbers(prev => ({
+                ...prev,
+                identified:         rep.flow.identified        || prev.identified,
+                duplicates_removed: rep.flow.duplicatesRemoved || prev.duplicates_removed,
+                screened:           rep.flow.screened          || prev.screened,
+                excluded_title:     rep.flow.excludedAbstract  || prev.excluded_title,
+                full_text:          rep.flow.fullTextAssessed  || prev.full_text,
+                excluded_fulltext:  rep.flow.excludedFullText  || prev.excluded_fulltext,
+                included:           rep.flow.included          || prev.included,
+              }))
+            }
           }
           if (r.reviews?.[total]) setReviewResult(r.reviews[total])
           setLoading(false)
@@ -104,7 +140,9 @@ export default function Packager() {
     }
     const stored = sessionStorage.getItem('final_summary')
     if (!stored) { router.push('/'); return }
-    runPackager(JSON.parse(stored))
+    const fallbackTypeKey = id ? (getResearch(id)?.researchTypeKey || 'SYSTEMATIC_REVIEW') : 'SYSTEMATIC_REVIEW'
+    setResearchTypeKey(fallbackTypeKey)
+    runPackager(JSON.parse(stored), fallbackTypeKey === 'RCT', fallbackTypeKey === 'COHORT_STUDY')
   }, [])
 
   const loadData = (data) => {
@@ -113,10 +151,12 @@ export default function Packager() {
     setAuthorChecklist(data.author_checklist || data.prisma_checklist || [])
     setUserNotes(data.user_notes || '')
     if (data.flow_diagram) setFlowNumbers(prev => ({ ...prev, ...data.flow_diagram }))
+    if (data.checks) setChecks(data.checks)
   }
 
-  const runPackager = async (summary) => {
+  const runPackager = async (summary, rIsRCT = false, rIsCohort = false) => {
     setLoading(true)
+    setIsRCT(rIsRCT)
     try {
       const screening   = sessionStorage.getItem('screening')
       const synthesizer = sessionStorage.getItem('synthesizer')
@@ -125,7 +165,7 @@ export default function Packager() {
       const playbook    = sessionStorage.getItem('playbook')
       const reporting   = sessionStorage.getItem('reporting')
 
-      const res = await fetch('http://localhost:8000/packager/run', {
+      const res = await fetch(`${API_BASE}/packager/run`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -148,16 +188,27 @@ export default function Packager() {
         }
         if (rep.coverLetter)   setCoverLetter(rep.coverLetter)
         if (rep.targetJournal) setTargetJournal(rep.targetJournal)
-        if (rep.flow) setFlowNumbers(prev => ({
-          ...prev,
-          identified:         rep.flow.identified        || prev.identified,
-          duplicates_removed: rep.flow.duplicatesRemoved || prev.duplicates_removed,
-          screened:           rep.flow.screened          || prev.screened,
-          excluded_title:     rep.flow.excludedAbstract  || prev.excluded_title,
-          full_text:          rep.flow.fullTextAssessed  || prev.full_text,
-          excluded_fulltext:  rep.flow.excludedFullText  || prev.excluded_fulltext,
-          included:           rep.flow.included          || prev.included,
-        }))
+        // The PRISMA checklist the researcher actually completed in the
+        // reporting step is saved under prismaChecklistItems — without this,
+        // Step 13 only ever sees the AI draft's (usually empty) checklist,
+        // so the real count never carries forward into review/packaging.
+        if (rep.prismaChecklistItems?.length) setAuthorChecklist(rep.prismaChecklistItems)
+        if (rIsRCT) {
+          if (rep.rctFlow) setRctFlowNumbers(prev => ({ ...prev, ...rep.rctFlow }))
+        } else if (rIsCohort) {
+          if (rep.cohortFlow) setCohortFlowNumbers(prev => ({ ...prev, ...rep.cohortFlow }))
+        } else if (rep.flow) {
+          setFlowNumbers(prev => ({
+            ...prev,
+            identified:         rep.flow.identified        || prev.identified,
+            duplicates_removed: rep.flow.duplicatesRemoved || prev.duplicates_removed,
+            screened:           rep.flow.screened          || prev.screened,
+            excluded_title:     rep.flow.excludedAbstract  || prev.excluded_title,
+            full_text:          rep.flow.fullTextAssessed  || prev.full_text,
+            excluded_fulltext:  rep.flow.excludedFullText  || prev.excluded_fulltext,
+            included:           rep.flow.included          || prev.included,
+          }))
+        }
       }
 
       const id = sessionStorage.getItem('active_research_id')
@@ -171,16 +222,22 @@ export default function Packager() {
         setSections(rep.sections || {})
         setCoverLetter(rep.coverLetter || '')
         setTargetJournal(rep.targetJournal || '')
-        if (rep.flow) setFlowNumbers(prev => ({
-          ...prev,
-          identified:         rep.flow.identified        || 0,
-          duplicates_removed: rep.flow.duplicatesRemoved || 0,
-          screened:           rep.flow.screened          || 0,
-          excluded_title:     rep.flow.excludedAbstract  || 0,
-          full_text:          rep.flow.fullTextAssessed  || 0,
-          excluded_fulltext:  rep.flow.excludedFullText  || 0,
-          included:           rep.flow.included          || 0,
-        }))
+        if (rIsRCT) {
+          if (rep.rctFlow) setRctFlowNumbers(prev => ({ ...prev, ...rep.rctFlow }))
+        } else if (rIsCohort) {
+          if (rep.cohortFlow) setCohortFlowNumbers(prev => ({ ...prev, ...rep.cohortFlow }))
+        } else if (rep.flow) {
+          setFlowNumbers(prev => ({
+            ...prev,
+            identified:         rep.flow.identified        || 0,
+            duplicates_removed: rep.flow.duplicatesRemoved || 0,
+            screened:           rep.flow.screened          || 0,
+            excluded_title:     rep.flow.excludedAbstract  || 0,
+            full_text:          rep.flow.fullTextAssessed  || 0,
+            excluded_fulltext:  rep.flow.excludedFullText  || 0,
+            included:           rep.flow.included          || 0,
+          }))
+        }
       }
       setPackager({})
     }
@@ -190,11 +247,33 @@ export default function Packager() {
   const recordEdit = (field, oldVal, newVal) => setUserEdits(prev => [...prev, { field, oldValue: String(oldVal || '').slice(0,100), newValue: String(newVal || '').slice(0,100), timestamp: new Date().toISOString() }])
   const updateSection = (key, value) => { recordEdit(`section.${key}`, sections[key]?.slice(0,80), value.slice(0,80)); setSections(prev => ({ ...prev, [key]: value })) }
   const updateFlowNumber = (key, value) => { recordEdit(`flow.${key}`, flowNumbers[key], value); setFlowNumbers(prev => ({ ...prev, [key]: value })) }
-  const updateCoverLetter   = (v) => { recordEdit('cover_letter', coverLetter.slice(0,80), v.slice(0,80)); setCoverLetter(v) }
-  const updateTargetJournal = (v) => { recordEdit('target_journal', targetJournal, v); setTargetJournal(v) }
+  const updateRctFlowNumber = (key, value) => { recordEdit(`rctFlow.${key}`, rctFlowNumbers[key], value); setRctFlowNumbers(prev => ({ ...prev, [key]: value })) }
+  const updateCohortFlowNumber = (key, value) => { recordEdit(`cohortFlow.${key}`, cohortFlowNumbers[key], value); setCohortFlowNumbers(prev => ({ ...prev, [key]: value })) }
+  // Cover letter & target journal are authored in Step 12 (reporting) and only carried into Step 13 for
+  // final packaging. Write edits back to the Step 12 record too, so the two never silently diverge.
+  const syncToReporting = (patch) => {
+    const id = sessionStorage.getItem('active_research_id')
+    if (!id) return
+    const r = getResearch(id)
+    if (!r) return
+    saveStepData(id, 'reporting', { ...r.data?.reporting, ...patch })
+  }
+  const updateCoverLetter   = (v) => { recordEdit('cover_letter', coverLetter.slice(0,80), v.slice(0,80)); setCoverLetter(v); syncToReporting({ coverLetter: v }) }
+  const updateTargetJournal = (v) => { recordEdit('target_journal', targetJournal, v); setTargetJournal(v); syncToReporting({ targetJournal: v }) }
   const updateUserNotes     = (v) => { recordEdit('user_notes', userNotes, v); setUserNotes(v) }
 
-  const buildCurrentData = () => ({ ...packager, manuscript_sections: sections, flow_diagram: flowNumbers, cover_letter: coverLetter, target_journal: targetJournal, author_checklist: authorChecklist, user_notes: userNotes, user_edits: userEdits, files: { manuscript: Object.keys(sections).length > 0, flow_diagram: flowNumbers.included > 0, cover_letter: coverLetter.length > 0, author_checklist: authorChecklist.length > 0 } })
+  // Note: flow_diagram here always means the SR/PRISMA shape and
+  // rct_flow_diagram always means the RCT/CONSORT shape — this object is
+  // also what gets cached to localStorage (loadData() restores flow_diagram
+  // into flowNumbers unconditionally), so its keys must stay fixed-meaning.
+  // The download payload picks the correct one via research_type instead —
+  // see downloadFile().
+  const buildCurrentData = () => ({ ...packager, research_type: researchTypeKey, manuscript_sections: sections, flow_diagram: flowNumbers, rct_flow_diagram: rctFlowNumbers, cohort_flow_diagram: cohortFlowNumbers, cover_letter: coverLetter, target_journal: targetJournal, author_checklist: authorChecklist, user_notes: userNotes, user_edits: userEdits, checks, files: { manuscript: Object.keys(sections).length > 0, flow_diagram: isRCT ? rctFlowNumbers.randomised > 0 : isCohort ? (cohortFlowNumbers.enrolledExposed + cohortFlowNumbers.enrolledUnexposed) > 0 : flowNumbers.included > 0, cover_letter: coverLetter.length > 0, author_checklist: authorChecklist.length > 0 } })
+  const dismissStaleWarning = () => {
+    const id = sessionStorage.getItem('active_research_id')
+    if (id) clearStale(id, 'packager')
+    setStaleWarning(null)
+  }
   const saveEdits = () => { const id = sessionStorage.getItem('active_research_id'); if (id) saveStepData(id, 'packager', buildCurrentData()) }
   const toggleCheck = (key) => { setChecks(prev => ({ ...prev, [key]: !prev[key] })); setReviewResult(null) }
   const allChecked  = Object.values(checks).every(Boolean)
@@ -205,9 +284,32 @@ export default function Packager() {
     return Math.abs(afterScreen - flowNumbers.full_text) <= 1 && Math.abs(flowNumbers.full_text - flowNumbers.excluded_fulltext - flowNumbers.included) <= 1
   }
 
+  // RCT — planned/target CONSORT flow consistency (mirrors the reporting step's check)
+  const rctFlowConsistent = () => {
+    const afterExclusion = rctFlowNumbers.assessedEligibility - rctFlowNumbers.excludedPreRandomisation
+    const allocatedTotal  = rctFlowNumbers.allocatedIntervention + rctFlowNumbers.allocatedComparator
+    return afterExclusion >= 0 && allocatedTotal === rctFlowNumbers.randomised &&
+      rctFlowNumbers.analysedIntervention <= rctFlowNumbers.allocatedIntervention - rctFlowNumbers.lostFollowUpIntervention &&
+      rctFlowNumbers.analysedComparator   <= rctFlowNumbers.allocatedComparator   - rctFlowNumbers.lostFollowUpComparator
+  }
+
+  // Cohort Study — STROBE participant flow consistency (mirrors the reporting step's check)
+  const cohortFlowConsistent = () => {
+    const afterExclusion = cohortFlowNumbers.assessedEligibility - cohortFlowNumbers.excludedIneligible
+    const enrolledTotal  = cohortFlowNumbers.enrolledExposed + cohortFlowNumbers.enrolledUnexposed
+    return afterExclusion >= 0 && enrolledTotal === afterExclusion &&
+      cohortFlowNumbers.analysedExposed   <= cohortFlowNumbers.enrolledExposed   - cohortFlowNumbers.lostFollowUpExposed &&
+      cohortFlowNumbers.analysedUnexposed <= cohortFlowNumbers.enrolledUnexposed - cohortFlowNumbers.lostFollowUpUnexposed
+  }
+
   const downloadFile = async (endpoint, filename) => {
     try {
-      const res = await fetch(`http://localhost:8000/packager/${endpoint}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(buildCurrentData()) })
+      // The backend expects flow_diagram in whichever shape research_type
+      // says to render (CONSORT for RCT, PRISMA otherwise) — buildCurrentData()
+      // keeps flow_diagram/rct_flow_diagram as fixed-meaning cache keys, so
+      // override just for this request.
+      const payload = { ...buildCurrentData(), flow_diagram: isRCT ? rctFlowNumbers : isCohort ? cohortFlowNumbers : flowNumbers }
+      const res = await fetch(`${API_BASE}/packager/${endpoint}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const blob = await res.blob(); const url = URL.createObjectURL(blob)
       const a = document.createElement('a'); a.href = url; a.download = filename; a.click(); URL.revokeObjectURL(url)
@@ -218,14 +320,73 @@ export default function Packager() {
     setReviewing(true); saveEdits()
     const id = sessionStorage.getItem('active_research_id'); const r = id ? getResearch(id) : null
     const sectionKeys = Object.keys(sections)
-    const prompt = `You are a strict systematic review methodology expert.
+    const prompt = isRCT ? `You are a strict RCT reporting methodology expert following CONSORT 2010.
+Reviewing Step ${lastStepNumber} (Publication Packager) — assembling the final submission package for an RCT PROTOCOL.
+
+Research Title: ${r?.title || 'Unknown'}
+Target Journal: ${targetJournal || 'Not specified'}
+Manuscript Sections (${sectionKeys.length}): ${sectionKeys.join(', ')}
+
+IMPORTANT CONTEXT: This trial has not been conducted — the flow numbers below are a
+PLANNED/TARGET participant flow (a normal artifact for a protocol submission), not
+actual results. Do not penalise it for being "planned" rather than "actual".
+
+Planned CONSORT Flow:
+- Planned to be assessed for eligibility: ${rctFlowNumbers.assessedEligibility}
+- Planned exclusions before randomisation: ${rctFlowNumbers.excludedPreRandomisation}
+- Planned to be randomised: ${rctFlowNumbers.randomised}
+- Planned allocation — intervention arm: ${rctFlowNumbers.allocatedIntervention}
+- Planned allocation — comparator arm: ${rctFlowNumbers.allocatedComparator}
+- Anticipated loss to follow-up — intervention arm: ${rctFlowNumbers.lostFollowUpIntervention}
+- Anticipated loss to follow-up — comparator arm: ${rctFlowNumbers.lostFollowUpComparator}
+- Planned to be analysed — intervention arm: ${rctFlowNumbers.analysedIntervention}
+- Planned to be analysed — comparator arm: ${rctFlowNumbers.analysedComparator}
+
+Cover Letter: ${coverLetter}
+Author Checklist Items: ${authorChecklist.length} (CONSORT 2010 requires 25)
+User Edits: ${userEdits.length}
+
+Review: Are all required manuscript sections present? Is the planned CONSORT flow arithmetically consistent? Is the cover letter professional? Is the checklist sufficient (25 items)? Any issues that would cause desk rejection at a Q1 journal (e.g. Trials, BMC)?
+
+End with exactly one of:
+VERDICT: APPROVED
+VERDICT: NEEDS WORK` : isCohort ? `You are a strict epidemiologist following STROBE 2007.
+Reviewing Step ${lastStepNumber} (Publication Packager) — assembling the final submission package for a COHORT STUDY.
+
+Research Title: ${r?.title || 'Unknown'}
+Target Journal: ${targetJournal || 'Not specified'}
+Manuscript Sections (${sectionKeys.length}): ${sectionKeys.join(', ')}
+
+IMPORTANT CONTEXT: This is the researcher's OWN observational cohort study — the flow diagram
+tracks participant enrolment into naturally-occurring exposed/unexposed groups, not a literature
+search. Do not evaluate this as a systematic review flow diagram.
+
+STROBE Participant Flow:
+- Assessed for eligibility: ${cohortFlowNumbers.assessedEligibility}
+- Excluded — did not meet eligibility criteria: ${cohortFlowNumbers.excludedIneligible}
+- Enrolled — exposed group: ${cohortFlowNumbers.enrolledExposed}
+- Enrolled — unexposed group: ${cohortFlowNumbers.enrolledUnexposed}
+- Lost to follow-up — exposed group: ${cohortFlowNumbers.lostFollowUpExposed}
+- Lost to follow-up — unexposed group: ${cohortFlowNumbers.lostFollowUpUnexposed}
+- Analysed — exposed group: ${cohortFlowNumbers.analysedExposed}
+- Analysed — unexposed group: ${cohortFlowNumbers.analysedUnexposed}
+
+Cover Letter: ${coverLetter}
+Author Checklist Items: ${authorChecklist.length} (STROBE 2007 requires 22)
+User Edits: ${userEdits.length}
+
+Review: Are all required manuscript sections present? Is the participant flow arithmetically consistent? Is the cover letter professional? Is the checklist sufficient (22 items)? Any issues that would cause desk rejection at a Q1 journal?
+
+End with exactly one of:
+VERDICT: APPROVED
+VERDICT: NEEDS WORK` : `You are a strict ${isUmbrella ? 'umbrella review' : isScoping ? 'scoping review' : 'systematic review'} methodology expert.
 Reviewing Step ${lastStepNumber} (Publication Packager) — assembling the final submission package.
 
 Research Title: ${r?.title || 'Unknown'}
 Target Journal: ${targetJournal || 'Not specified'}
 Manuscript Sections (${sectionKeys.length}): ${sectionKeys.join(', ')}
 
-PRISMA Flow Diagram:
+${checklistShortLabel} Flow Diagram:
 - Identified: ${flowNumbers.identified}
 - Duplicates removed: ${flowNumbers.duplicates_removed}
 - Screened: ${flowNumbers.screened}
@@ -234,19 +395,19 @@ PRISMA Flow Diagram:
 - Excluded (full-text): ${flowNumbers.excluded_fulltext}
 - Included: ${flowNumbers.included}
 
-Cover Letter (first 200 chars): ${coverLetter.slice(0,200)}
-Author Checklist Items: ${authorChecklist.length} (PRISMA 2020 requires 27)
+Cover Letter: ${coverLetter}
+Author Checklist Items: ${authorChecklist.length} (${checklistName} requires ${checklistTotal})
 User Edits: ${userEdits.length}
 
-Review: Are all required manuscript sections present? Are flow diagram numbers consistent? Is the cover letter professional? Is the checklist sufficient (27 items)? Any issues that would cause desk rejection at a Q1 journal?
+Review: Are all required manuscript sections present? Are flow diagram numbers consistent? Is the cover letter professional? Is the checklist sufficient (${checklistTotal} items)? Any issues that would cause desk rejection at a Q1 journal?
 
 End with exactly one of:
 VERDICT: APPROVED
 VERDICT: NEEDS WORK`
     try {
-      const res = await fetch('http://localhost:8000/review/step', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) })
+      const res = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) })
       const data = await res.json()
-      const result = { stepNumber: lastStepNumber, stepLabel: 'Publication Packager', verdict: data.verdict, feedback: data.feedback, userEdits: userEdits.length, timestamp: Date.now() }
+      const result = { stepNumber: lastStepNumber, stepLabel: isRCT ? 'Publication Packager (CONSORT)' : isUmbrella ? 'Publication Packager (PRIOR)' : isScoping ? 'Publication Packager (PRISMA-ScR)' : isCohort ? 'Publication Packager (STROBE)' : 'Publication Packager', verdict: data.verdict, feedback: data.feedback, userEdits: userEdits.length, timestamp: Date.now() }
       setReviewResult(result); if (id) saveStepReview(id, lastStepNumber, result)
     } catch { setReviewResult({ verdict: 'ERROR', feedback: 'Could not connect to API.', timestamp: Date.now() }) }
     setReviewing(false)
@@ -272,8 +433,13 @@ VERDICT: NEEDS WORK`
           <p className="text-gray-400 text-sm">Review and finalise your complete submission package. All edits are recorded. Completing this is the last methodology step — the full Final Review then becomes available.</p>
         </div>
 
+        {staleWarning && <div className="bg-yellow-950/40 border border-yellow-700 rounded-2xl px-5 py-4 flex items-start justify-between gap-4"><p className="text-yellow-300 text-xs leading-relaxed">⚠ {STEP_LABELS[staleWarning.source] || staleWarning.source} was edited after this step was completed — review this step to confirm it's still consistent.</p><button onClick={dismissStaleWarning} className="text-yellow-500 hover:text-yellow-300 text-xs font-medium shrink-0">Dismiss</button></div>}
         {userEdits.length > 0 && <div className="bg-blue-950 border border-blue-800 rounded-xl px-4 py-3 flex items-center justify-between"><p className="text-blue-300 text-xs">✎ {userEdits.length} edit{userEdits.length > 1 ? 's' : ''} recorded</p><button onClick={saveEdits} className="text-blue-400 hover:text-blue-200 text-xs underline transition">Save edits</button></div>}
-        {flowNumbers.identified > 0 && !flowConsistent() && <div className="bg-red-950 border border-red-800 rounded-2xl px-5 py-4"><p className="text-red-400 font-medium text-sm mb-1">⚠ Flow Diagram Numbers Inconsistent</p><p className="text-gray-400 text-xs">Check the Flow Diagram tab — numbers must be mathematically consistent.</p></div>}
+        {isRCT
+          ? rctFlowNumbers.randomised > 0 && !rctFlowConsistent() && <div className="bg-red-950 border border-red-800 rounded-2xl px-5 py-4"><p className="text-red-400 font-medium text-sm mb-1">⚠ Flow Diagram Numbers Inconsistent</p><p className="text-gray-400 text-xs">Check the Flow Diagram tab — numbers must be mathematically consistent.</p></div>
+          : isCohort
+          ? (cohortFlowNumbers.enrolledExposed + cohortFlowNumbers.enrolledUnexposed) > 0 && !cohortFlowConsistent() && <div className="bg-red-950 border border-red-800 rounded-2xl px-5 py-4"><p className="text-red-400 font-medium text-sm mb-1">⚠ Flow Diagram Numbers Inconsistent</p><p className="text-gray-400 text-xs">Check the Flow Diagram tab — numbers must be mathematically consistent.</p></div>
+          : flowNumbers.identified > 0 && !flowConsistent() && <div className="bg-red-950 border border-red-800 rounded-2xl px-5 py-4"><p className="text-red-400 font-medium text-sm mb-1">⚠ Flow Diagram Numbers Inconsistent</p><p className="text-gray-400 text-xs">Check the Flow Diagram tab — numbers must be mathematically consistent.</p></div>}
 
         <div className="flex gap-2 flex-wrap">
           {['manuscript', 'flow diagram', 'cover letter', 'checklist', 'downloads'].map(tab => (
@@ -286,15 +452,77 @@ VERDICT: NEEDS WORK`
             <div className="bg-gray-800 border border-gray-700 rounded-xl px-4 py-3"><p className="text-gray-400 text-xs">Edit each manuscript section directly. Do not remove mandatory sections.</p></div>
             {sectionKeys.length > 0 ? sectionKeys.map(key => (
               <div key={key} className="bg-gray-900 border border-gray-800 rounded-2xl p-5">
-                <EditableField label={key.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase())} value={sections[key]} onSave={v => updateSection(key, v)} hint="Keep it concise and PRISMA 2020 compliant." rows={6} />
+                <EditableField label={key.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase())} value={sections[key]} onSave={v => updateSection(key, v)} hint={`Keep it concise and ${checklistName} compliant.`} rows={6} />
               </div>
             )) : <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 text-center"><p className="text-gray-500 text-sm">No manuscript sections carried over. They are drafted in the previous (reporting) step.</p></div>}
           </div>
         )}
 
-        {activeTab === 'flow diagram' && (
+        {activeTab === 'flow diagram' && isRCT && (
           <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-5">
-            <div><h2 className="text-sm font-medium text-white mb-1">PRISMA 2020 Flow Diagram</h2><p className="text-gray-500 text-xs">Enter actual numbers from your screening process. Must be mathematically consistent.</p></div>
+            <div><h2 className="text-sm font-medium text-white mb-1">CONSORT 2010 Flow Diagram</h2><p className="text-gray-500 text-xs">Planned/target numbers, carried from Step 11 — the trial hasn't been conducted yet. Must be mathematically consistent.</p></div>
+            <div className="space-y-3 border-b border-gray-800 pb-4">
+              <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Enrollment</p>
+              <FlowNumber label="Planned to be assessed for eligibility" value={rctFlowNumbers.assessedEligibility} onChange={v => updateRctFlowNumber('assessedEligibility', v)} />
+              <FlowNumber label="Planned exclusions before randomisation" value={rctFlowNumbers.excludedPreRandomisation} onChange={v => updateRctFlowNumber('excludedPreRandomisation', v)} />
+            </div>
+            <div className="space-y-3 border-b border-gray-800 pb-4">
+              <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Randomisation</p>
+              <FlowNumber label="Planned to be randomised" value={rctFlowNumbers.randomised} onChange={v => updateRctFlowNumber('randomised', v)} hint={`Should equal ${rctFlowNumbers.assessedEligibility - rctFlowNumbers.excludedPreRandomisation}`} />
+            </div>
+            <div className="space-y-3 border-b border-gray-800 pb-4">
+              <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Allocation</p>
+              <FlowNumber label="Planned allocation — intervention arm" value={rctFlowNumbers.allocatedIntervention} onChange={v => updateRctFlowNumber('allocatedIntervention', v)} />
+              <FlowNumber label="Planned allocation — comparator arm" value={rctFlowNumbers.allocatedComparator} onChange={v => updateRctFlowNumber('allocatedComparator', v)} hint={`Both arms should sum to ${rctFlowNumbers.randomised}`} />
+            </div>
+            <div className="space-y-3 border-b border-gray-800 pb-4">
+              <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Follow-Up</p>
+              <FlowNumber label="Anticipated loss to follow-up — intervention arm" value={rctFlowNumbers.lostFollowUpIntervention} onChange={v => updateRctFlowNumber('lostFollowUpIntervention', v)} />
+              <FlowNumber label="Anticipated loss to follow-up — comparator arm" value={rctFlowNumbers.lostFollowUpComparator} onChange={v => updateRctFlowNumber('lostFollowUpComparator', v)} />
+            </div>
+            <div className="space-y-3">
+              <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Analysis</p>
+              <FlowNumber label="Planned to be analysed — intervention arm" value={rctFlowNumbers.analysedIntervention} onChange={v => updateRctFlowNumber('analysedIntervention', v)} hint={`Should be ≤ ${rctFlowNumbers.allocatedIntervention - rctFlowNumbers.lostFollowUpIntervention}`} />
+              <FlowNumber label="Planned to be analysed — comparator arm" value={rctFlowNumbers.analysedComparator} onChange={v => updateRctFlowNumber('analysedComparator', v)} hint={`Should be ≤ ${rctFlowNumbers.allocatedComparator - rctFlowNumbers.lostFollowUpComparator}`} />
+            </div>
+            <div className={`rounded-xl px-4 py-3 text-xs ${rctFlowConsistent() && rctFlowNumbers.randomised > 0 ? 'bg-green-950 border border-green-800 text-green-300' : rctFlowNumbers.randomised === 0 ? 'bg-gray-800 border border-gray-700 text-gray-500' : 'bg-red-950 border border-red-800 text-red-300'}`}>
+              {rctFlowNumbers.randomised === 0 ? 'Enter your planned flow diagram numbers above.' : rctFlowConsistent() ? '✓ Planned flow diagram numbers are mathematically consistent.' : '✕ Numbers are inconsistent — check each stage.'}
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'flow diagram' && isCohort && (
+          <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-5">
+            <div><h2 className="text-sm font-medium text-white mb-1">STROBE 2007 Flow Diagram</h2><p className="text-gray-500 text-xs">Participant flow through eligibility, enrolment into exposed/unexposed groups, follow-up, and analysis. Must be mathematically consistent.</p></div>
+            <div className="space-y-3 border-b border-gray-800 pb-4">
+              <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Eligibility</p>
+              <FlowNumber label="Assessed for eligibility" value={cohortFlowNumbers.assessedEligibility} onChange={v => updateCohortFlowNumber('assessedEligibility', v)} />
+              <FlowNumber label="Excluded — did not meet eligibility criteria" value={cohortFlowNumbers.excludedIneligible} onChange={v => updateCohortFlowNumber('excludedIneligible', v)} />
+            </div>
+            <div className="space-y-3 border-b border-gray-800 pb-4">
+              <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Enrolment</p>
+              <FlowNumber label="Enrolled — exposed group" value={cohortFlowNumbers.enrolledExposed} onChange={v => updateCohortFlowNumber('enrolledExposed', v)} hint={`Both groups should sum to ${cohortFlowNumbers.assessedEligibility - cohortFlowNumbers.excludedIneligible}`} />
+              <FlowNumber label="Enrolled — unexposed group" value={cohortFlowNumbers.enrolledUnexposed} onChange={v => updateCohortFlowNumber('enrolledUnexposed', v)} />
+            </div>
+            <div className="space-y-3 border-b border-gray-800 pb-4">
+              <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Follow-Up</p>
+              <FlowNumber label="Lost to follow-up — exposed group" value={cohortFlowNumbers.lostFollowUpExposed} onChange={v => updateCohortFlowNumber('lostFollowUpExposed', v)} />
+              <FlowNumber label="Lost to follow-up — unexposed group" value={cohortFlowNumbers.lostFollowUpUnexposed} onChange={v => updateCohortFlowNumber('lostFollowUpUnexposed', v)} />
+            </div>
+            <div className="space-y-3">
+              <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Analysis</p>
+              <FlowNumber label="Analysed — exposed group" value={cohortFlowNumbers.analysedExposed} onChange={v => updateCohortFlowNumber('analysedExposed', v)} hint={`Should be ≤ ${cohortFlowNumbers.enrolledExposed - cohortFlowNumbers.lostFollowUpExposed}`} />
+              <FlowNumber label="Analysed — unexposed group" value={cohortFlowNumbers.analysedUnexposed} onChange={v => updateCohortFlowNumber('analysedUnexposed', v)} hint={`Should be ≤ ${cohortFlowNumbers.enrolledUnexposed - cohortFlowNumbers.lostFollowUpUnexposed}`} />
+            </div>
+            <div className={`rounded-xl px-4 py-3 text-xs ${cohortFlowConsistent() && (cohortFlowNumbers.enrolledExposed + cohortFlowNumbers.enrolledUnexposed) > 0 ? 'bg-green-950 border border-green-800 text-green-300' : (cohortFlowNumbers.enrolledExposed + cohortFlowNumbers.enrolledUnexposed) === 0 ? 'bg-gray-800 border border-gray-700 text-gray-500' : 'bg-red-950 border border-red-800 text-red-300'}`}>
+              {(cohortFlowNumbers.enrolledExposed + cohortFlowNumbers.enrolledUnexposed) === 0 ? 'Enter your flow diagram numbers above.' : cohortFlowConsistent() ? '✓ Flow diagram numbers are mathematically consistent.' : '✕ Numbers are inconsistent — check each stage.'}
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'flow diagram' && !isRCT && !isCohort && (
+          <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-5">
+            <div><h2 className="text-sm font-medium text-white mb-1">{checklistName} Flow Diagram</h2><p className="text-gray-500 text-xs">Enter actual numbers from your screening process. Must be mathematically consistent.</p></div>
             <div className="space-y-3 border-b border-gray-800 pb-4">
               <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Stage 1 — Identification</p>
               <FlowNumber label="Records identified across databases" value={flowNumbers.identified} onChange={v => updateFlowNumber('identified', v)} />
@@ -333,10 +561,10 @@ VERDICT: NEEDS WORK`
 
         {activeTab === 'checklist' && (
           <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
-            <div><h2 className="text-sm font-medium text-white mb-1">PRISMA 2020 Author Checklist</h2><p className="text-gray-500 text-xs">{authorChecklist.length} of 27 required items.{authorChecklist.length < 27 ? ` ⚠ ${27 - authorChecklist.length} items missing.` : ''}</p></div>
+            <div><h2 className="text-sm font-medium text-white mb-1">{checklistName} Author Checklist</h2><p className="text-gray-500 text-xs">{authorChecklist.length} of {checklistTotal} required items.{authorChecklist.length < checklistTotal ? ` ⚠ ${checklistTotal - authorChecklist.length} items missing.` : ''}</p></div>
             <div className="space-y-2 max-h-96 overflow-y-auto">
               {authorChecklist.map((item, i) => <div key={i} className="flex gap-3 items-start bg-gray-800 rounded-lg px-3 py-2"><span className="text-green-400 text-xs shrink-0 mt-0.5">✓</span><p className="text-gray-300 text-xs leading-relaxed">{item}</p></div>)}
-              {authorChecklist.length === 0 && <p className="text-gray-600 text-xs italic px-3">No checklist items generated. The PRISMA 27-item checklist is completed in the previous (reporting) step.</p>}
+              {authorChecklist.length === 0 && <p className="text-gray-600 text-xs italic px-3">No checklist items generated. The {checklistName} {checklistTotal}-item checklist is completed in the previous (reporting) step.</p>}
             </div>
           </div>
         )}
@@ -346,9 +574,9 @@ VERDICT: NEEDS WORK`
             <div className="bg-gray-800 border border-gray-700 rounded-xl px-4 py-3"><p className="text-gray-400 text-xs">Save all edits before downloading. Note: the packager download routes are a backend feature still being built — if a download fails, that route is not yet available.</p></div>
             {[
               { label: 'Manuscript (.docx)',         endpoint: 'manuscript',   filename: 'Manuscript.docx',         icon: '📄' },
-              { label: 'PRISMA Flow Diagram (.png)',  endpoint: 'flow_diagram', filename: 'PRISMA_Flow_Diagram.png', icon: '📊' },
+              { label: `${checklistShortLabel} Flow Diagram (.png)`,  endpoint: 'flow_diagram', filename: `${checklistShortLabel}_Flow_Diagram.png`, icon: '📊' },
               { label: 'Cover Letter (.docx)',        endpoint: 'cover_letter', filename: 'Cover_Letter.docx',       icon: '✉️' },
-              { label: 'Author Checklist (.pdf)',     endpoint: 'checklist',    filename: 'PRISMA_Checklist.pdf',    icon: '✅' },
+              { label: 'Author Checklist (.pdf)',     endpoint: 'checklist',    filename: `${checklistShortLabel}_Checklist.pdf`,    icon: '✅' },
             ].map(file => (
               <div key={file.endpoint} className="bg-gray-900 border border-gray-800 rounded-2xl px-5 py-4 flex items-center justify-between gap-4">
                 <div className="flex items-center gap-3"><span className="text-xl">{file.icon}</span><p className="text-white text-sm font-medium">{file.label}</p></div>
@@ -366,9 +594,13 @@ VERDICT: NEEDS WORK`
           <div className="space-y-3">
             {[
               { key: 'manuscriptReviewed', label: `I have reviewed all ${sectionKeys.length} manuscript sections and they accurately represent my research` },
-              { key: 'flowAccurate',       label: 'The PRISMA flow diagram numbers are accurate and reflect the actual screening process' },
+              { key: 'flowAccurate',       label: isRCT
+                  ? 'The planned CONSORT flow diagram numbers are accurate and consistent with my Step 6 sample size'
+                  : isCohort
+                  ? 'The STROBE flow diagram numbers are accurate and reflect the actual enrolment and follow-up'
+                  : `The ${checklistShortLabel} flow diagram numbers are accurate and reflect the actual screening process` },
               { key: 'coverLetterReady',   label: `The cover letter addresses ${targetJournal || 'the target journal'} and explains the contribution` },
-              { key: 'checklistComplete',  label: 'The PRISMA 2020 author checklist is complete and all items are addressed in the manuscript' },
+              { key: 'checklistComplete',  label: `The ${checklistName} author checklist reflects my manuscript's actual coverage — ${authorChecklist.length} of ${checklistTotal} items addressed` },
               { key: 'readyToSubmit',      label: 'I confirm this submission package is complete and ready for peer review at a Q1 Scopus-indexed journal' },
             ].map(item => (
               <div key={item.key} onClick={() => toggleCheck(item.key)} className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition ${checks[item.key] ? 'border-green-700 bg-green-950/40' : 'border-gray-700 bg-gray-800 hover:border-gray-500'}`}>

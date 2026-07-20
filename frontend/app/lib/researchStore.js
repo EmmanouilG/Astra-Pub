@@ -3,6 +3,9 @@
 // 9-step systematic review pipeline — PRISMA 2020 compliant
 // ============================================================
 
+import { STEP_DEPENDENTS_BY_TYPE } from './stepDependencies'
+import { getStepsForType } from './stepRegistry'
+
 const INDEX_KEY = 'astrapub_index'
 
 // ── Review types that REQUIRE PROSPERO ───────────────────────
@@ -28,6 +31,15 @@ export const NO_REGISTRY_TYPES = [
   'INTEGRATIVE_REVIEW',
 ]
 
+// ── Research types that use a CLINICAL TRIAL registry ─────────
+// These are primary studies, not evidence syntheses — PROSPERO/OSF/
+// INPLASY do not apply. CONSORT 2010 Item 23 requires prospective
+// registration in a WHO-recognised trial registry (ClinicalTrials.gov,
+// WHO ICTRP, ISRCTN, EU-CTR, etc.) before enrolment begins.
+export const CLINICAL_TRIAL_REGISTRY_TYPES = [
+  'RCT',
+]
+
 // ── Domain types that shift PROSPERO → alternative registry ──
 // e.g. a systematic review in software engineering ≠ health SR
 export const NON_HEALTH_DOMAINS = [
@@ -43,6 +55,10 @@ export const NON_HEALTH_DOMAINS = [
 // ── Determine registration path for a given review ───────────
 export function getRegistrationPath(researchTypeKey, domainKey) {
   if (!researchTypeKey) return 'unknown'
+
+  // Primary studies (RCTs) never go through PROSPERO — they need a
+  // clinical trial registry instead, regardless of domain.
+  if (CLINICAL_TRIAL_REGISTRY_TYPES.includes(researchTypeKey)) return 'trial_registry'
 
   // Non-health domain overrides PROSPERO requirement
   if (
@@ -237,14 +253,46 @@ export function markStepComplete(id, stepNumber) {
   return updateResearch(id, { completedSteps, currentStep: nextStep })
 }
 
-export function invalidateFromStep(id, stepNumber) {
+// ============================================================
+// SOFT CROSS-STEP STALENESS WARNINGS
+// ============================================================
+// A non-blocking, dismissible flag: when a step is saved, every OTHER step
+// that reads from it (see lib/stepDependencies.js) — and that already has
+// its own saved data — gets flagged so its page can show a "this may need
+// a second look" banner. Nothing is locked or uncompleted.
+
+export function markDependentsStale(id, changedStepKey) {
   const research = getResearch(id)
   if (!research) return null
-  const completedSteps = research.completedSteps.filter(s => s < stepNumber)
-  const reviews = Object.fromEntries(
-    Object.entries(research.reviews).filter(([k]) => Number(k) < stepNumber)
-  )
-  return updateResearch(id, { completedSteps, currentStep: stepNumber, reviews })
+  const typeMap = STEP_DEPENDENTS_BY_TYPE[research.researchTypeKey] || STEP_DEPENDENTS_BY_TYPE.SYSTEMATIC_REVIEW
+  const dependents = typeMap[changedStepKey] || []
+  if (dependents.length === 0) return research
+
+  const staleSteps = { ...(research.staleSteps || {}) }
+  let changed = false
+  dependents.forEach(depKey => {
+    // Only worth flagging if that step has already been started/saved —
+    // nothing to "review" in a step the researcher hasn't reached yet.
+    if (research.data?.[depKey]) {
+      staleSteps[depKey] = { source: changedStepKey, at: Date.now() }
+      changed = true
+    }
+  })
+  if (!changed) return research
+
+  const updated = { ...research, staleSteps }
+  localStorage.setItem(researchKey(id), JSON.stringify(updated))
+  return updated
+}
+
+export function clearStale(id, stepKey) {
+  const research = getResearch(id)
+  if (!research?.staleSteps?.[stepKey]) return research
+  const staleSteps = { ...research.staleSteps }
+  delete staleSteps[stepKey]
+  const updated = { ...research, staleSteps }
+  localStorage.setItem(researchKey(id), JSON.stringify(updated))
+  return updated
 }
 
 export function renameResearch(id, newTitle) {
@@ -261,369 +309,192 @@ export function deleteResearch(id) {
   saveIndex(getIndex().filter(i => i !== id))
 }
 
-// ============================================================
-// STEP DEFINITIONS — 9 steps, PRISMA 2020 order
-// ============================================================
-
-export const STEPS = [
-  {
-    number:      1,
-    key:         'setup',
-    label:       'Research Setup',
-    path:        '/setup',
-    description: 'Define your research title, type, domain, and framework',
-    verify: (data) => {
-      const d = data.setup
-      if (!d) return { complete: false, missing: ['Research setup not completed'] }
-      const missing = []
-      if (!d.title)           missing.push('Research title is required')
-      if (!d.researchType)    missing.push('Review type not selected (e.g. Systematic Review)')
-      if (!d.domain)          missing.push('Research domain not selected (e.g. Computer Science)')
-      if (!d.framework)       missing.push('Framework not selected (e.g. MSc Thesis, Publication)')
-      return { complete: missing.length === 0, missing }
-    }
-  },
-  {
-    number:      2,
-    key:         'pico',
-    label:       'Research Question & PICO',
-    path:        '/pico',
-    description: 'Define Population, Intervention, Comparison, Outcome and your research question',
-    verify: (data) => {
-      const d = data.pico
-      if (!d) return { complete: false, missing: ['PICO not defined'] }
-      const missing = []
-      if (!d.population)        missing.push('P — Population not defined')
-      if (!d.intervention)      missing.push('I — Intervention/Exposure not defined')
-      if (!d.outcome)           missing.push('O — Outcome not defined')
-      if (!d.researchQuestion)  missing.push('Research question not generated')
-      return { complete: missing.length === 0, missing }
-    }
-  },
-  {
-    number:      3,
-    key:         'registration',
-    label:       'Protocol Registration',
-    path:        '/registration',
-    description: 'Register your protocol on PROSPERO, OSF, or INPLASY before searching',
-    verify: (data, researchTypeKey, domainKey) => {
-      const path = getRegistrationPath(researchTypeKey, domainKey)
-
-      // Auto-pass if registration not applicable
-      if (path === 'none') {
-        return {
-          complete:      true,
-          notApplicable: true,
-          skipReason:    getRegistrationSkipReason(researchTypeKey, domainKey),
-          missing:       []
-        }
-      }
-
-      const d = data.registration
-      if (!d) return { complete: false, missing: ['Protocol registration not completed'] }
-
-      // Skipped with justification is acceptable
-      if (d.skipped && d.justification?.length >= 50) return { complete: true, missing: [] }
-
-      const missing = []
-      if (path === 'prospero') {
-        if (!d.registrationNumber && !d.justification)
-          missing.push('Provide PROSPERO registration number (CRD...) or a written justification')
-      } else if (path === 'alternative') {
-        if (!d.registryName && !d.registrationNumber && !d.justification)
-          missing.push('Provide OSF/INPLASY registration details or a written justification')
-      }
-
-      return { complete: missing.length === 0, missing }
-    }
-  },
-  {
-    number:      4,
-    key:         'search',
-    label:       'Search Strategy',
-    path:        '/search',
-    description: 'Define keywords, databases, and boolean search strings',
-    verify: (data) => {
-      const d = data.search
-      if (!d) return { complete: false, missing: ['Search strategy not defined'] }
-      const missing = []
-      if (!d.keywords?.length)     missing.push('At least 3 keywords required')
-      if (!d.databases?.length)    missing.push('At least 2 databases required (PRISMA 2020)')
-      if (!d.searchStrings || Object.keys(d.searchStrings).length < 2)
-        missing.push('Boolean search strings required for at least 2 databases')
-      return { complete: missing.length === 0, missing }
-    }
-  },
-  {
-    number:      5,
-    key:         'literature',
-    label:       'Literature Search & Deduplication',
-    path:        '/literature',
-    description: 'Run searches, import results, and remove duplicate records',
-    verify: (data) => {
-      const d = data.literature
-      if (!d) return { complete: false, missing: ['Literature search not recorded'] }
-      const missing = []
-      if (!d.totalIdentified || d.totalIdentified === 0)
-        missing.push('Total records identified must be recorded')
-      if (d.duplicatesRemoved === undefined || d.duplicatesRemoved === null)
-        missing.push('Duplicates removed count must be recorded')
-      return { complete: missing.length === 0, missing }
-    }
-  },
-  {
-    number:      6,
-    key:         'screening',
-    label:       'Screening & Eligibility',
-    path:        '/screening',
-    description: 'Title/abstract screening, full-text review, inclusion/exclusion criteria',
-    verify: (data) => {
-      const d = data.screening
-      if (!d) return { complete: false, missing: ['Screening not completed'] }
-      const missing = []
-      if (!d.inclusionCriteria?.length)  missing.push('Inclusion criteria not defined')
-      if (!d.exclusionCriteria?.length)  missing.push('Exclusion criteria not defined')
-      if (d.titleAbstractScreened === undefined)
-        missing.push('Title/abstract screening count not recorded')
-      if (d.fullTextAssessed === undefined)
-        missing.push('Full-text assessed count not recorded')
-      if (d.finalIncluded === undefined || d.finalIncluded === null)
-        missing.push('Final included studies count not recorded')
-      return { complete: missing.length === 0, missing }
-    }
-  },
-  {
-    number:      7,
-    key:         'quality',
-    label:       'Quality Assessment',
-    path:        '/quality',
-    description: 'Assess risk of bias and quality of included studies',
-    verify: (data) => {
-      const d = data.quality
-      if (!d) return { complete: false, missing: ['Quality assessment not completed'] }
-      const missing = []
-      if (!d.tool)              missing.push('Quality assessment tool not selected (e.g. ROB-2, CASP)')
-      if (!d.summary)           missing.push('Quality assessment summary not provided')
-      if (!d.overallJudgement)  missing.push('Overall quality judgement not recorded')
-      return { complete: missing.length === 0, missing }
-    }
-  },
-  {
-    number:      8,
-    key:         'extraction',
-    label:       'Data Extraction & Synthesis',
-    path:        '/extraction',
-    description: 'Extract data from included studies and synthesise findings',
-    verify: (data) => {
-      const d = data.extraction
-      if (!d) return { complete: false, missing: ['Data extraction not completed'] }
-      const missing = []
-      if (!d.synthesisMethod)   missing.push('Synthesis method not selected (e.g. narrative, meta-analysis)')
-      if (!d.extractionFields?.length)
-        missing.push('Data extraction fields not defined')
-      if (!d.findings)          missing.push('Synthesis findings not recorded')
-      return { complete: missing.length === 0, missing }
-    }
-  },
-  {
-    number:      9,
-    key:         'reporting',
-    label:       'Reporting & Publication',
-    path:        '/reporting',
-    description: 'PRISMA flow diagram, manuscript, cover letter, and submission package',
-    verify: (data) => {
-      const d = data.reporting
-      if (!d) return { complete: false, missing: ['Reporting not completed'] }
-      const missing = []
-      if (!d.prismaFlowComplete)    missing.push('PRISMA flow diagram not completed')
-      if (!d.manuscriptSections?.length)
-        missing.push('Manuscript sections not generated')
-      if (!d.coverLetter)           missing.push('Cover letter not written')
-      if (!d.prismaChecklistItems?.length)
-        missing.push('PRISMA 2020 checklist not completed')
-      return { complete: missing.length === 0, missing }
-    }
-  },
-]
-
-// ============================================================
-// HELPERS
-// ============================================================
-
-export function getStep(stepNumber) {
-  return STEPS.find(s => s.number === stepNumber) || null
-}
-
-export function verifyStep(research, stepNumber) {
-  const step = getStep(stepNumber)
-  if (!step) return { complete: false, missing: ['Unknown step'] }
-  return step.verify(research.data, research.researchTypeKey, research.domainKey)
-}
-
-export function getStepsWithStatus(research) {
-  return STEPS.map(step => {
-    const verification = verifyStep(research, step.number)
-    const isCompleted  = research.completedSteps.includes(step.number)
-    const isNA         = verification.notApplicable === true
-
-    const previousSteps   = STEPS.filter(s => s.number < step.number)
-    const allPreviousDone = previousSteps.every(s => {
-      const prev = verifyStep(research, s.number)
-      return research.completedSteps.includes(s.number) || prev.notApplicable
-    })
-
-    let status = 'locked'
-    if (isNA)             status = 'notApplicable'
-    else if (isCompleted) status = 'completed'
-    else if (allPreviousDone) status = 'current'
-
-    return {
-      ...step,
-      status,
-      verification,
-      isClickable: isCompleted || isNA || allPreviousDone,
-      lastReview:  research.reviews?.[step.number] || null,
-    }
-  })
-}
-
-// ============================================================
-// CLAUDE REVIEW PROMPTS
-// ============================================================
-
-export function buildReviewPrompt(research, stepNumber) {
-  const step = getStep(stepNumber)
-  if (!step) return null
-
-  const stepData = research.data[step.key]
-  const regPath  = getRegistrationPath(research.researchTypeKey, research.domainKey)
-
-  const base = `You are a strict systematic review methodology expert following PRISMA 2020.
-You are reviewing Step ${stepNumber} (${step.label}) of a systematic review.
-
-Research Title: ${research.title}
-Review Type: ${research.researchTypeKey || 'Not selected'}
-Domain: ${research.domainKey || 'Not selected'}
-Framework: ${research.data?.select?.framework_label || 'Not selected'}
-
-Rules:
-- Be honest and precise. Flag anything that violates PRISMA 2020.
-- Clearly state what is STRONG, what NEEDS IMPROVEMENT, and what is MISSING.
-- Mark mandatory PRISMA 2020 items as BLOCKING if missing.
-- The researcher has final say but must address BLOCKING items.
-- End with exactly one of: VERDICT: APPROVED or VERDICT: NEEDS WORK`
-
-  const prompts = {
-    setup: `${base}
-
-STEP 1 — RESEARCH SETUP
-Data: ${JSON.stringify(stepData, null, 2)}
-
-Check:
-1. Is the review type appropriate and clearly defined?
-2. Is the domain correctly identified?
-3. Is the framework appropriate for this context?
-4. Is the title specific enough for a systematic review?`,
-
-    pico: `${base}
-
-STEP 2 — RESEARCH QUESTION & PICO
-Data: ${JSON.stringify(stepData, null, 2)}
-
-Check per PRISMA 2020:
-1. P — Is the population specific and operationalizable?
-2. I — Is the intervention/exposure clearly defined?
-3. C — Is the comparison defined (or is absence justified)?
-4. O — Are primary and secondary outcomes specific and measurable?
-5. Is the research question clearly derived from PICO and answerable by a systematic review?`,
-
-    registration: `${base}
-
-STEP 3 — PROTOCOL REGISTRATION
-Registration path for this review: ${regPath}
-Data: ${JSON.stringify(stepData, null, 2)}
-
-Check:
-1. If PROSPERO: does the registration number follow CRD format? Was it registered BEFORE the search?
-2. If alternative registry (OSF/INPLASY): is the registration valid and linked?
-3. If skipped: is the written justification academically acceptable?
-4. PRISMA 2020 Item 2 requires prospective registration — flag retrospective registration.`,
-
-    search: `${base}
-
-STEP 4 — SEARCH STRATEGY
-Data: ${JSON.stringify(stepData, null, 2)}
-
-Check per PRISMA 2020:
-1. Are at least 2 databases covered?
-2. Do search strings use MeSH/controlled vocabulary + free text + Boolean operators?
-3. Are the keywords comprehensive and derived from the PICO?
-4. Are date ranges, language filters, and other limits documented?`,
-
-    literature: `${base}
-
-STEP 5 — LITERATURE SEARCH & DEDUPLICATION
-Data: ${JSON.stringify(stepData, null, 2)}
-
-Check per PRISMA 2020:
-1. Are the total records identified across all databases recorded?
-2. Is the deduplication method described?
-3. Are the counts mathematically consistent?
-4. Were automation tools used? If so, are they documented?`,
-
-    screening: `${base}
-
-STEP 6 — SCREENING & ELIGIBILITY
-Data: ${JSON.stringify(stepData, null, 2)}
-
-Check per PRISMA 2020:
-1. Are inclusion criteria specific and based on PICO?
-2. Are exclusion criteria justified and non-overlapping with inclusion?
-3. Were title/abstract and full-text screening done in two separate stages?
-4. Is the number of excluded studies recorded with reasons?
-5. Single reviewer limitation: is it acknowledged and justified (thesis context)?`,
-
-    quality: `${base}
-
-STEP 7 — QUALITY ASSESSMENT
-Data: ${JSON.stringify(stepData, null, 2)}
-
-Check per PRISMA 2020:
-1. Is the quality assessment tool appropriate for the included study designs?
-   (RCTs → ROB-2, observational → ROBINS-I, qualitative → CASP)
-2. Is risk of bias assessed at the study level and outcome level?
-3. Is the overall quality judgement documented?
-4. Are high-risk studies handled appropriately in the synthesis?`,
-
-    extraction: `${base}
-
-STEP 8 — DATA EXTRACTION & SYNTHESIS
-Data: ${JSON.stringify(stepData, null, 2)}
-
-Check per PRISMA 2020:
-1. Are data extraction fields defined and consistent across studies?
-2. Is the synthesis method appropriate for the data type and research question?
-3. If meta-analysis: is heterogeneity (I²) assessed and reported?
-4. If narrative synthesis: is the structure systematic and transparent?
-5. Are the findings clearly linked to the research question?`,
-
-    reporting: `${base}
-
-STEP 9 — REPORTING & PUBLICATION
-Data: ${JSON.stringify(stepData, null, 2)}
-
-Check per PRISMA 2020:
-1. Is the PRISMA flow diagram complete with all four stages and correct counts?
-2. Does the manuscript include all 27 PRISMA 2020 checklist items?
-3. Is the cover letter professional and journal-appropriate?
-4. Are all limitations (including single reviewer) disclosed?
-5. Overall: is this package ready for submission to a peer-reviewed journal?`,
-  }
-
-  return prompts[step.key] || `${base}\n\nStep data:\n${JSON.stringify(stepData, null, 2)}`
+// Look up a step's number by its registry key, for the given research type.
+// Lets prompts reference "(Step N)" accurately instead of hardcoding numbers
+// that only hold for one research type's step count/ordering.
+function stepNumberFor(researchTypeKey, key) {
+  const step = getStepsForType(researchTypeKey).find(s => s.key === key)
+  return step ? step.number : '?'
 }
 
 export function buildFinalReviewPrompt(research) {
+  if (research.researchTypeKey === 'RCT') {
+    return `You are a strict RCT reporting methodology expert following CONSORT 2010.
+You are conducting a FINAL review of a complete RCT protocol pipeline.
+
+Research Title: ${research.title}
+Review Type: ${research.researchTypeKey}
+Domain: ${research.domainKey}
+
+All step data:
+${JSON.stringify(research.data, null, 2)}
+
+IMPORTANT CONTEXT: This trial has not been conducted yet — steps 1-10 are
+protocol design (PICO, eligibility, interventions, outcomes, sample size,
+randomisation, blinding, analysis plan) and steps 11-13 assemble the
+CONSORT-structured reporting artifacts for that protocol. The Step 11 flow
+diagram numbers are a PLANNED/TARGET participant flow, not actual trial
+results — do not penalise it for being "planned" rather than "actual".
+
+Your task:
+1. Check consistency across ALL steps — do they tell a coherent trial protocol?
+2. Check the PICO/trial objectives (Step 1) match the eligibility criteria (Step 3), interventions (Step 4), and outcomes (Step 5).
+3. Check the sample size calculation (Step 6) is consistent with the planned CONSORT flow diagram (Step 11) — does the target randomised total match?
+4. Check the randomisation and allocation concealment (Steps 7-8) are consistent with the blinding plan (Step 9).
+5. Check the statistical analysis plan (Step 10) matches the outcomes defined in Step 5.
+6. Check for any contradictions between steps.
+7. List any CONSORT 2010 items still not addressed.
+8. Check all limitations are properly disclosed.
+
+End with exactly one of:
+VERDICT: READY FOR SUBMISSION
+VERDICT: NOT YET READY
+
+If NOT YET READY, list exactly what must be fixed before submission.`
+  }
+
+  if (research.researchTypeKey === 'META_ANALYSIS') {
+    const s = (key) => stepNumberFor('META_ANALYSIS', key)
+    return `You are a strict meta-analysis methodology expert following PRISMA 2020 and MOOSE.
+You are conducting a FINAL review of a complete meta-analysis pipeline.
+
+Research Title: ${research.title}
+Review Type: ${research.researchTypeKey}
+Domain: ${research.domainKey}
+Framework: ${research.data?.select?.framework_label}
+
+All step data:
+${JSON.stringify(research.data, null, 2)}
+
+Your task:
+1. Check consistency across ALL steps — do they tell a coherent research story?
+2. Check PICO (Step ${s('research_question')}) matches the search keywords (Step ${s('search_strategy')}) and screening criteria (Steps ${s('screen_title_abstract')}-${s('screen_full_text')}).
+3. Check the number of studies extracted (Step ${s('extraction')}) and assessed for risk of bias (Step ${s('risk_of_bias')}) matches the final included count from screening (Step ${s('screen_full_text')}) — flag any discrepancy explicitly, it invalidates the pooled result.
+4. Check the statistical pooling method (Step ${s('pooling')}) is appropriate for the effect measure and data type actually extracted (e.g. rate/count data needs a rate-based model, not a continuous-outcome model).
+5. Check heterogeneity (Step ${s('heterogeneity')}: I², Cochran's Q, tau²) is actually computed and reported, not merely projected.
+6. Check publication bias assessment (Step ${s('publication_bias')}: funnel plot, Egger's test) is only claimed as complete when the included study count supports it (funnel plot/Egger's test require a substantial number of studies, typically ≥10, to be interpretable).
+7. Check PRISMA flow diagram counts (Step ${s('flow_diagram')}) are consistent with Steps ${s('screen_title_abstract')}-${s('screen_full_text')}.
+8. Check for any contradictions between steps.
+9. List any PRISMA 2020 or MOOSE items still not addressed.
+10. Check all limitations are properly disclosed, including any gap between studies screened-in and studies actually analysed.
+
+End with exactly one of:
+VERDICT: READY FOR SUBMISSION
+VERDICT: NOT YET READY
+
+If NOT YET READY, list exactly what must be fixed before submission.`
+  }
+
+  if (research.researchTypeKey === 'SCOPING_REVIEW') {
+    const s = (key) => stepNumberFor('SCOPING_REVIEW', key)
+    return `You are a strict scoping review methodology expert following PRISMA-ScR 2018.
+You are conducting a FINAL review of a complete scoping review pipeline.
+
+Research Title: ${research.title}
+Review Type: ${research.researchTypeKey}
+Domain: ${research.domainKey}
+Framework: ${research.data?.select?.framework_label}
+
+All step data:
+${JSON.stringify(research.data, null, 2)}
+
+IMPORTANT CONTEXT: A scoping review maps the breadth of evidence on a topic —
+it does NOT include a quality/risk-of-bias assessment step, and this is
+correct per PRISMA-ScR methodology, not a missing step. Do not penalise the
+absence of risk-of-bias assessment; instead check that its absence is
+explicitly justified in the manuscript.
+
+Your task:
+1. Check consistency across ALL steps — do they tell a coherent research story?
+2. Check the research question (Step ${s('research_question')}, PCC framework) matches the search keywords (Step ${s('search_strategy')}) and screening criteria (Steps ${s('screen_title_abstract')}-${s('screen_full_text')}).
+3. Check the search strategy is appropriately broad and exhaustive for a scoping review (wider than a systematic review would use).
+4. Check data charting (Step ${s('charting')}) captures key characteristics consistently across all charted sources, and confirm no quality/risk-of-bias appraisal was inappropriately introduced.
+5. Check the collation/summary (Step ${s('synthesis')}) maps the evidence (thematic/narrative) rather than attempting quantitative pooling.
+6. Check the PRISMA-ScR flow diagram counts (Step ${s('flow_diagram')}) are consistent with Steps ${s('screen_title_abstract')}-${s('screen_full_text')}.
+7. Check for any contradictions between steps.
+8. List any PRISMA-ScR 2018 (22-item) checklist items still not addressed.
+9. Check all limitations are properly disclosed, including the deliberate absence of quality appraisal being explained as a methodological choice, not an oversight.
+
+End with exactly one of:
+VERDICT: READY FOR SUBMISSION
+VERDICT: NOT YET READY
+
+If NOT YET READY, list exactly what must be fixed before submission.`
+  }
+
+  if (research.researchTypeKey === 'UMBRELLA_REVIEW') {
+    const s = (key) => stepNumberFor('UMBRELLA_REVIEW', key)
+    return `You are a strict umbrella review methodology expert following PRIOR 2022.
+You are conducting a FINAL review of a complete umbrella review (review of reviews) pipeline.
+
+Research Title: ${research.title}
+Review Type: ${research.researchTypeKey}
+Domain: ${research.domainKey}
+Framework: ${research.data?.select?.framework_label}
+
+All step data:
+${JSON.stringify(research.data, null, 2)}
+
+IMPORTANT CONTEXT: An umbrella review synthesises existing systematic reviews
+and meta-analyses, not primary studies — eligibility, extraction, and quality
+assessment all operate at the review level, not the primary-study level.
+
+Your task:
+1. Check consistency across ALL steps — do they tell a coherent research story?
+2. Check the research question (Step ${s('research_question')}) explicitly targets existing systematic reviews/meta-analyses, and that eligibility criteria (Steps ${s('screen_title_abstract')}-${s('screen_full_text')}) restrict inclusion to review-level evidence.
+3. Check quality assessment (Step ${s('quality_amstar')}) uses AMSTAR 2 applied to every included review, with an overall confidence rating per review.
+4. Check data extraction (Step ${s('extraction')}) is at the review level (PICO of each included review, number of primary studies, total participants, effect estimates) and consistent with the count of reviews included at screening.
+5. Check overlap assessment (Step ${s('overlap')}) reports corrected covered area (CCA) and categorises overlap (slight/moderate/high/very high), with implications for interpretation discussed.
+6. Check the synthesis (Step ${s('synthesis')}) applies GRADE to assess certainty of evidence per outcome, and that high primary-study overlap is handled appropriately.
+7. Check the PRIOR 2022 flow diagram counts (Step ${s('flow_diagram')}) are consistent with Steps ${s('screen_title_abstract')}-${s('screen_full_text')}.
+8. Check for any contradictions between steps.
+9. List any PRIOR 2022 checklist items still not addressed.
+10. Check all limitations are properly disclosed, including overlap and quality of included reviews.
+
+End with exactly one of:
+VERDICT: READY FOR SUBMISSION
+VERDICT: NOT YET READY
+
+If NOT YET READY, list exactly what must be fixed before submission.`
+  }
+
+  if (research.researchTypeKey === 'COHORT_STUDY') {
+    const s = (key) => stepNumberFor('COHORT_STUDY', key)
+    return `You are a strict cohort study methodology expert following STROBE 2007.
+You are conducting a FINAL review of a complete cohort study protocol pipeline.
+
+Research Title: ${research.title}
+Review Type: ${research.researchTypeKey}
+Domain: ${research.domainKey}
+Framework: ${research.data?.select?.framework_label}
+
+All step data:
+${JSON.stringify(research.data, null, 2)}
+
+IMPORTANT CONTEXT: A cohort study is an observational design — exposure is
+observed, not assigned, and there is no randomisation or database search/
+screening pipeline (unlike the review-type research). Do not check for
+search strategy or screening steps; they do not exist for this design.
+
+Your task:
+1. Check consistency across ALL steps — do they tell a coherent research story?
+2. Check the research question/objectives (Step ${s('research_question')}) match the study design and setting (Step ${s('study_design')}) — prospective vs retrospective, follow-up period.
+3. Check participant eligibility and recruitment (Step ${s('participants')}) is consistent with the exposure definition (Step ${s('exposure')}) and outcome definition (Step ${s('outcomes')}).
+4. Check confounders (Step ${s('confounders')}) are identified with a stated control method (multivariable regression, propensity score, stratification), and that residual confounding is acknowledged.
+5. Check the statistical methods (Step ${s('statistical_methods')}) are appropriate for cohort data (e.g. Cox regression, logistic regression, Poisson) and include the confounders from Step ${s('confounders')}.
+6. Check bias assessment (Step ${s('bias')}) covers selection, information, and confounding bias, with direction/magnitude discussed.
+7. Check the STROBE flow diagram and results (Step ${s('results_followup')}) are consistent with the participant counts from Step ${s('participants')}.
+8. Check for any contradictions between steps.
+9. List any STROBE 2007 (22-item) checklist items still not addressed.
+10. Check all limitations are properly disclosed, including selection bias, information bias, and residual confounding.
+
+End with exactly one of:
+VERDICT: READY FOR SUBMISSION
+VERDICT: NOT YET READY
+
+If NOT YET READY, list exactly what must be fixed before submission.`
+  }
+
   return `You are a strict systematic review methodology expert.
 You are conducting a FINAL review of a complete systematic review pipeline.
 

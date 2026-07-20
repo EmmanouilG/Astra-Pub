@@ -23,6 +23,15 @@ PUBMED_SEARCH_URL  = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi
 PUBMED_FETCH_URL   = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi"
 SEMANTIC_SEARCH_URL = "https://api.semanticscholar.org/graph/v1/paper/search"
 
+# Maps a paper's display "source" label (set by database_search.py) back to
+# the database id used in summary["suggested_databases"], so results can be
+# checked against the dialogue LLM's domain-relevance judgement.
+SOURCE_LABEL_TO_DB_ID = {
+    "PubMed": "pubmed", "Semantic Scholar": "semantic_scholar", "Scopus": "scopus",
+    "Cochrane Library": "cochrane", "OpenAlex": "openalex", "Europe PMC": "europe_pmc",
+    "ERIC": "eric", "arXiv": "arxiv",
+}
+
 
 # ============================================================
 # STEP 1: PUBMED SEARCH
@@ -102,20 +111,44 @@ def search_pubmed(keywords: List[str], max_results: int = 10) -> List[Dict]:
 
 
 def _parse_pubmed_xml(xml_text: str) -> List[Dict]:
-    """Parses PubMed XML response to extract titles, abstracts, years."""
+    """
+    Parses PubMed XML response to extract titles, abstracts, years.
+
+    Extracts per-article, from within each <PubmedArticle> block, rather
+    than taking three separate whole-document regex passes and zipping
+    them by position — structured abstracts (multiple <AbstractText>
+    segments per article, e.g. BACKGROUND/METHODS/RESULTS/CONCLUSIONS) or
+    an article with no abstract at all would otherwise shift every
+    subsequent article's abstract out of alignment.
+    """
     papers = []
 
-    titles    = re.findall(r'<ArticleTitle>(.*?)</ArticleTitle>', xml_text, re.DOTALL)
-    abstracts = re.findall(r'<AbstractText.*?>(.*?)</AbstractText>',    xml_text, re.DOTALL)
-    years     = re.findall(r'<PubDate>.*?<Year>(\d{4})</Year>.*?</PubDate>', xml_text, re.DOTALL)
+    articles = re.findall(r'<PubmedArticle>.*?</PubmedArticle>', xml_text, re.DOTALL)
 
-    for i, title in enumerate(titles):
-        papers.append({
-            "title":    re.sub(r'<.*?>', '', title).strip(),
-            "abstract": re.sub(r'<.*?>', '', abstracts[i]).strip() if i < len(abstracts) else "",
-            "year":     years[i] if i < len(years) else "N/A",
-            "source":   "PubMed"
-        })
+    for article_xml in articles:
+        title_match = re.search(r'<ArticleTitle>(.*?)</ArticleTitle>', article_xml, re.DOTALL)
+        title = re.sub(r'<.*?>', '', title_match.group(1)).strip() if title_match else ""
+
+        abstract_parts = re.findall(r'<AbstractText([^>]*)>(.*?)</AbstractText>', article_xml, re.DOTALL)
+        pieces = []
+        for attrs, text in abstract_parts:
+            clean_text = re.sub(r'<.*?>', '', text).strip()
+            if not clean_text:
+                continue
+            label_match = re.search(r'Label="([^"]*)"', attrs)
+            pieces.append(f"{label_match.group(1)}: {clean_text}" if label_match else clean_text)
+        abstract = " ".join(pieces)
+
+        year_match = re.search(r'<PubDate>.*?<Year>(\d{4})</Year>', article_xml, re.DOTALL)
+        year = year_match.group(1) if year_match else "N/A"
+
+        if title:
+            papers.append({
+                "title":    title,
+                "abstract": abstract,
+                "year":     year,
+                "source":   "PubMed"
+            })
 
     return papers
 
@@ -326,14 +359,39 @@ def run_innovation_audit(summary: Dict, selected_databases: List[str] = None) ->
     if failed_databases:
         print(f"  ⚠️  Failed (not just empty — the request itself failed): {', '.join(failed_databases)}")
 
-    # Analyse with Claude
+    # Score using only papers from databases the dialogue LLM judged relevant
+    # to this research's domain (summary["suggested_databases"]) — e.g. for a
+    # medical topic, arXiv/ERIC results are cross-disciplinary noise that
+    # would otherwise dilute the innovation score with off-topic papers.
+    # Nothing is discarded: off-domain papers are kept in the result under
+    # "other_domain_papers" for full visibility, just excluded from scoring.
+    suggested_dbs = summary.get("suggested_databases") or []
+    if suggested_dbs:
+        relevant_papers = [p for p in unique_papers
+                            if SOURCE_LABEL_TO_DB_ID.get(p.get("source")) in suggested_dbs]
+        other_papers = [p for p in unique_papers
+                         if SOURCE_LABEL_TO_DB_ID.get(p.get("source")) not in suggested_dbs]
+    else:
+        # No domain judgement available (e.g. older saved research) — don't
+        # filter anything rather than risk excluding everything.
+        relevant_papers, other_papers = unique_papers, []
+
+    # Analyse with Claude — score, "what already exists", and innovation
+    # fields are all reasoned from relevant-domain papers only.
     print("\n\U0001f50d Analysing innovation...")
-    audit_result = analyse_innovation(summary, unique_papers)
+    audit_result = analyse_innovation(summary, relevant_papers or unique_papers)
+
+    # _raw_papers feeds the Database Selector, Evidence Gatekeeper, and
+    # Excel/RIS exports downstream — restore the FULL set (relevant + other)
+    # there so off-domain papers stay fully visible and exportable; only the
+    # score/narrative above is scoped to relevant-domain papers.
+    audit_result["_raw_papers"] = unique_papers
 
     # Add databases searched to result
     audit_result["databases_searched"] = selected_databases
     audit_result["database_breakdown"] = sources
     audit_result["failed_databases"] = failed_databases
+    audit_result["other_domain_papers"] = other_papers
 
     # Print results
     print(f"\n{'='*60}")

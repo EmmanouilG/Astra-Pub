@@ -2,6 +2,51 @@
 import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { saveStepData, markStepComplete, getResearch } from '../lib/researchStore'
+import { API_BASE } from '../lib/apiBase'
+
+// ── Read-only view — shown once methodology work has started ──
+function DialogueView({ dialogue, onContinue }) {
+  const sum = dialogue.summary || {}
+  return (
+    <main className="min-h-screen bg-gray-950 text-white px-4 py-10">
+      <div className="max-w-2xl mx-auto space-y-6">
+        <div>
+          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 1 — Dialogue</p>
+          <h1 className="text-2xl font-bold mb-1">Research idea &amp; keywords</h1>
+          <p className="text-gray-400 text-sm">
+            👁 Viewing your finalized dialogue — methodology work has already started, so this is a read-only record.
+          </p>
+        </div>
+        <div className="bg-green-900 border border-green-700 rounded-2xl px-5 py-4 text-sm space-y-3">
+          <div>
+            <p className="text-green-500 text-xs mb-0.5">Title</p>
+            <p className="text-white text-sm font-medium">{sum.title}</p>
+          </div>
+          {(dialogue.keywords || sum.keywords || []).length > 0 && (
+            <div>
+              <p className="text-green-500 text-xs mb-1">Keywords</p>
+              <div className="flex flex-wrap gap-1.5">
+                {(dialogue.keywords || sum.keywords || []).map((kw, i) => (
+                  <span key={i} className="bg-green-800 text-green-200 text-xs px-2 py-0.5 rounded-lg">{kw}</span>
+                ))}
+              </div>
+            </div>
+          )}
+          {sum.goal && (
+            <div>
+              <p className="text-green-500 text-xs mb-0.5">Goal</p>
+              <p className="text-gray-300 text-xs leading-relaxed">{sum.goal}</p>
+            </div>
+          )}
+        </div>
+        <button onClick={onContinue}
+          className="w-full bg-blue-600 hover:bg-blue-500 text-white font-medium py-3 rounded-xl text-sm transition">
+          → View Audit Results
+        </button>
+      </div>
+    </main>
+  )
+}
 
 // ── Keyword chips — defined OUTSIDE Chat to prevent focus loss on re-render ──
 const KeywordChips = ({
@@ -100,6 +145,7 @@ export default function Chat() {
   const [editableKeywords, setEditableKeywords] = useState([])
   const [newKeyword, setNewKeyword]             = useState('')
   const [showKeywordInput, setShowKeywordInput] = useState(false)
+  const [viewData, setViewData]                 = useState(null)
 
   const [failureContext, setFailureContext]     = useState(null)
   const [activeTab, setActiveTab]               = useState('refine')
@@ -122,6 +168,18 @@ export default function Chat() {
   const topRef          = useRef(null)
 
   useEffect(() => {
+    const id = sessionStorage.getItem('active_research_id')
+    const r  = id ? getResearch(id) : null
+    const started = (r?.completedSteps?.length || 0) > 0
+    // Once methodology work has started, this is a record, not a live
+    // flow — show the finalized dialogue from durable storage instead of
+    // requiring session-only sessionStorage.dialogue (which won't survive
+    // a fresh browser session) or re-entering the chat interface.
+    if (started && r?.data?.dialogue) {
+      setViewData(r.data.dialogue)
+      return
+    }
+
     const failureStored = sessionStorage.getItem('audit_failure')
     if (failureStored) {
       const ctx = JSON.parse(failureStored)
@@ -226,17 +284,20 @@ export default function Chat() {
   const removeKeyword       = (i) => setEditableKeywords(prev => prev.filter((_, idx) => idx !== i))
   const removeRefineKeyword = (i) => setRefineKeywords(prev => prev.filter((_, idx) => idx !== i))
 
+  // Prepend (not append): every downstream database search only uses a prefix of this
+  // list (top 3-5 keywords depending on database). Appending would silently place a
+  // manually-added keyword past every cutoff, so it would never actually be searched.
   const addKeyword = () => {
     const trimmed = newKeyword.trim()
     if (!trimmed) { setShowKeywordInput(false); return }
-    if (!editableKeywords.includes(trimmed)) setEditableKeywords(prev => [...prev, trimmed])
+    if (!editableKeywords.includes(trimmed)) setEditableKeywords(prev => [trimmed, ...prev])
     setNewKeyword('')
     setShowKeywordInput(false)
   }
   const addRefineKeyword = () => {
     const trimmed = refineNewKeyword.trim()
     if (!trimmed) { setRefineShowInput(false); return }
-    if (!refineKeywords.includes(trimmed)) setRefineKeywords(prev => [...prev, trimmed])
+    if (!refineKeywords.includes(trimmed)) setRefineKeywords(prev => [trimmed, ...prev])
     setRefineNewKeyword('')
     setRefineShowInput(false)
   }
@@ -257,7 +318,7 @@ export default function Chat() {
     setMessages(prev => [...prev, { role: 'user', text: userText }])
     setLoading(true)
     try {
-      const res = await fetch('http://localhost:8000/dialogue/continue', {
+      const res = await fetch(`${API_BASE}/dialogue/continue`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ messages: dialogueMessages, user_reply: userText })
       })
@@ -283,7 +344,7 @@ export default function Chat() {
     setRefineMessages(prev => [...prev, { role: 'user', text: userText }])
     setRefineLoading(true)
     try {
-      const res = await fetch('http://localhost:8000/dialogue/continue', {
+      const res = await fetch(`${API_BASE}/dialogue/continue`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ messages: refineDialogue, user_reply: userText })
       })
@@ -342,6 +403,8 @@ export default function Chat() {
   }
 
   // ── Render ────────────────────────────────────────────────────
+  if (viewData) return <DialogueView dialogue={viewData} onContinue={() => router.push('/audit')} />
+
   return (
     <main className="min-h-screen bg-gray-950 text-white flex flex-col">
 

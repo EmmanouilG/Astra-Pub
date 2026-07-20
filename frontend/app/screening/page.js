@@ -6,8 +6,23 @@ import {
   saveStepData,
   markStepComplete,
   saveStepReview,
+  markDependentsStale,
+  clearStale,
 } from '../lib/researchStore'
-import { getTypeMeta } from '../lib/stepRegistry'
+import { getTypeMeta, getStepCount, getStepsForType } from '../lib/stepRegistry'
+import { STEP_LABELS } from '../lib/stepDependencies'
+import { API_BASE } from '../lib/apiBase'
+
+// Which step numbers this page (/screening) actually covers, per research type.
+// Systematic Review has 3 (title/abstract, resolve conflicts, full-text);
+// Meta-Analysis / Scoping Review / Umbrella Review have only 2 — their
+// "step 7" is an unrelated step on a different page (extraction/quality),
+// so it must never be auto-completed from here.
+function getScreeningStepNumbers(researchTypeKey) {
+  const steps = getStepsForType(researchTypeKey || 'SYSTEMATIC_REVIEW')
+  const nums = steps.filter(s => s.page === '/screening').map(s => s.number)
+  return nums.length ? nums : [5, 6, 7]
+}
 
 function EditableList({ label, items, onSave, addLabel, hint }) {
   const [editing, setEditing] = useState(false)
@@ -96,6 +111,8 @@ function CountField({ label, value, onChange, hint, warning }) {
 
 export default function ScreeningPage() {
   const [research, setResearch]           = useState(null)
+  const [totalSteps, setTotalSteps]       = useState(13)
+  const [activeStepNumber, setActiveStepNumber] = useState(5)
 
   // Criteria (pre-populated from PICO if available)
   const [inclusionCriteria, setInclusionCriteria] = useState([])
@@ -127,6 +144,7 @@ export default function ScreeningPage() {
   const [reviewing, setReviewing]   = useState(false)
   const [reviewResult, setReviewResult] = useState(null)
   const [activeTab, setActiveTab]   = useState('criteria')
+  const [staleWarning, setStaleWarning] = useState(null)
 
   const router = useRouter()
   const hasRun = useRef(false)
@@ -141,6 +159,11 @@ export default function ScreeningPage() {
     const r = getResearch(id)
     if (!r) { router.push('/'); return }
     setResearch(r)
+    setTotalSteps(getStepCount(r.researchTypeKey || 'SYSTEMATIC_REVIEW'))
+    const screeningSteps = getScreeningStepNumbers(r.researchTypeKey)
+    const clickedStep = parseInt(sessionStorage.getItem('active_step_number'), 10)
+    if (screeningSteps.includes(clickedStep)) setActiveStepNumber(clickedStep)
+    if (r.staleSteps?.screening) setStaleWarning(r.staleSteps.screening)
 
     // Restore saved screening data
     if (r.data?.screening) {
@@ -156,6 +179,7 @@ export default function ScreeningPage() {
       setScreeningTool(d.screeningTool || '')
       setSingleReviewer(d.singleReviewer ?? true)
       setNotes(d.notes || '')
+      if (d.checks) setChecks(d.checks)
       if (r.reviews?.[5]) setReviewResult(r.reviews[5])
       return
     }
@@ -215,9 +239,17 @@ export default function ScreeningPage() {
       screeningTool,
       singleReviewer,
       notes,
+      checks,
     }
     saveStepData(id, 'screening', data)
+    markDependentsStale(id, 'screening')
     sessionStorage.setItem('screening', JSON.stringify(data))
+  }
+
+  const dismissStaleWarning = () => {
+    const id = sessionStorage.getItem('active_research_id')
+    if (id) clearStale(id, 'screening')
+    setStaleWarning(null)
   }
 
   const toggleCheck = (key) => {
@@ -240,9 +272,20 @@ export default function ScreeningPage() {
     const id = sessionStorage.getItem('active_research_id')
     const r  = id ? getResearch(id) : null
 
-    const prompt = `You are a strict systematic review methodology expert following PRISMA 2020.
-Reviewing the Screening cluster (Steps 5-7: title/abstract screening, reviewer-conflict
-handling, and full-text screening).
+    const screeningSteps = getScreeningStepNumbers(r?.researchTypeKey)
+    const screeningStepsRangeLabel = screeningSteps.length === 3
+      ? `Steps ${screeningSteps[0]}-${screeningSteps[2]}`
+      : `Steps ${screeningSteps[0]}-${screeningSteps[1]}`
+    const reviewChecklistName = getTypeMeta(r?.researchTypeKey)?.checklist || 'PRISMA 2020'
+    const isPrisma2020Family = reviewChecklistName.startsWith('PRISMA 2020')
+    const isScoping = r?.researchTypeKey === 'SCOPING_REVIEW'
+    const criteriaBasisLabel = isScoping ? 'PCC framework' : 'PICO'
+    const exclusionReasonsRequirement = isPrisma2020Family
+      ? `${reviewChecklistName} Item 17`
+      : `${reviewChecklistName}'s exclusion-reporting requirement`
+
+    const prompt = `You are a strict systematic review methodology expert following ${reviewChecklistName}.
+Reviewing the Screening cluster (${screeningStepsRangeLabel}: title/abstract screening${screeningSteps.length === 3 ? ', reviewer-conflict handling,' : ' and'} full-text screening).
 
 Research Title : ${r?.title || 'Unknown'}
 Review Type    : ${getTypeMeta(r?.researchTypeKey)?.label || 'Unknown'}
@@ -269,13 +312,13 @@ Single reviewer: ${singleReviewer ? 'Yes (limitation must be disclosed)' : 'No (
 
 Notes: ${notes || 'None'}
 
-Check per PRISMA 2020:
-1. Are inclusion criteria specific, operationalizable, and based on PICO?
+Check per ${reviewChecklistName}:
+1. Are inclusion criteria specific, operationalizable, and based on ${criteriaBasisLabel}?
 2. Are exclusion criteria justified and non-overlapping with inclusion?
 3. Were title/abstract and full-text screening done as two separate stages?
 4. Reviewer conflicts: if dual screening, how were conflicts resolved? If single reviewer,
    is the limitation explicitly acknowledged?
-5. Are reasons for full-text exclusion recorded? (PRISMA 2020 Item 17)
+5. Are reasons for full-text exclusion recorded? (${exclusionReasonsRequirement})
 6. Are the screening flow numbers mathematically consistent?
 7. Is the final number of included studies plausible for this review type?
 
@@ -284,25 +327,23 @@ VERDICT: APPROVED
 VERDICT: NEEDS WORK`
 
     try {
-      const res = await fetch('http://localhost:8000/review/step', {
+      const res = await fetch(`${API_BASE}/review/step`, {
         method:  'POST',
         headers: { 'Content-Type': 'application/json' },
         body:    JSON.stringify({ prompt })
       })
       const data   = await res.json()
       const result = {
-        stepNumber: 5,
-        stepLabel:  'Screening (Steps 5-7)',
+        stepNumber: screeningSteps[0],
+        stepLabel:  `Screening (${screeningStepsRangeLabel})`,
         verdict:    data.verdict,
         feedback:   data.feedback,
         timestamp:  Date.now(),
       }
       setReviewResult(result)
-      // One review covers all three screening steps — record under each slot
+      // One review covers every screening step this research type has — record under each slot
       if (id) {
-        saveStepReview(id, 5, result)
-        saveStepReview(id, 6, result)
-        saveStepReview(id, 7, result)
+        screeningSteps.forEach(n => saveStepReview(id, n, result))
       }
     } catch {
       setReviewResult({ verdict: 'ERROR', feedback: 'Could not connect to API.', timestamp: Date.now() })
@@ -310,31 +351,48 @@ VERDICT: NEEDS WORK`
     setReviewing(false)
   }
 
-  // ── User's own action: complete the screening cluster (steps 5,6,7) ──
+  // ── User's own action: complete the screening cluster for this research's type ──
   const confirmComplete = () => {
     saveData()
     const id = sessionStorage.getItem('active_research_id')
     if (id) {
-      markStepComplete(id, 5)
-      markStepComplete(id, 6)
-      markStepComplete(id, 7)
+      getScreeningStepNumbers(research?.researchTypeKey).forEach(n => markStepComplete(id, n))
     }
     router.push('/playbook')
   }
+
+  const screeningStepNumbers = getScreeningStepNumbers(research?.researchTypeKey)
+  const screeningStepsLabel = screeningStepNumbers.length === 3
+    ? `steps ${screeningStepNumbers[0]}, ${screeningStepNumbers[1]}, and ${screeningStepNumbers[2]}`
+    : `steps ${screeningStepNumbers[0]} and ${screeningStepNumbers[1]}`
+  const flowDiagramLabel = `${getTypeMeta(research?.researchTypeKey)?.checklist || 'PRISMA 2020'} flow diagram`
+  const displayChecklistName = getTypeMeta(research?.researchTypeKey)?.checklist || 'PRISMA 2020'
+  const displayExclusionReasonsRequirement = displayChecklistName.startsWith('PRISMA 2020')
+    ? `${displayChecklistName} Item 17`
+    : `${displayChecklistName}'s exclusion-reporting requirement`
 
   return (
     <main className="min-h-screen bg-gray-950 text-white px-4 py-10">
       <div className="max-w-2xl mx-auto space-y-6">
 
         <div>
-          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Steps 5–7 of 14</p>
+          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step {activeStepNumber} of {totalSteps}</p>
           <h1 className="text-2xl font-bold mb-1">Screening &amp; Eligibility</h1>
           <p className="text-gray-400 text-sm">
             Define your eligibility criteria, apply them in two stages (title/abstract then full-text),
             handle reviewer conflicts (or disclose the single-reviewer limitation), and record the counts
-            for your PRISMA flow diagram. Completing this covers steps 5, 6, and 7.
+            for your {flowDiagramLabel}. Completing this covers {screeningStepsLabel}.
           </p>
         </div>
+
+        {staleWarning && (
+          <div className="bg-yellow-950/40 border border-yellow-700 rounded-2xl px-5 py-4 flex items-start justify-between gap-4">
+            <p className="text-yellow-300 text-xs leading-relaxed">
+              ⚠ {STEP_LABELS[staleWarning.source] || staleWarning.source} was edited after this step was completed — review this step to confirm it's still consistent.
+            </p>
+            <button onClick={dismissStaleWarning} className="text-yellow-500 hover:text-yellow-300 text-xs font-medium shrink-0">Dismiss</button>
+          </div>
+        )}
 
         {/* Tabs */}
         <div className="flex gap-2 flex-wrap">
@@ -353,7 +411,7 @@ VERDICT: NEEDS WORK`
           <div className="space-y-5">
             <div className="bg-blue-950 border border-blue-800 rounded-xl px-4 py-3">
               <p className="text-blue-300 text-xs leading-relaxed">
-                ✦ Criteria are pre-populated from your PICO (Step 1). Review and edit them —
+                ✦ Criteria are pre-populated from your {research?.researchTypeKey === 'SCOPING_REVIEW' ? 'PCC framework' : 'PICO'} (Step 1). Review and edit them —
                 they must be specific enough to apply to any candidate study.
               </p>
             </div>
@@ -408,13 +466,13 @@ VERDICT: NEEDS WORK`
                 {singleReviewer && (
                   <p className="text-yellow-400 text-xs mt-2">
                     ⚠ Single-reviewer screening is a limitation that must be disclosed in your manuscript
-                    (this is step 6 — resolve reviewer conflicts / disclose the limitation).
+                    {screeningStepNumbers.length === 3 ? ' (this is step 6 — resolve reviewer conflicts / disclose the limitation).' : '.'}
                   </p>
                 )}
                 {!singleReviewer && (
                   <p className="text-green-400 text-xs mt-2">
                     ✓ Dual screening — record how conflicts were resolved and report inter-rater reliability
-                    (this is step 6 — resolve reviewer conflicts).
+                    {screeningStepNumbers.length === 3 ? ' (this is step 6 — resolve reviewer conflicts).' : '.'}
                   </p>
                 )}
               </div>
@@ -427,7 +485,7 @@ VERDICT: NEEDS WORK`
           <div className="space-y-5">
             <div className="bg-gray-800 border border-gray-700 rounded-xl px-4 py-3">
               <p className="text-gray-400 text-xs leading-relaxed">
-                These counts feed directly into your PRISMA flow diagram. They must be
+                These counts feed directly into your {flowDiagramLabel}. They must be
                 mathematically consistent across all stages.
               </p>
             </div>
@@ -516,7 +574,7 @@ VERDICT: NEEDS WORK`
           <div className="space-y-4">
             <div className="bg-gray-800 border border-gray-700 rounded-xl px-4 py-3">
               <p className="text-gray-400 text-xs leading-relaxed">
-                PRISMA 2020 Item 17 requires you to report the reasons for excluding
+                {displayExclusionReasonsRequirement} requires you to report the reasons for excluding
                 full-text articles. List each reason used during your full-text review.
               </p>
             </div>
@@ -543,7 +601,7 @@ VERDICT: NEEDS WORK`
         {hasMinData && (
           <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
             <div>
-              <h2 className="text-sm font-medium text-white mb-1">Steps 5–7 — Researcher Checklist</h2>
+              <h2 className="text-sm font-medium text-white mb-1">Step {activeStepNumber} — Researcher Checklist</h2>
               <p className="text-gray-500 text-xs">Confirm each item. You can optionally request review and complete when ready.</p>
             </div>
             <div className="space-y-3">
@@ -551,10 +609,10 @@ VERDICT: NEEDS WORK`
                 { key: 'criteriaReviewed',       label: `I have reviewed all ${inclusionCriteria.length} inclusion and ${exclusionCriteria.length} exclusion criteria — they are specific and operationalizable` },
                 { key: 'titleAbstractDone',       label: `Title/abstract screening is complete — ${titleAbstractScreened} screened, ${titleAbstractExcluded} excluded, ${afterTitleAbstract} to full-text` },
                 { key: 'fullTextDone',            label: `Full-text review is complete — ${fullTextAssessed} assessed, ${fullTextExcluded} excluded, ${finalIncluded} included` },
-                { key: 'reasonsRecorded',         label: `Reasons for full-text exclusion are recorded (${exclusionReasons.length} reasons) per PRISMA 2020 Item 17` },
+                { key: 'reasonsRecorded',         label: `Reasons for full-text exclusion are recorded (${exclusionReasons.length} reasons) per ${displayExclusionReasonsRequirement}` },
                 { key: 'limitationAcknowledged',  label: singleReviewer
-                    ? 'I acknowledge the single-reviewer limitation and will disclose it in my manuscript (step 6)'
-                    : 'Dual screening was conducted — conflicts resolved and inter-rater reliability will be reported (step 6)' },
+                    ? `I acknowledge the single-reviewer limitation and will disclose it in my manuscript${screeningStepNumbers.length === 3 ? ' (step 6)' : ''}`
+                    : `Dual screening was conducted — conflicts resolved and inter-rater reliability will be reported${screeningStepNumbers.length === 3 ? ' (step 6)' : ''}` },
               ].map(item => (
                 <div key={item.key} onClick={() => toggleCheck(item.key)}
                   className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition ${
@@ -582,7 +640,7 @@ VERDICT: NEEDS WORK`
             'bg-red-950/40 border-red-800'
           }`}>
             <div className="flex items-center justify-between">
-              <p className="text-sm font-medium text-white">Claude Review — Steps 5–7</p>
+              <p className="text-sm font-medium text-white">Claude Review — Step {activeStepNumber}</p>
               <span className={`text-xs font-bold px-3 py-1 rounded-full ${
                 reviewResult.verdict === 'APPROVED'   ? 'bg-green-800 text-green-200' :
                 reviewResult.verdict === 'NEEDS WORK' ? 'bg-yellow-800 text-yellow-200' :
@@ -606,7 +664,7 @@ VERDICT: NEEDS WORK`
             </button>
             <button onClick={confirmComplete}
               className="flex-1 bg-green-600 hover:bg-green-500 text-white text-sm font-medium py-3 rounded-xl transition">
-              ✓ Verify &amp; Complete Steps 5–7
+              ✓ Verify &amp; Complete Step {activeStepNumber}
             </button>
           </div>
         )}

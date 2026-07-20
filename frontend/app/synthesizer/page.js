@@ -1,8 +1,20 @@
 'use client'
-import { getStepCount, getTypeMeta } from '../lib/stepRegistry'
+import { getStepCount, getTypeMeta, getStepsForType } from '../lib/stepRegistry'
 import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { saveStepData, markStepComplete, saveStepReview, getResearch } from '../lib/researchStore'
+import { API_BASE } from '../lib/apiBase'
+
+// Which step numbers this page (/synthesizer) covers, per research type.
+// SR & Umbrella Review: 1 step (synthesis). Scoping Review & Cohort Study:
+// 1 step (their own single synthesis/stats step). Meta-Analysis: 3 steps
+// (statistical pooling, heterogeneity, publication bias) — all handled by
+// this one page, so completing it must mark all three, not just one.
+function getSynthesizerStepNumbers(researchTypeKey) {
+  const steps = getStepsForType(researchTypeKey || 'SYSTEMATIC_REVIEW')
+  const nums = steps.filter(s => s.page === '/synthesizer').map(s => s.number)
+  return nums.length ? nums : [10]
+}
 
 function EditableField({ label, value, onSave, hint, mono = false }) {
   const [editing, setEditing] = useState(false)
@@ -35,6 +47,8 @@ function EditableField({ label, value, onSave, hint, mono = false }) {
   )
 }
 
+const itemText = (item) => typeof item === 'string' ? item : (item?.item ?? String(item))
+
 function EditableList({ label, items, onSave, addLabel }) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft]     = useState([...items])
@@ -52,7 +66,7 @@ function EditableList({ label, items, onSave, addLabel }) {
         <div className="space-y-2 bg-gray-800 rounded-xl p-4">
           {draft.map((item, i) => (
             <div key={i} className="flex gap-2 items-start">
-              <p className="flex-1 text-gray-200 text-xs leading-relaxed bg-gray-700 rounded-lg px-3 py-2">{item}</p>
+              <p className="flex-1 text-gray-200 text-xs leading-relaxed bg-gray-700 rounded-lg px-3 py-2">{itemText(item)}</p>
               <button onClick={() => remove(i)} className="text-red-500 hover:text-red-300 text-xs mt-1.5 shrink-0">✕</button>
             </div>
           ))}
@@ -71,7 +85,7 @@ function EditableList({ label, items, onSave, addLabel }) {
           {items.map((item, i) => (
             <div key={i} className="flex gap-2 items-start bg-gray-800 rounded-lg px-3 py-2">
               <span className="text-gray-600 text-xs shrink-0 mt-0.5">{i + 1}.</span>
-              <p className="text-gray-300 text-xs leading-relaxed">{item}</p>
+              <p className="text-gray-300 text-xs leading-relaxed">{itemText(item)}</p>
             </div>
           ))}
           {items.length === 0 && <p className="text-gray-600 text-xs italic px-3">None defined</p>}
@@ -101,6 +115,7 @@ export default function Synthesizer() {
     preRegistered:   false,
   })
   const [totalSteps, setTotalSteps]     = useState(13)
+  const [synthStepNumbers, setSynthStepNumbers] = useState([10])
   const [reviewing, setReviewing]       = useState(false)
   const [reviewResult, setReviewResult] = useState(null)
   const router = useRouter()
@@ -113,9 +128,11 @@ export default function Synthesizer() {
     if (id) {
       const r = getResearch(id)
       if (r) setTotalSteps(getStepCount(r.researchTypeKey || 'SYSTEMATIC_REVIEW'))
+      if (r) setSynthStepNumbers(getSynthesizerStepNumbers(r.researchTypeKey))
       if (r?.data?.synthesizer) {
         loadData(r.data.synthesizer)
-        if (r.reviews?.[10]) setReviewResult(r.reviews[10])
+        const synthSteps = getSynthesizerStepNumbers(r.researchTypeKey)
+        if (r.reviews?.[synthSteps[0]]) setReviewResult(r.reviews[synthSteps[0]])
         setLoading(false)
         return
       }
@@ -135,6 +152,7 @@ export default function Synthesizer() {
     setRCode(data.r_code_template || '')
     setReportingChecklist(data.reporting_checklist || [])
     setUserNotes(data.user_notes || '')
+    if (data.checks) setChecks(data.checks)
   }
 
   const runSynthesizer = async (summary) => {
@@ -143,7 +161,7 @@ export default function Synthesizer() {
       const screening     = sessionStorage.getItem('screening')
       const playbook      = sessionStorage.getItem('playbook')
       const screeningData = screening ? JSON.parse(screening) : {}
-      const res = await fetch('http://localhost:8000/synthesizer/run', {
+      const res = await fetch(`${API_BASE}/synthesizer/run`, {
         method:  'POST',
         headers: { 'Content-Type': 'application/json' },
         body:    JSON.stringify({
@@ -194,6 +212,7 @@ export default function Synthesizer() {
     reporting_checklist: reportingChecklist,
     user_notes:          userNotes,
     user_edits:          userEdits,
+    checks,
   })
 
   const saveEdits   = () => { const id = sessionStorage.getItem('active_research_id'); if (id) saveStepData(id, 'synthesizer', buildCurrentData()) }
@@ -207,15 +226,24 @@ export default function Synthesizer() {
     saveEdits()
     const id = sessionStorage.getItem('active_research_id')
     const r  = id ? getResearch(id) : null
-    const prompt = `You are a strict systematic review methodology expert.
-Reviewing Step 10 (Synthesise Results / Statistical Synthesizer).
+    const synthStepNumbers = getSynthesizerStepNumbers(r?.researchTypeKey)
+    const synthStepsLabel = synthStepNumbers.length === 1
+      ? `Step ${synthStepNumbers[0]}`
+      : `Steps ${synthStepNumbers[0]}-${synthStepNumbers[synthStepNumbers.length - 1]}`
+    const isCohortS = r?.researchTypeKey === 'COHORT_STUDY'
+    const expertFramingS = isCohortS
+      ? 'a strict epidemiologist following STROBE 2007'
+      : `a strict ${(getTypeMeta(r?.researchTypeKey)?.label || 'systematic review').toLowerCase()} methodology expert`
+
+    const prompt = `You are ${expertFramingS}.
+Reviewing ${synthStepsLabel} (Synthesise Results / Statistical Synthesizer).
 
 Research Title: ${r?.title || 'Unknown'}
 Primary Analysis Method: ${primaryMethod}
 Rationale: ${rationale}
 Key Tests (${keyTests.length}): ${keyTests.join(', ')}
-R Code (first 300 chars): ${rCode.slice(0,300)}
-Reporting Checklist (${reportingChecklist.length} items)
+R Code: ${rCode}
+Reporting Checklist (${reportingChecklist.length}): ${reportingChecklist.map(itemText).join(', ')}
 User Notes: ${userNotes || 'None'}
 User Edits: ${userEdits.length}
 
@@ -225,15 +253,15 @@ End with exactly one of:
 VERDICT: APPROVED
 VERDICT: NEEDS WORK`
     try {
-      const res = await fetch('http://localhost:8000/review/step', {
+      const res = await fetch(`${API_BASE}/review/step`, {
         method:  'POST',
         headers: { 'Content-Type': 'application/json' },
         body:    JSON.stringify({ prompt })
       })
       const data   = await res.json()
-      const result = { stepNumber: 10, stepLabel: 'Synthesise Results', verdict: data.verdict, feedback: data.feedback, userEdits: userEdits.length, timestamp: Date.now() }
+      const result = { stepNumber: synthStepNumbers[0], stepLabel: 'Synthesise Results', verdict: data.verdict, feedback: data.feedback, userEdits: userEdits.length, timestamp: Date.now() }
       setReviewResult(result)
-      if (id) saveStepReview(id, 10, result)
+      if (id) synthStepNumbers.forEach(n => saveStepReview(id, n, result))
     } catch {
       setReviewResult({ verdict: 'ERROR', feedback: 'Could not connect to API.', timestamp: Date.now() })
     }
@@ -243,7 +271,11 @@ VERDICT: NEEDS WORK`
   const confirmComplete = () => {
     const finalData = buildCurrentData()
     const id = sessionStorage.getItem('active_research_id')
-    if (id) { saveStepData(id, 'synthesizer', finalData); markStepComplete(id, 10) }
+    const r  = id ? getResearch(id) : null
+    if (id) {
+      saveStepData(id, 'synthesizer', finalData)
+      getSynthesizerStepNumbers(r?.researchTypeKey).forEach(n => markStepComplete(id, n))
+    }
     sessionStorage.setItem('synthesizer', JSON.stringify(finalData))
     router.push('/playbook')
   }
@@ -267,7 +299,9 @@ VERDICT: NEEDS WORK`
       <div className="max-w-2xl mx-auto space-y-6">
 
         <div>
-          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 10 of {totalSteps}</p>
+          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">
+            {synthStepNumbers.length === 1 ? `Step ${synthStepNumbers[0]}` : `Steps ${synthStepNumbers[0]}-${synthStepNumbers[synthStepNumbers.length - 1]}`} of {totalSteps}
+          </p>
           <h1 className="text-2xl font-bold mb-1">Synthesise Results</h1>
           <p className="text-gray-400 text-sm">Review and confirm your analysis plan before seeing any results. All edits are recorded in your audit trail.</p>
         </div>
@@ -326,7 +360,7 @@ VERDICT: NEEDS WORK`
 
         <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
           <div>
-            <h2 className="text-sm font-medium text-white mb-1">Step 10 — Researcher Checklist</h2>
+            <h2 className="text-sm font-medium text-white mb-1">{synthStepNumbers.length === 1 ? `Step ${synthStepNumbers[0]}` : `Steps ${synthStepNumbers[0]}-${synthStepNumbers[synthStepNumbers.length - 1]}`} — Researcher Checklist</h2>
             <p className="text-gray-500 text-xs">Confirm each item. You can optionally request review and complete when ready.</p>
           </div>
           <div className="space-y-3">
@@ -356,7 +390,7 @@ VERDICT: NEEDS WORK`
             'bg-red-950/40 border-red-800'
           }`}>
             <div className="flex items-center justify-between">
-              <p className="text-sm font-medium text-white">Claude Review — Step 10</p>
+              <p className="text-sm font-medium text-white">Claude Review — {synthStepNumbers.length === 1 ? `Step ${synthStepNumbers[0]}` : `Steps ${synthStepNumbers[0]}-${synthStepNumbers[synthStepNumbers.length - 1]}`}</p>
               <span className={`text-xs font-bold px-3 py-1 rounded-full ${
                 reviewResult.verdict === 'APPROVED'   ? 'bg-green-800 text-green-200' :
                 reviewResult.verdict === 'NEEDS WORK' ? 'bg-yellow-800 text-yellow-200' :

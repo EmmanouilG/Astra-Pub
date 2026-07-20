@@ -3,6 +3,7 @@ import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { getResearch } from '../lib/researchStore'
 import { getStepsForType, getTypeMeta } from '../lib/stepRegistry'
+import { API_BASE } from '../lib/apiBase'
 
 // ── TOOL MAP: 150+ tools across all research phases ──────────────────────────
 const TOOL_MAP = {
@@ -286,7 +287,7 @@ For each instruction, specify WHICH tool to use and EXACTLY what to do.
 Mention vFINAL Excel as the central data hub where applicable.
 Keep it practical — a researcher should be able to follow this step-by-step right now.
 Maximum 8 instructions. Be specific to their research topic where possible.`
-      const res  = await fetch('http://localhost:8000/review/step', {
+      const res  = await fetch(`${API_BASE}/review/step`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ prompt })

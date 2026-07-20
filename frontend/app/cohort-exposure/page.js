@@ -1,8 +1,11 @@
 'use client'
 import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
-import { getResearch, saveStepData, saveStepReview, markStepComplete } from '../lib/researchStore'
+import { getResearch, saveStepData, saveStepReview, markStepComplete, markDependentsStale, clearStale } from '../lib/researchStore'
 import { getStepsForType } from '../lib/stepRegistry'
+import { parseLabeledSections } from '../lib/parseLabeledSections'
+import { STEP_LABELS } from '../lib/stepDependencies'
+import { API_BASE } from '../lib/apiBase'
 
 function EditableField({ label, value, onChange, hint, rows = 3 }) {
   return (
@@ -27,6 +30,7 @@ export default function CohortExposurePage() {
   const [verifying, setVerifying] = useState(false)
   const [complete, setComplete]   = useState(false)
   const [totalSteps, setTotalSteps] = useState(12)
+  const [staleWarning, setStaleWarning] = useState(null)
   const router = useRouter()
   const hasRun = useRef(false)
 
@@ -39,6 +43,7 @@ export default function CohortExposurePage() {
     if (!r) { router.push('/'); return }
     const steps = getStepsForType(r.researchTypeKey)
     if (steps.length) setTotalSteps(steps.length)
+    if (r.staleSteps?.cohortExposure) setStaleWarning(r.staleSteps.cohortExposure)
     if (r.data?.cohortExposure) {
       const d = r.data.cohortExposure
       setData({ definition: d.definition || '', measurement: d.measurement || '', categories: d.categories || '', misclassification: d.misclassification || '' })
@@ -61,7 +66,7 @@ export default function CohortExposurePage() {
 Draft an exposure definition and measurement plan for a cohort study based on the following:
 
 Research Title: ${s.title || 'Unknown'}
-Exposure (PICO I): ${pico.I || 'Unknown'}
+Exposure (PECO E): ${pico.I || 'Unknown'}
 Population: ${pico.P || 'Unknown'}
 Data Sources: ${design.dataSources || 'Unknown'}
 Design Type: ${design.designType || 'Unknown'}
@@ -73,7 +78,7 @@ CATEGORIES: [How the exposure is categorised — binary (exposed/unexposed), ord
 MISCLASSIFICATION: [Assessment of potential exposure misclassification — direction (differential or non-differential), likely magnitude, and how it will be addressed in the analysis or sensitivity analysis]
 
 STROBE Item 10: clearly define all variables and describe measurement methods for the exposure.`
-      const res  = await fetch('http://localhost:8000/review/step', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) })
+      const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) })
       const json = await res.json()
       parseDraft(json.feedback)
     } catch {
@@ -84,23 +89,32 @@ STROBE Item 10: clearly define all variables and describe measurement methods fo
 
   const parseDraft = (text) => {
     if (!text) return
-    const get = (label, next) => {
-      const regex = new RegExp(`${label}:\\s*([\\s\\S]*?)(?=\\n\\s*(?:${next}):|$)`, 'i')
-      const m = text.match(regex)
-      return m ? m[1].trim() : ''
+    const r = parseLabeledSections(text, ['DEFINITION', 'MEASUREMENT', 'CATEGORIES', 'MISCLASSIFICATION'])
+    const parsed = {
+      definition:        r.DEFINITION,
+      measurement:       r.MEASUREMENT,
+      categories:        r.CATEGORIES,
+      misclassification: r.MISCLASSIFICATION,
     }
-    setData({
-      definition:        get('DEFINITION',        'MEASUREMENT|CATEGORIES|MISCLASSIFICATION'),
-      measurement:       get('MEASUREMENT',       'CATEGORIES|MISCLASSIFICATION'),
-      categories:        get('CATEGORIES',        'MISCLASSIFICATION'),
-      misclassification: get('MISCLASSIFICATION', '$'),
-    })
+    setData(parsed)
+    // Persist the draft immediately — without this, a reload/crash between
+    // drafting and clicking Review/Complete silently loses the AI's work,
+    // since persist() otherwise only fires from those two actions.
+    persist(parsed)
   }
 
   const persist = (extra = {}) => {
     const id = sessionStorage.getItem('active_research_id')
     if (!id) return
     saveStepData(id, 'cohortExposure', { ...data, ...extra })
+    markDependentsStale(id, 'cohortExposure')
+    clearStale(id, 'cohortExposure')
+  }
+
+  const dismissStaleWarning = () => {
+    const id = sessionStorage.getItem('active_research_id')
+    if (id) clearStale(id, 'cohortExposure')
+    setStaleWarning(null)
   }
 
   const requestReview = async () => {
@@ -137,7 +151,7 @@ State exactly what needs to be changed and why for any issues found.
 End with exactly one of:
 VERDICT: APPROVED
 VERDICT: NEEDS WORK`
-      const res  = await fetch('http://localhost:8000/review/step', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) })
+      const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) })
       const json = await res.json()
       const result = { stepNumber: 4, stepLabel: 'Exposure Definition & Measurement', verdict: json.verdict, feedback: json.feedback, timestamp: Date.now() }
       setReview(result)
@@ -186,10 +200,19 @@ VERDICT: NEEDS WORK`
           <p className="text-gray-400 text-sm">
             STROBE 2007 Item 10 requires a precise operational definition of the exposure
             and a full description of how it is measured. Claude has drafted a plan from
-            your PICO and data sources. Edit any field, optionally request review
+            your PECO framework and data sources. Edit any field, optionally request review
             and complete when ready.
           </p>
         </div>
+
+        {staleWarning && (
+          <div className="bg-yellow-950/40 border border-yellow-700 rounded-2xl px-5 py-4 flex items-start justify-between gap-4">
+            <p className="text-yellow-300 text-xs leading-relaxed">
+              ⚠ {STEP_LABELS[staleWarning.source] || staleWarning.source} was edited after this step was completed — review this step to confirm it's still consistent.
+            </p>
+            <button onClick={dismissStaleWarning} className="text-yellow-500 hover:text-yellow-300 text-xs font-medium shrink-0">Dismiss</button>
+          </div>
+        )}
 
         {error && (
           <div className="bg-yellow-950 border border-yellow-700 rounded-xl px-4 py-3 flex items-center justify-between">

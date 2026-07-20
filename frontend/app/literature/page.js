@@ -6,8 +6,12 @@ import {
   saveStepData,
   markStepComplete,
   saveStepReview,
+  markDependentsStale,
+  clearStale,
 } from '../lib/researchStore'
 import { getStepsForType, getTypeMeta } from '../lib/stepRegistry'
+import { STEP_LABELS } from '../lib/stepDependencies'
+import { API_BASE } from '../lib/apiBase'
 
 function CountField({ label, value, onChange, hint }) {
   return (
@@ -72,6 +76,7 @@ export default function LiteraturePage() {
   const [reviewing, setReviewing]       = useState(false)
   const [reviewResult, setReviewResult] = useState(null)
   const [totalSteps, setTotalSteps]     = useState(13)
+  const [staleWarning, setStaleWarning] = useState(null)
 
   const router  = useRouter()
   const hasRun  = useRef(false)
@@ -88,6 +93,7 @@ export default function LiteraturePage() {
     setResearch(r)
     const steps = getStepsForType(r.researchTypeKey)
     if (steps.length) setTotalSteps(steps.length)
+    if (r.staleSteps?.literature) setStaleWarning(r.staleSteps.literature)
 
     // Restore saved data
     if (r.data?.literature) {
@@ -100,6 +106,7 @@ export default function LiteraturePage() {
       setSearchDates(d.searchDates || { from: '', to: '' })
       setAdditionalSources(d.additionalSources || '')
       setNotes(d.notes || '')
+      if (d.checks) setChecks(d.checks)
       if (r.reviews?.[4]) setReviewResult(r.reviews[4])
       return
     }
@@ -153,9 +160,17 @@ export default function LiteraturePage() {
       searchDates,
       additionalSources,
       notes,
+      checks,
     }
     saveStepData(id, 'literature', data)
+    markDependentsStale(id, 'literature')
     sessionStorage.setItem('literature', JSON.stringify(data))
+  }
+
+  const dismissStaleWarning = () => {
+    const id = sessionStorage.getItem('active_research_id')
+    if (id) clearStale(id, 'literature')
+    setStaleWarning(null)
   }
 
   const toggleCheck = (key) => {
@@ -177,7 +192,8 @@ export default function LiteraturePage() {
       .map(([db, count]) => `  ${getDatabaseLabel(db)}: ${count} records`)
       .join('\n')
 
-    const prompt = `You are a strict systematic review methodology expert following PRISMA 2020.
+    const checklistName = getTypeMeta(r?.researchTypeKey)?.checklist || 'PRISMA 2020'
+    const prompt = `You are a strict systematic review methodology expert following ${checklistName}.
 Reviewing Step 4 (Literature Search & Deduplication).
 
 Research Title : ${r?.title || 'Unknown'}
@@ -189,14 +205,14 @@ ${dbSummary}
 Total records identified : ${totalIdentified}
 Duplicates removed       : ${duplicatesRemoved}
 Records after deduplication: ${afterDedup}
-Deduplication method     : ${dedupMethod}
+Deduplication method     : ${DEDUP_METHODS.find(m => m.id === dedupMethod)?.label || dedupMethod}
 ${dedupNotes ? `Deduplication notes: ${dedupNotes}` : ''}
 
 Search dates: ${searchDates.from || 'not recorded'} to ${searchDates.to || 'not recorded'}
 Additional sources: ${additionalSources || 'None'}
 
-Check per PRISMA 2020:
-1. Are records identified per database recorded separately? (PRISMA 2020 requirement)
+Check per ${checklistName}:
+1. Are records identified per database recorded separately? (${checklistName} requirement)
 2. Is the total count mathematically consistent (sum of per-db counts)?
 3. Is the deduplication method clearly described and appropriate?
 4. Are the search execution dates recorded? (required for reproducibility)
@@ -208,7 +224,7 @@ VERDICT: APPROVED
 VERDICT: NEEDS WORK`
 
     try {
-      const res = await fetch('http://localhost:8000/review/step', {
+      const res = await fetch(`${API_BASE}/review/step`, {
         method:  'POST',
         headers: { 'Content-Type': 'application/json' },
         body:    JSON.stringify({ prompt })
@@ -246,9 +262,18 @@ VERDICT: NEEDS WORK`
           <p className="text-gray-400 text-sm">
             Record the results from each database and remove duplicate records. The app owns this data
             as part of your single source of truth; external tools (Zotero, Rayyan) are optional.
-            PRISMA 2020 requires counts per database to be reported separately.
+            {getTypeMeta(research?.researchTypeKey)?.checklist || 'PRISMA 2020'} requires counts per database to be reported separately.
           </p>
         </div>
+
+        {staleWarning && (
+          <div className="bg-yellow-950/40 border border-yellow-700 rounded-2xl px-5 py-4 flex items-start justify-between gap-4">
+            <p className="text-yellow-300 text-xs leading-relaxed">
+              ⚠ {STEP_LABELS[staleWarning.source] || staleWarning.source} was edited after this step was completed — review this step to confirm it's still consistent.
+            </p>
+            <button onClick={dismissStaleWarning} className="text-yellow-500 hover:text-yellow-300 text-xs font-medium shrink-0">Dismiss</button>
+          </div>
+        )}
 
         {/* Search execution dates */}
         <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">

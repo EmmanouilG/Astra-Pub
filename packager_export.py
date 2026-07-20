@@ -23,6 +23,7 @@ The markdown handled is what publication_packager.py emits:
 
 import io
 import re
+import textwrap
 from typing import List
 from datetime import datetime
 
@@ -199,6 +200,153 @@ def docx_bytes_from_markdown(markdown: str, title: str = "Astra-Pub Document") -
 
 
 # ============================================================
+# RESEARCHER-WRITTEN CONTENT -> MARKDOWN
+# Converts what the researcher actually wrote/checked in the reporting step
+# (Step 11-12) into the same markdown/dict shapes the functions above
+# expect, so downloads reflect their real content instead of a fresh,
+# independent AI draft that never saw their edits.
+# ============================================================
+
+MANUSCRIPT_SECTION_ORDER = [
+    ("title", None),  # used as the doc title, not a heading
+    ("abstract", "Abstract"),
+    ("introduction", "Introduction"),
+    ("methods", "Methods"),
+    ("results", "Results"),
+    ("discussion", "Discussion"),
+    ("conclusion", "Conclusion"),
+    ("references", "References"),
+    ("appendices", "Appendices / Supplementary"),
+]
+
+
+def markdown_from_manuscript_sections(sections: dict) -> str:
+    """Builds a single markdown document from the researcher's section texts,
+    in standard manuscript order. Missing/empty sections are skipped."""
+    sections = sections or {}
+    parts = []
+    title = (sections.get("title") or "").strip()
+    if title:
+        parts.append(f"# {title}")
+    for key, heading in MANUSCRIPT_SECTION_ORDER:
+        if key == "title":
+            continue
+        text = (sections.get(key) or "").strip()
+        if text:
+            parts.append(f"## {heading}\n\n{text}")
+    return "\n\n".join(parts)
+
+
+def markdown_from_checklist(items: list, is_rct: bool = False, checklist_name: str = None) -> str:
+    """Builds checklist markdown ("- [x] item") from the researcher's
+    actually-confirmed checklist items. checklist_name (e.g. "PRISMA 2020 +
+    MOOSE", "PRISMA-ScR 2018") takes precedence when given — it's the
+    research type's actual declared standard, from RESEARCH_TYPES in
+    router.py. Falls back to the is_rct binary (PRISMA 2020 / CONSORT 2010)
+    only when no checklist_name is supplied, preserving old call sites."""
+    items = items or []
+    title = f"{checklist_name} Author Checklist" if checklist_name else (
+        "CONSORT 2010 Author Checklist" if is_rct else "PRISMA 2020 Author Checklist"
+    )
+    lines = [f"# {title}", ""]
+    for item in items:
+        lines.append(f"- [x] {item}")
+    return "\n".join(lines)
+
+
+def flow_dict_from_numbers(flow: dict, is_rct: bool = False, is_cohort: bool = False, checklist_name: str = "PRISMA 2020") -> dict:
+    """Builds the {type, standard, stages: [...]} shape flow_diagram_png_bytes
+    expects. The shared 4-stage identification/screening/eligibility/included
+    flow (same box structure) is used by SR, Meta-Analysis, Scoping Review,
+    and Umbrella Review alike — only the reporting-standard label differs
+    (PRISMA 2020 / PRISMA 2020 + MOOSE / PRISMA-ScR 2018 / PRIOR 2022), so the
+    caller passes the correct name in via checklist_name rather than this
+    function hardcoding "PRISMA 2020" for all four. CONSORT 2010's
+    enrollment/randomisation/allocation/follow-up/analysis flow for RCTs
+    (a *planned/target* flow, since the trial hasn't been conducted yet), or
+    STROBE 2007's eligibility/enrolment/follow-up/analysis flow for Cohort
+    Studies (split into exposed/unexposed groups throughout) are unaffected."""
+    flow = flow or {}
+
+    def n(key):
+        v = flow.get(key)
+        return v if v not in (None, "") else "[N]"
+
+    if is_cohort:
+        return {
+            "type": "STROBE 2007",
+            "standard": "Participant Flow",
+            "stages": [
+                {"label": "Eligibility", "boxes": [
+                    {"label": "Assessed for eligibility", "count": n("assessedEligibility")},
+                    {"label": "Excluded — did not meet eligibility criteria", "count": n("excludedIneligible")},
+                ]},
+                {"label": "Enrolment", "boxes": [
+                    {"label": "Enrolled — exposed group", "count": n("enrolledExposed")},
+                    {"label": "Enrolled — unexposed group", "count": n("enrolledUnexposed")},
+                ]},
+                {"label": "Follow-Up", "boxes": [
+                    {"label": "Lost to follow-up — exposed group", "count": n("lostFollowUpExposed")},
+                    {"label": "Lost to follow-up — unexposed group", "count": n("lostFollowUpUnexposed")},
+                ]},
+                {"label": "Analysis", "boxes": [
+                    {"label": "Analysed — exposed group", "count": n("analysedExposed")},
+                    {"label": "Analysed — unexposed group", "count": n("analysedUnexposed")},
+                ]},
+            ],
+        }
+
+    if is_rct:
+        return {
+            "type": "CONSORT 2010",
+            "standard": "Planned/Target Flow",
+            "stages": [
+                {"label": "Enrollment", "boxes": [
+                    {"label": "Planned to be assessed for eligibility", "count": n("assessedEligibility")},
+                    {"label": "Planned exclusions before randomisation", "count": n("excludedPreRandomisation")},
+                ]},
+                {"label": "Randomisation", "boxes": [
+                    {"label": "Planned to be randomised", "count": n("randomised")},
+                ]},
+                {"label": "Allocation", "boxes": [
+                    {"label": "Allocated — intervention arm", "count": n("allocatedIntervention")},
+                    {"label": "Allocated — comparator arm", "count": n("allocatedComparator")},
+                ]},
+                {"label": "Follow-Up", "boxes": [
+                    {"label": "Anticipated loss — intervention arm", "count": n("lostFollowUpIntervention")},
+                    {"label": "Anticipated loss — comparator arm", "count": n("lostFollowUpComparator")},
+                ]},
+                {"label": "Analysis", "boxes": [
+                    {"label": "Planned to be analysed — intervention arm", "count": n("analysedIntervention")},
+                    {"label": "Planned to be analysed — comparator arm", "count": n("analysedComparator")},
+                ]},
+            ],
+        }
+
+    return {
+        "type": checklist_name,
+        "standard": checklist_name,
+        "stages": [
+            {"label": "Identification", "boxes": [
+                {"label": "Records identified", "count": n("identified")},
+                {"label": "Duplicate records removed", "count": n("duplicates_removed")},
+            ]},
+            {"label": "Screening", "boxes": [
+                {"label": "Records screened", "count": n("screened")},
+                {"label": "Records excluded", "count": n("excluded_title")},
+            ]},
+            {"label": "Eligibility", "boxes": [
+                {"label": "Reports assessed for eligibility", "count": n("full_text")},
+                {"label": "Reports excluded", "count": n("excluded_fulltext")},
+            ]},
+            {"label": "Included", "boxes": [
+                {"label": "Studies included in review", "count": n("included")},
+            ]},
+        ],
+    }
+
+
+# ============================================================
 # CHECKLIST — Markdown -> PDF (via matplotlib, no extra deps)
 # ============================================================
 # The author checklist is simple markdown: a "# title", "## section"
@@ -242,10 +390,21 @@ def checklist_pdf_bytes(markdown: str, title: str = "Author Checklist") -> bytes
 
     lines = _checklist_lines(markdown)
 
-    # Pagination settings (A4-ish portrait in inches)
+    # Pagination settings (A4-ish portrait in inches). left/right/top/bottom/y
+    # and line_h are all figure-fraction coordinates (0-1), matching fig.text()'s
+    # default transform — NOT inches, despite page_w/page_h being inches.
     page_w, page_h = 8.27, 11.69
-    top, bottom, left = 0.94, 0.06, 0.08
+    top, bottom, left, right = 0.94, 0.06, 0.08, 0.06
     line_h = 0.030  # fraction of page height per line
+
+    # Wrap long lines to the available width instead of letting them run off
+    # the page edge. Width is estimated from average glyph width for the
+    # default sans-serif font — approximate, but leaves a safety margin.
+    content_width_in = (1.0 - left - right) * page_w
+
+    def wrap_width(fontsize, prefix_len=0):
+        avg_char_in = fontsize * 0.5 / 72
+        return max(int(content_width_in / avg_char_in) - prefix_len, 20)
 
     buffer = io.BytesIO()
     with PdfPages(buffer) as pdf:
@@ -259,6 +418,17 @@ def checklist_pdf_bytes(markdown: str, title: str = "Author Checklist") -> bytes
             fig = plt.figure(figsize=(page_w, page_h))
             y = top
 
+        def draw_wrapped(x, text, fontsize, color, prefix="", continuation_indent=0.03, **kwargs):
+            nonlocal y
+            wrapped = textwrap.wrap(text, width=wrap_width(fontsize, len(prefix))) or [""]
+            for i, wline in enumerate(wrapped):
+                if y < bottom:
+                    new_page()
+                line_x = x + (continuation_indent if i > 0 else 0)
+                line_text = f"{prefix}{wline}" if i == 0 else wline
+                fig.text(line_x, y, line_text, fontsize=fontsize, color=color, **kwargs)
+                y -= line_h
+
         for kind, text in lines:
             text = _strip_md_inline(text)
             if y < bottom:
@@ -267,22 +437,19 @@ def checklist_pdf_bytes(markdown: str, title: str = "Author Checklist") -> bytes
             if kind == "space":
                 y -= line_h * 0.6
             elif kind == "h1":
-                fig.text(left, y, text, fontsize=16, fontweight="bold", color="#1F3864")
-                y -= line_h * 1.6
+                draw_wrapped(left, text, 16, "#1F3864", fontweight="bold")
+                y -= line_h * 0.6
             elif kind == "h2":
                 y -= line_h * 0.4
-                fig.text(left, y, text, fontsize=12, fontweight="bold", color="#2E5496")
-                y -= line_h * 1.3
+                draw_wrapped(left, text, 12, "#2E5496", fontweight="bold")
+                y -= line_h * 0.3
             elif kind in ("check", "checked"):
                 box = "☑" if kind == "checked" else "☐"
-                fig.text(left, y, f"{box}  {text}", fontsize=10, color="#222222")
-                y -= line_h
+                draw_wrapped(left, text, 10, "#222222", prefix=f"{box}  ")
             elif kind == "bullet":
-                fig.text(left + 0.02, y, f"•  {text}", fontsize=10, color="#222222")
-                y -= line_h
+                draw_wrapped(left + 0.02, text, 10, "#222222", prefix="•  ")
             else:
-                fig.text(left, y, text, fontsize=10, color="#444444")
-                y -= line_h
+                draw_wrapped(left, text, 10, "#444444")
 
         pdf.savefig(fig)
         plt.close(fig)
@@ -373,6 +540,196 @@ def flow_diagram_png_bytes(flow: dict) -> bytes:
 
 def save_flow_diagram_png(flow: dict, path: str) -> str:
     data = flow_diagram_png_bytes(flow)
+    with open(path, "wb") as f:
+        f.write(data)
+    return path
+
+
+# ============================================================
+# SEARCH STRATEGY — per-database Boolean strings -> DOCX
+# ============================================================
+# Input is the researcher's Step 3 `data.search` dict:
+#   {"keywords": [...], "databases": [...], "searchStrings": {db_id: "..."},
+#    "filters": {"dateRange": "...", "language": "...", "studyTypes": "..."}}
+# This is a required supplementary file for most journal submissions —
+# reviewers need the exact, reproducible search string per database.
+
+_DATABASE_LABELS = {
+    "pubmed": "PubMed", "scopus": "Scopus", "web_of_science": "Web of Science",
+    "ieee": "IEEE Xplore", "acm": "ACM Digital Library", "embase": "Embase",
+    "cochrane": "Cochrane Library", "psycinfo": "PsycINFO", "eric": "ERIC",
+    "cinahl": "CINAHL", "business_source": "Business Source",
+}
+
+
+def markdown_from_search_strategy(search: dict) -> str:
+    """Builds markdown listing each database's full Boolean search string
+    plus the keywords and filters used, from the researcher's Step 3 data."""
+    search = search or {}
+    keywords = search.get("keywords", []) or []
+    databases = search.get("databases", []) or []
+    strings = search.get("searchStrings", {}) or {}
+    filters = search.get("filters", {}) or {}
+
+    parts = ["# Search Strategy"]
+    if keywords:
+        parts.append("**Keywords:** " + ", ".join(keywords))
+    if filters.get("dateRange"):
+        parts.append(f"**Date range:** {filters['dateRange']}")
+    if filters.get("language"):
+        parts.append(f"**Language:** {filters['language']}")
+    if filters.get("studyTypes"):
+        parts.append(f"**Study types:** {filters['studyTypes']}")
+
+    for db_id in databases:
+        label = _DATABASE_LABELS.get(db_id, db_id)
+        string = (strings.get(db_id) or "").strip()
+        parts.append(f"## {label}")
+        parts.append(f"```\n{string}\n```" if string else "*No search string recorded for this database.*")
+
+    return "\n\n".join(parts)
+
+
+def search_strategy_docx_bytes(search: dict) -> bytes:
+    """Build the search-strategy .docx and return it as raw bytes (for HTTP download)."""
+    return docx_bytes_from_markdown(markdown_from_search_strategy(search), title="Search Strategy")
+
+
+def save_search_strategy_docx(search: dict, path: str) -> str:
+    return save_docx(markdown_from_search_strategy(search), path, title="Search Strategy")
+
+
+# ============================================================
+# RISK OF BIAS — traffic-light summary table -> PNG (matplotlib)
+# ============================================================
+# Input is the researcher's Step 9 `data.quality` dict:
+#   {"tool": "...", "toolLabel": "...", "studies": [
+#       {"citation": "...", "domains": {domain_name: judgement}, "overallJudgement": "..."}
+#   ]}
+# Per-domain judgements: "Low risk" | "Some concerns" | "High risk"
+# Per-study overall judgements: "Overall low risk" | "Overall moderate risk" |
+#                                "Overall high risk" | "Critically high risk"
+# Different studies can use different tools with different domain sets, so
+# columns are the UNION of domain names seen across all studies (ragged —
+# a study missing a given domain just gets a blank cell).
+
+_ROB_DOMAIN_COLORS = {"Low risk": "#2E7D32", "Some concerns": "#F9A825", "High risk": "#C62828"}
+_ROB_OVERALL_COLORS = {
+    "Overall low risk": "#2E7D32", "Overall moderate risk": "#F9A825",
+    "Overall high risk": "#C62828", "Critically high risk": "#6A1B9A",
+}
+_ROB_SYMBOLS = {
+    "Low risk": "+", "Some concerns": "?", "High risk": "−",
+    "Overall low risk": "+", "Overall moderate risk": "?",
+    "Overall high risk": "−", "Critically high risk": "!",
+}
+
+# AMSTAR-2 (used for the umbrella-review quality-of-included-reviews step)
+# rates each domain Yes/Partial Yes/No and its overall rating is a confidence
+# grade — not risk language, and "High confidence" is the GOOD outcome. See
+# quality/page.js's QUALITY_TOOLS['amstar2'] for the same distinction on the
+# input side; reusing the RoB palette above left every AMSTAR-2 cell
+# unmatched, rendering as uncoloured gray circles with no judgement visible.
+# A study's tool is chosen per-study (study.tool), since real reviews mix
+# designs, so the palette is resolved per study rather than once globally.
+_AMSTAR2_DOMAIN_COLORS = {"Yes": "#2E7D32", "Partial Yes": "#F9A825", "No": "#C62828"}
+_AMSTAR2_OVERALL_COLORS = {
+    "High confidence": "#2E7D32", "Moderate confidence": "#F9A825",
+    "Low confidence": "#C62828", "Critically low confidence": "#6A1B9A",
+}
+_AMSTAR2_SYMBOLS = {
+    "Yes": "+", "Partial Yes": "?", "No": "−",
+    "High confidence": "+", "Moderate confidence": "?",
+    "Low confidence": "−", "Critically low confidence": "!",
+}
+
+
+def rob_summary_png_bytes(quality: dict) -> bytes:
+    """Render a traffic-light risk-of-bias summary grid (studies x domains
+    + an Overall column) to PNG, return bytes."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.patches import Circle
+
+    quality = quality or {}
+    studies = quality.get("studies", []) or []
+    tool_label = quality.get("toolLabel") or quality.get("tool") or "Risk of Bias"
+
+    domain_names: List[str] = []
+    for s in studies:
+        for d in (s.get("domains") or {}).keys():
+            if d not in domain_names:
+                domain_names.append(d)
+    columns = domain_names + ["Overall"]
+
+    n_rows = max(len(studies), 1)
+    n_cols = max(len(columns), 1)
+
+    # The legend row (4 fixed labels) needs its own width, independent of
+    # how many columns/domains this tool has — with few columns (e.g. a
+    # 3-domain tool) the legend is wider than the grid and would otherwise
+    # get clipped off the right edge of a xlim sized only to the grid.
+    has_amstar2 = any(s.get("tool") == "amstar2" for s in studies)
+    legend_labels = [("Yes / High confidence", "#2E7D32"), ("Partial Yes / Moderate", "#F9A825"),
+                      ("No / Low confidence", "#C62828"), ("Critically low confidence", "#6A1B9A")] \
+        if has_amstar2 else \
+        [("Low risk", "#2E7D32"), ("Some concerns", "#F9A825"),
+         ("High risk", "#C62828"), ("Critically high", "#6A1B9A")]
+    legend_width = 1.0 + sum(len(label) * 0.09 + 1.1 for label, _ in legend_labels)
+    plot_w = max(n_cols + 1, legend_width)
+
+    fig, ax = plt.subplots(figsize=(2.6 + plot_w * 1.1, 2.4 + n_rows * 0.7))
+    ax.set_xlim(0, plot_w)
+    ax.set_ylim(0, n_rows + 2.6)
+    ax.axis("off")
+
+    ax.text(plot_w / 2, n_rows + 2.25, f"Risk of Bias Summary ({tool_label})",
+            ha="center", va="center", fontsize=13, fontweight="bold", color="#1F3864")
+
+    for c, col in enumerate(columns):
+        ax.text(c + 1.5, n_rows + 0.55, col, ha="left", va="bottom", fontsize=8,
+                fontweight="bold", color="#2E5496", rotation=30)
+
+    if not studies:
+        ax.text(plot_w / 2, n_rows / 2 + 1, "No studies assessed yet.",
+                ha="center", va="center", fontsize=11, color="#888888")
+
+    for r, study in enumerate(studies):
+        y = n_rows - r
+        citation = study.get("citation") or f"Study {r + 1}"
+        ax.text(0.9, y, citation, ha="right", va="center", fontsize=9, color="#111111")
+        domains = study.get("domains") or {}
+        study_is_amstar2 = study.get("tool") == "amstar2"
+        domain_colors  = _AMSTAR2_DOMAIN_COLORS  if study_is_amstar2 else _ROB_DOMAIN_COLORS
+        overall_colors = _AMSTAR2_OVERALL_COLORS if study_is_amstar2 else _ROB_OVERALL_COLORS
+        symbols        = _AMSTAR2_SYMBOLS        if study_is_amstar2 else _ROB_SYMBOLS
+        for c, col in enumerate(columns):
+            judgement = study.get("overallJudgement", "") if col == "Overall" else domains.get(col, "")
+            palette = overall_colors if col == "Overall" else domain_colors
+            color = palette.get(judgement, "#CCCCCC")
+            circle = Circle((c + 1.5, y), 0.28, facecolor=color, edgecolor="#333333", linewidth=0.8)
+            ax.add_patch(circle)
+            symbol = symbols.get(judgement, "")
+            if symbol:
+                ax.text(c + 1.5, y, symbol, ha="center", va="center", fontsize=10, color="white", fontweight="bold")
+
+    legend_y = 0.4
+    lx = 1.0
+    for label, color in legend_labels:
+        ax.add_patch(Circle((lx, legend_y), 0.16, facecolor=color, edgecolor="#333333", linewidth=0.8))
+        ax.text(lx + 0.32, legend_y, label, ha="left", va="center", fontsize=8, color="#333333")
+        lx += len(label) * 0.09 + 1.1
+
+    buffer = io.BytesIO()
+    fig.savefig(buffer, format="png", dpi=150, bbox_inches="tight")
+    plt.close(fig)
+    buffer.seek(0)
+    return buffer.read()
+
+
+def save_rob_summary_png(quality: dict, path: str) -> str:
+    data = rob_summary_png_bytes(quality)
     with open(path, "wb") as f:
         f.write(data)
     return path
@@ -479,3 +836,36 @@ PubMed:
     out_png = save_flow_diagram_png(sample_flow, "TEST_Flow.png")
     print(f"OK: wrote {out_png}")
     print("Open TEST_Checklist.pdf and TEST_Flow.png to confirm they render.")
+
+    # Search strategy docx test
+    sample_search = {
+        "keywords": ["Mediterranean diet", "cardiovascular disease", "LDL"],
+        "databases": ["pubmed", "scopus"],
+        "searchStrings": {
+            "pubmed": '("Mediterranean diet"[MeSH]) AND ("cardiovascular disease"[MeSH])',
+            "scopus": 'TITLE-ABS-KEY("Mediterranean diet") AND TITLE-ABS-KEY("cardiovascular disease")',
+        },
+        "filters": {"dateRange": "2000-2024", "language": "English", "studyTypes": "RCTs, cohort studies"},
+    }
+    out_search = save_search_strategy_docx(sample_search, "TEST_Search_Strategy.docx")
+    print(f"OK: wrote {out_search}")
+
+    # Risk-of-bias summary PNG test
+    sample_quality = {
+        "tool": "rob2", "toolLabel": "ROB-2",
+        "studies": [
+            {"citation": "Smith et al., 2022", "overallJudgement": "Overall low risk", "domains": {
+                "Randomisation process": "Low risk", "Deviations from intervention": "Low risk",
+                "Missing outcome data": "Some concerns", "Measurement of the outcome": "Low risk",
+                "Selection of reported results": "Low risk",
+            }},
+            {"citation": "Jones et al., 2021", "overallJudgement": "Overall high risk", "domains": {
+                "Randomisation process": "High risk", "Deviations from intervention": "Some concerns",
+                "Missing outcome data": "Low risk", "Measurement of the outcome": "Some concerns",
+                "Selection of reported results": "High risk",
+            }},
+        ],
+    }
+    out_rob = save_rob_summary_png(sample_quality, "TEST_RoB_Summary.png")
+    print(f"OK: wrote {out_rob}")
+    print("Open TEST_Search_Strategy.docx and TEST_RoB_Summary.png to confirm they render.")

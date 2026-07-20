@@ -5,7 +5,7 @@ Evidence Gatekeeper audit trail (Objective 2 deliverable).
 
 Columns:
     #, Title, Authors, Journal, Year, DOI, Source Database,
-    Verified, Verification Method
+    Domain Match, Verified, Verification Method
 
 The workbook is self-documenting: a small header block records the
 research title, generation timestamp, and verification rate so an
@@ -20,6 +20,8 @@ from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.utils import get_column_letter
 
+from innovation_audit import SOURCE_LABEL_TO_DB_ID
+
 
 # Column order for the citations table
 COLUMNS = [
@@ -30,6 +32,7 @@ COLUMNS = [
     "Year",
     "DOI",
     "Source Database",
+    "Domain Match",
     "Verified",
     "Verification Method",
 ]
@@ -49,7 +52,11 @@ def _source_list(audit_trail: Dict) -> List[str]:
     return [p.get("source", "N/A") for p in raw_papers]
 
 
-def build_citations_workbook(audit_trail: Dict, raw_papers: Optional[List[Dict]] = None) -> Workbook:
+def build_citations_workbook(
+    audit_trail: Dict,
+    raw_papers: Optional[List[Dict]] = None,
+    suggested_databases: Optional[List[str]] = None,
+) -> Workbook:
     """
     Build an openpyxl Workbook of verified citations from a gatekeeper
     audit trail.
@@ -59,6 +66,17 @@ def build_citations_workbook(audit_trail: Dict, raw_papers: Optional[List[Dict]]
         raw_papers : optional original search papers (with `source`),
                      used to attach the source database to each row.
                      If not given, we try audit_trail["_raw_papers"].
+        suggested_databases: fallback only. Genuine per-paper relevance
+                     (evidence_gatekeeper.py's classify_paper_relevance,
+                     judged from each paper's own title/abstract) is used
+                     whenever present on the paper. This coarser per-database
+                     heuristic — is the paper's source database in the
+                     dialogue LLM's pre-search suggested_databases guess? —
+                     only applies to gatekeeper results generated before
+                     domain_relevant existed. Either way, each row is
+                     flagged "Relevant" or "Other domain" so off-topic
+                     citations are visible without being removed from the
+                     export. When neither is available, "N/A".
 
     Returns:
         openpyxl Workbook (caller saves it to disk or a buffer)
@@ -89,7 +107,7 @@ def build_citations_workbook(audit_trail: Dict, raw_papers: Optional[List[Dict]]
     border = Border(left=thin, right=thin, top=thin, bottom=thin)
     wrap_top = Alignment(vertical="top", wrap_text=True)
 
-    # ---- Header block (rows 1-4) ----
+    # ---- Header block (rows 1-5) ----
     ws["A1"] = "Astra-Pub — Verified Citations"
     ws["A1"].font = title_font
 
@@ -106,8 +124,11 @@ def build_citations_workbook(audit_trail: Dict, raw_papers: Optional[List[Dict]]
     ws["A4"] = "Citations verified against CrossRef (DOI / title). 'Source Database' is where the record was found."
     ws["A4"].font = meta_font
 
-    # ---- Table header (row 6) ----
-    header_row = 6
+    ws["A5"] = "'Domain Match' shows whether the AI judged THIS PAPER (its own title/abstract) topically relevant to the research question; 'Other domain' rows are kept for full visibility but excluded from the Innovation Score."
+    ws["A5"].font = meta_font
+
+    # ---- Table header (row 7) ----
+    header_row = 7
     for col_idx, col_name in enumerate(COLUMNS, start=1):
         cell = ws.cell(row=header_row, column=col_idx, value=col_name)
         cell.font = header_font
@@ -128,7 +149,20 @@ def build_citations_workbook(audit_trail: Dict, raw_papers: Optional[List[Dict]]
         # i is 1-based; the positional source list is 0-based
         source   = source_by_index[i - 1] if (i - 1) < len(source_by_index) else "N/A"
 
-        values = [i, title, authors, journal, year, doi, source, verified, method]
+        # Prefer the genuine per-paper relevance judgment (evidence_gatekeeper.py's
+        # classify_paper_relevance — based on this paper's own title/abstract).
+        # Fall back to the coarser per-database heuristic only for gatekeeper
+        # results generated before that field existed.
+        domain_relevant = p.get("domain_relevant")
+        if domain_relevant is not None:
+            domain_match = "Relevant" if domain_relevant else "Other domain"
+        elif suggested_databases:
+            db_id = SOURCE_LABEL_TO_DB_ID.get(source)
+            domain_match = "Relevant" if db_id in suggested_databases else "Other domain"
+        else:
+            domain_match = "N/A"
+
+        values = [i, title, authors, journal, year, doi, source, domain_match, verified, method]
         for col_idx, val in enumerate(values, start=1):
             cell = ws.cell(row=row, column=col_idx, value=val)
             cell.border = border
@@ -142,7 +176,7 @@ def build_citations_workbook(audit_trail: Dict, raw_papers: Optional[List[Dict]]
         row += 1
 
     # ---- Column widths ----
-    widths = [5, 50, 28, 28, 8, 26, 18, 10, 18]
+    widths = [5, 50, 28, 28, 8, 26, 18, 14, 10, 18]
     for col_idx, w in enumerate(widths, start=1):
         ws.column_dimensions[get_column_letter(col_idx)].width = w
 
@@ -152,16 +186,25 @@ def build_citations_workbook(audit_trail: Dict, raw_papers: Optional[List[Dict]]
     return wb
 
 
-def save_citations_excel(audit_trail: Dict, path: str, raw_papers: Optional[List[Dict]] = None) -> str:
+def save_citations_excel(
+    audit_trail: Dict,
+    path: str,
+    raw_papers: Optional[List[Dict]] = None,
+    suggested_databases: Optional[List[str]] = None,
+) -> str:
     """Build the workbook and save it to `path`. Returns the path."""
-    wb = build_citations_workbook(audit_trail, raw_papers=raw_papers)
+    wb = build_citations_workbook(audit_trail, raw_papers=raw_papers, suggested_databases=suggested_databases)
     wb.save(path)
     return path
 
 
-def citations_excel_bytes(audit_trail: Dict, raw_papers: Optional[List[Dict]] = None) -> bytes:
+def citations_excel_bytes(
+    audit_trail: Dict,
+    raw_papers: Optional[List[Dict]] = None,
+    suggested_databases: Optional[List[str]] = None,
+) -> bytes:
     """Build the workbook and return it as raw bytes (for HTTP download)."""
-    wb = build_citations_workbook(audit_trail, raw_papers=raw_papers)
+    wb = build_citations_workbook(audit_trail, raw_papers=raw_papers, suggested_databases=suggested_databases)
     buffer = io.BytesIO()
     wb.save(buffer)
     buffer.seek(0)
@@ -214,6 +257,9 @@ if __name__ == "__main__":
         },
     }
 
-    out = save_citations_excel(fake_audit_trail, "TEST_verified_citations.xlsx")
+    out = save_citations_excel(
+        fake_audit_trail, "TEST_verified_citations.xlsx",
+        suggested_databases=["pubmed", "scopus"],
+    )
     print(f"OK: wrote {out}")
-    print("Open it in Excel to verify formatting and data.")
+    print("Open it in Excel to verify formatting and data — 'Semantic Scholar' row should show 'Other domain'.")

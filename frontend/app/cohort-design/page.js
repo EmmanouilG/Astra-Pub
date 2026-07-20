@@ -1,8 +1,11 @@
 'use client'
 import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
-import { getResearch, saveStepData, saveStepReview, markStepComplete } from '../lib/researchStore'
+import { getResearch, saveStepData, saveStepReview, markStepComplete, markDependentsStale, clearStale } from '../lib/researchStore'
 import { getStepsForType } from '../lib/stepRegistry'
+import { parseLabeledSections } from '../lib/parseLabeledSections'
+import { STEP_LABELS } from '../lib/stepDependencies'
+import { API_BASE } from '../lib/apiBase'
 
 function EditableField({ label, value, onChange, hint, rows = 3 }) {
   return (
@@ -27,6 +30,7 @@ export default function CohortDesignPage() {
   const [verifying, setVerifying] = useState(false)
   const [complete, setComplete]   = useState(false)
   const [totalSteps, setTotalSteps] = useState(12)
+  const [staleWarning, setStaleWarning] = useState(null)
   const router = useRouter()
   const hasRun = useRef(false)
 
@@ -39,6 +43,7 @@ export default function CohortDesignPage() {
     if (!r) { router.push('/'); return }
     const steps = getStepsForType(r.researchTypeKey)
     if (steps.length) setTotalSteps(steps.length)
+    if (r.staleSteps?.cohortDesign) setStaleWarning(r.staleSteps.cohortDesign)
     if (r.data?.cohortDesign) {
       const d = r.data.cohortDesign
       setData({ designType: d.designType || '', setting: d.setting || '', dataSources: d.dataSources || '', studyPeriod: d.studyPeriod || '' })
@@ -72,7 +77,7 @@ DATA_SOURCES: [List all data sources — electronic health records, disease regi
 STUDY_PERIOD: [Dates of data collection or follow-up — recruitment start and end, follow-up duration, total study period; justify why this period is sufficient to observe the outcome]
 
 STROBE Item 8: study design, setting, and dates must be clearly described.`
-      const res  = await fetch('http://localhost:8000/review/step', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) })
+      const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) })
       const json = await res.json()
       parseDraft(json.feedback)
     } catch {
@@ -83,23 +88,32 @@ STROBE Item 8: study design, setting, and dates must be clearly described.`
 
   const parseDraft = (text) => {
     if (!text) return
-    const get = (label, next) => {
-      const regex = new RegExp(`${label}:\\s*([\\s\\S]*?)(?=\\n\\s*(?:${next}):|$)`, 'i')
-      const m = text.match(regex)
-      return m ? m[1].trim() : ''
+    const r = parseLabeledSections(text, ['DESIGN_TYPE', 'SETTING', 'DATA_SOURCES', 'STUDY_PERIOD'])
+    const parsed = {
+      designType:  r.DESIGN_TYPE,
+      setting:     r.SETTING,
+      dataSources: r.DATA_SOURCES,
+      studyPeriod: r.STUDY_PERIOD,
     }
-    setData({
-      designType:  get('DESIGN_TYPE',  'SETTING|DATA_SOURCES|STUDY_PERIOD'),
-      setting:     get('SETTING',      'DATA_SOURCES|STUDY_PERIOD'),
-      dataSources: get('DATA_SOURCES', 'STUDY_PERIOD'),
-      studyPeriod: get('STUDY_PERIOD', '$'),
-    })
+    setData(parsed)
+    // Persist the draft immediately — without this, a reload/crash between
+    // drafting and clicking Review/Complete silently loses the AI's work,
+    // since persist() otherwise only fires from those two actions.
+    persist(parsed)
   }
 
   const persist = (extra = {}) => {
     const id = sessionStorage.getItem('active_research_id')
     if (!id) return
     saveStepData(id, 'cohortDesign', { ...data, ...extra })
+    markDependentsStale(id, 'cohortDesign')
+    clearStale(id, 'cohortDesign')
+  }
+
+  const dismissStaleWarning = () => {
+    const id = sessionStorage.getItem('active_research_id')
+    if (id) clearStale(id, 'cohortDesign')
+    setStaleWarning(null)
   }
 
   const requestReview = async () => {
@@ -136,7 +150,7 @@ State exactly what needs to be changed and why for any issues found.
 End with exactly one of:
 VERDICT: APPROVED
 VERDICT: NEEDS WORK`
-      const res  = await fetch('http://localhost:8000/review/step', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) })
+      const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) })
       const json = await res.json()
       const result = { stepNumber: 2, stepLabel: 'Study Design & Setting', verdict: json.verdict, feedback: json.feedback, timestamp: Date.now() }
       setReview(result)
@@ -188,6 +202,15 @@ VERDICT: NEEDS WORK`
             Edit any field, optionally request review and complete when ready.
           </p>
         </div>
+
+        {staleWarning && (
+          <div className="bg-yellow-950/40 border border-yellow-700 rounded-2xl px-5 py-4 flex items-start justify-between gap-4">
+            <p className="text-yellow-300 text-xs leading-relaxed">
+              ⚠ {STEP_LABELS[staleWarning.source] || staleWarning.source} was edited after this step was completed — review this step to confirm it's still consistent.
+            </p>
+            <button onClick={dismissStaleWarning} className="text-yellow-500 hover:text-yellow-300 text-xs font-medium shrink-0">Dismiss</button>
+          </div>
+        )}
 
         {error && (
           <div className="bg-yellow-950 border border-yellow-700 rounded-xl px-4 py-3 flex items-center justify-between">

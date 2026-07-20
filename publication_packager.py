@@ -484,8 +484,16 @@ def generate_flow_diagram_data(playbook: Dict, screening: Dict) -> Dict:
     checklist     = playbook.get("checklist", "PRISMA 2020")
 
     if research_type in ["SYSTEMATIC_REVIEW", "META_ANALYSIS", "SCOPING_REVIEW", "UMBRELLA_REVIEW"]:
+        # All four share the same identification/screening/eligibility/included
+        # box structure, but "PRISMA" was previously hardcoded as the diagram
+        # type for all of them — mislabelling Scoping Review's PRISMA-ScR 2018
+        # and Umbrella Review's PRIOR 2022 diagrams as generic PRISMA.
+        type_label = {
+            "SCOPING_REVIEW":  "PRISMA-ScR",
+            "UMBRELLA_REVIEW": "PRIOR",
+        }.get(research_type, "PRISMA")
         return {
-            "type":     "PRISMA",
+            "type":     type_label,
             "standard": checklist,
             "stages": [
                 {

@@ -31,7 +31,17 @@ When ready, say EXACTLY:
 [READY] {"title": "...", "description": "...", "keywords": [...], "goal": "...", "value": "...", "framework": "", "suggested_databases": [...]}
 
 IMPORTANT:
-- keywords must be specific and searchable (5-7 terms).
+- keywords must be specific and searchable (5-7 terms), and must cover the FULL scope the
+  user described, not just its most-repeated framing:
+    - If the user described a comparator/control (e.g. "compared to clinician triage"),
+      at least one keyword must capture that comparator on its own.
+    - If the user named distinct secondary outcomes (e.g. safety events, trust,
+      referral appropriateness), at least one keyword should reflect them.
+    - If the intervention spans both a broad category and a specific sub-type (e.g.
+      "AI-based or rule-based tools"), include at least one keyword for the broad
+      category alone (e.g. "symptom checker"), not only technology-qualified compounds
+      (e.g. "AI symptom checker chatbot") — otherwise the search silently excludes the
+      non-AI/legacy literature on the same broad topic.
 - Never fabricate information the user did not provide.
 - framework: only fill if user mentioned Publication / BSc / MSc / PhD / Grant. Otherwise "".
 - suggested_databases: pick the databases that actually match what this research is ABOUT

@@ -8,6 +8,7 @@ import {
   requiresProspero,
   updateResearch,
 } from '../lib/researchStore'
+import { API_BASE } from '../lib/apiBase'
 
 const FRAMEWORKS = [
   { key: '1', id: 'PUBLICATION', label: 'Publication',       desc: 'Independent research for journal submission',    icon: '📄' },
@@ -41,16 +42,25 @@ export default function RouterPage() {
   const [confirmed, setConfirmed]       = useState(false)
   const [loading, setLoading]           = useState(false)
   const [prosperoWarning, setProsperoWarning] = useState(false)
+  // Locked once methodology work has actually started — the framework/type
+  // choice becomes a record to review, not a form to resubmit (resubmitting
+  // re-fetches /playbook/load and silently overwrites the active playbook).
+  const [hasStarted, setHasStarted]     = useState(false)
   const router = useRouter()
 
   useEffect(() => {
     const id = sessionStorage.getItem('active_research_id')
     if (!id) return
     const r = getResearch(id)
+    setHasStarted((r?.completedSteps?.length || 0) > 0)
     if (!r?.data?.select) return
     const saved = r.data.select
     if (saved.framework_key)     setFramework(saved.framework_key)
     if (saved.research_type_key) setResearchType(saved.research_type_key)
+    // data.select is only ever written after handleProceed, which itself
+    // requires confirmed === true — so successfully restoring it means it
+    // was confirmed when saved.
+    setConfirmed(true)
   }, [])
 
   useEffect(() => {
@@ -64,7 +74,11 @@ export default function RouterPage() {
     setProsperoWarning(!prosperoComplete)
   }, [researchType])
 
-  useEffect(() => { setConfirmed(false) }, [framework, researchType])
+  // Reset confirmation only on an actual user click (see onClick handlers
+  // below), not via a blanket effect — a reactive effect watching
+  // [framework, researchType] can't tell a user's click apart from the
+  // restore-on-mount effect above also setting those same two values, and
+  // unchecks the box every time an already-confirmed selection is reloaded.
 
   const selectedFramework    = FRAMEWORKS.find(f => f.key === framework)
   const selectedResearchType = RESEARCH_TYPES.find(r => r.key === researchType)
@@ -73,7 +87,7 @@ export default function RouterPage() {
     if (!framework || !researchType || !confirmed) return
     setLoading(true)
     try {
-      const res = await fetch('http://localhost:8000/playbook/load', {
+      const res = await fetch(`${API_BASE}/playbook/load`, {
         method:  'POST',
         headers: { 'Content-Type': 'application/json' },
         body:    JSON.stringify({ framework_key: framework, research_type_key: researchType })
@@ -91,6 +105,13 @@ export default function RouterPage() {
           checklist:           selectedResearchType?.checklist,
         }
         saveStepData(id, 'select', selectData)
+        // Persist the playbook blob too — it carries research_id, which the
+        // backend synthesizer/reporting/packager routes rely on to pick the
+        // correct type-specific logic. Without this, it only ever lives in
+        // sessionStorage and is lost on reload or "Continue Research",
+        // silently falling back to SYSTEMATIC_REVIEW defaults for every
+        // other research type.
+        saveStepData(id, 'playbook', playbook)
         updateResearch(id, { researchTypeKey: selectedResearchType?.id })
         // NOTE: selecting framework/type is SETUP, not a methodology step.
         // It must NOT mark a methodology step complete — doing so polluted
@@ -115,10 +136,10 @@ export default function RouterPage() {
           <h2 className="text-sm font-medium text-gray-400 mb-3">What is this research for?</h2>
           <div className="grid grid-cols-1 gap-3">
             {FRAMEWORKS.map(fw => (
-              <button key={fw.key} onClick={() => setFramework(fw.key)}
+              <button key={fw.key} disabled={hasStarted} onClick={() => { setFramework(fw.key); setConfirmed(false) }}
                 className={`flex items-center gap-4 px-5 py-4 rounded-xl border text-left transition ${
                   framework === fw.key ? 'border-blue-500 bg-blue-950' : 'border-gray-700 bg-gray-900 hover:border-gray-500'
-                }`}>
+                } ${hasStarted ? 'opacity-60 cursor-not-allowed hover:border-gray-700' : ''}`}>
                 <span className="text-2xl">{fw.icon}</span>
                 <div>
                   <p className="font-medium text-white">{fw.label}</p>
@@ -135,10 +156,10 @@ export default function RouterPage() {
             <h2 className="text-sm font-medium text-gray-400 mb-3">What type of research?</h2>
             <div className="grid grid-cols-2 gap-3">
               {RESEARCH_TYPES.map(rt => (
-                <button key={rt.key} onClick={() => setResearchType(rt.key)}
+                <button key={rt.key} disabled={hasStarted} onClick={() => { setResearchType(rt.key); setConfirmed(false) }}
                   className={`px-5 py-4 rounded-xl border text-left transition ${
                     researchType === rt.key ? colorMap[rt.color] : 'border-gray-700 bg-gray-900 hover:border-gray-500'
-                  }`}>
+                  } ${hasStarted ? 'opacity-60 cursor-not-allowed hover:border-gray-700' : ''}`}>
                   <p className="font-medium text-white mb-1">{rt.label}</p>
                   <p className="text-xs text-gray-400">{rt.checklist}</p>
                   {rt.prospero && <p className="text-xs text-blue-400 mt-1">PROSPERO required</p>}
@@ -152,7 +173,10 @@ export default function RouterPage() {
         {framework && researchType && (
           <div className="space-y-4">
             <div className="bg-gray-900 border border-gray-800 rounded-2xl p-5 space-y-3">
-              <h2 className="text-sm font-medium text-white">Your Selection</h2>
+              <h2 className="text-sm font-medium text-white flex items-center gap-2">
+                Your Selection
+                {hasStarted && <span className="text-gray-500 text-xs font-normal">🔒 Locked — methodology work has already started</span>}
+              </h2>
               <div className="space-y-2">
                 {[
                   { label: 'Framework',          value: selectedFramework?.label },
@@ -168,8 +192,8 @@ export default function RouterPage() {
               </div>
             </div>
 
-            <div onClick={() => setConfirmed(prev => !prev)}
-              className={`flex items-start gap-3 p-4 rounded-xl border cursor-pointer transition ${
+            <div onClick={() => { if (!hasStarted) setConfirmed(prev => !prev) }}
+              className={`flex items-start gap-3 p-4 rounded-xl border transition ${hasStarted ? 'cursor-default' : 'cursor-pointer'} ${
                 confirmed ? 'border-green-700 bg-green-950/40' : 'border-gray-700 bg-gray-900 hover:border-gray-500'
               }`}>
               <div className={`w-5 h-5 rounded border-2 flex items-center justify-center shrink-0 mt-0.5 transition ${
@@ -182,12 +206,20 @@ export default function RouterPage() {
               </p>
             </div>
 
-            <button onClick={handleProceed} disabled={!confirmed || loading}
-              className="w-full bg-blue-600 hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-medium py-4 rounded-xl text-sm transition">
-              {loading ? 'Loading playbook...' : 'Load Research Playbook & Continue →'}
-            </button>
-
-            {!confirmed && <p className="text-gray-600 text-xs text-center">Check the confirmation box above to proceed.</p>}
+            {hasStarted ? (
+              <button onClick={() => router.push('/playbook')}
+                className="w-full bg-blue-600 hover:bg-blue-500 text-white font-medium py-4 rounded-xl text-sm transition">
+                → Go to Playbook
+              </button>
+            ) : (
+              <>
+                <button onClick={handleProceed} disabled={!confirmed || loading}
+                  className="w-full bg-blue-600 hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-medium py-4 rounded-xl text-sm transition">
+                  {loading ? 'Loading playbook...' : 'Load Research Playbook & Continue →'}
+                </button>
+                {!confirmed && <p className="text-gray-600 text-xs text-center">Check the confirmation box above to proceed.</p>}
+              </>
+            )}
           </div>
         )}
 

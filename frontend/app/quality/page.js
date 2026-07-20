@@ -8,6 +8,16 @@ import {
   markStepComplete,
   saveStepReview,
 } from '../lib/researchStore'
+import { API_BASE } from '../lib/apiBase'
+
+// Which step number this page (/quality) is, per research type.
+// SR & Cohort Study: step 9. Meta-Analysis: step 8. Umbrella Review: step 7.
+// (Scoping Review doesn't use this page at all — no quality assessment per PRISMA-ScR.)
+function getQualityStepNumber(researchTypeKey) {
+  const steps = getStepsForType(researchTypeKey || 'SYSTEMATIC_REVIEW')
+  const step = steps.find(s => s.page === '/quality')
+  return step ? step.number : 9
+}
 
 const QUALITY_TOOLS = [
   {
@@ -51,6 +61,13 @@ const QUALITY_TOOLS = [
     fullLabel:   'A MeaSurement Tool to Assess systematic Reviews-2',
     forTypes:    'Systematic reviews (for umbrella reviews)',
     domains:     ['PICO components', 'Protocol registration', 'Study design justification', 'Search strategy', 'Duplicate selection', 'Data extraction', 'Excluded studies list', 'Study characteristics', 'Risk of bias', 'Funding sources', 'Meta-analysis methods', 'Impact of risk of bias', 'Heterogeneity', 'Publication bias', 'Conflicts of interest'],
+    // AMSTAR-2 rates each item Yes/Partial Yes/No — it does not use "risk"
+    // language at all, and its overall rating is a confidence grade (High/
+    // Moderate/Low/Critically low), not a risk-of-bias judgement. Reusing
+    // the RoB-style options here would be methodologically wrong for the
+    // tool PRIOR 2022 actually requires for umbrella reviews.
+    judgements:        ['Yes', 'Partial Yes', 'No'],
+    overallJudgements: ['High confidence', 'Moderate confidence', 'Low confidence', 'Critically low confidence'],
   },
   {
     id:          'custom',
@@ -64,8 +81,17 @@ const QUALITY_TOOLS = [
 const JUDGEMENTS = ['Low risk', 'Some concerns', 'High risk']
 const OVERALL_JUDGEMENTS = ['Overall low risk', 'Overall moderate risk', 'Overall high risk', 'Critically high risk']
 
-function StudyRow({ study, tool, onUpdate, onRemove }) {
+function StudyRow({ study, allTools, defaultToolId, onUpdate, onRemove }) {
+  // Each study can override the review's default tool — real reviews often
+  // mix designs (e.g. one RCT among mostly non-randomised studies), and
+  // applying a single tool to every study is a real methodological error
+  // (confirmed by the Final Peer Review catching ROBINS-I wrongly applied
+  // to an RCT that needed RoB 2).
+  const studyToolId = study.tool || defaultToolId
+  const tool = allTools.find(t => t.id === studyToolId)
   const domains = tool?.domains || []
+  const judgementOptions = tool?.judgements || JUDGEMENTS
+  const overallJudgementOptions = tool?.overallJudgements || OVERALL_JUDGEMENTS
 
   return (
     <div className="bg-gray-800 rounded-xl p-4 space-y-3">
@@ -79,6 +105,16 @@ function StudyRow({ study, tool, onUpdate, onRemove }) {
         />
         <button onClick={onRemove} className="text-red-500 hover:text-red-300 text-xs shrink-0">Remove</button>
       </div>
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-gray-400 text-xs flex-1">Tool for this study</span>
+        <select
+          value={studyToolId || ''}
+          onChange={e => onUpdate({ ...study, tool: e.target.value, domains: {} })}
+          className="bg-gray-700 border border-gray-600 rounded-lg px-2 py-1 text-xs text-white focus:outline-none focus:border-blue-500"
+        >
+          {allTools.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
+        </select>
+      </div>
       {domains.length > 0 && (
         <div className="space-y-2">
           {domains.map(domain => (
@@ -90,7 +126,7 @@ function StudyRow({ study, tool, onUpdate, onRemove }) {
                 className="bg-gray-700 border border-gray-600 rounded-lg px-2 py-1 text-xs text-white focus:outline-none focus:border-blue-500"
               >
                 <option value="">Select</option>
-                {JUDGEMENTS.map(j => <option key={j} value={j}>{j}</option>)}
+                {judgementOptions.map(j => <option key={j} value={j}>{j}</option>)}
               </select>
             </div>
           ))}
@@ -104,7 +140,7 @@ function StudyRow({ study, tool, onUpdate, onRemove }) {
           className="bg-gray-700 border border-gray-600 rounded-lg px-2 py-1 text-xs text-white focus:outline-none focus:border-blue-500"
         >
           <option value="">Select</option>
-          {OVERALL_JUDGEMENTS.map(j => <option key={j} value={j}>{j}</option>)}
+          {overallJudgementOptions.map(j => <option key={j} value={j}>{j}</option>)}
         </select>
       </div>
     </div>
@@ -159,7 +195,9 @@ export default function QualityPage() {
       setOverallJudgement(d.overallJudgement || '')
       setHighRiskHandling(d.highRiskHandling || '')
       setNotes(d.notes || '')
-      if (r.reviews?.[9]) setReviewResult(r.reviews[9])
+      if (d.checks) setChecks(d.checks)
+      const qStep = getQualityStepNumber(r.researchTypeKey)
+      if (r.reviews?.[qStep]) setReviewResult(r.reviews[qStep])
       return
     }
 
@@ -173,7 +211,13 @@ export default function QualityPage() {
   const toolDetails = QUALITY_TOOLS.find(t => t.id === selectedTool)
 
   const addStudy = () => {
-    setStudies(prev => [...prev, { id: Date.now(), citation: '', domains: {}, overallJudgement: '' }])
+    // Date.now() alone can collide when rows are added within the same
+    // millisecond, causing two rows to share an id — since study updates
+    // match by id, that silently merges edits across every row sharing it.
+    const id = typeof crypto !== 'undefined' && crypto.randomUUID
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+    setStudies(prev => [...prev, { id, citation: '', tool: selectedTool, domains: {}, overallJudgement: '' }])
     setReviewResult(null)
   }
 
@@ -200,6 +244,7 @@ export default function QualityPage() {
       overallJudgement,
       highRiskHandling,
       notes,
+      checks,
     }
     saveStepData(id, 'quality', data)
     sessionStorage.setItem('quality', JSON.stringify(data))
@@ -210,10 +255,18 @@ export default function QualityPage() {
     setReviewResult(null)
   }
 
-  const highRiskCount = studies.filter(s =>
-    s.overallJudgement?.toLowerCase().includes('high') ||
-    s.overallJudgement?.toLowerCase().includes('critical')
-  ).length
+  // "Of concern" is tool-relative: for RoB-style tools, "high"/"critical"
+  // risk is bad. For AMSTAR-2, the scale is inverted — "High confidence" is
+  // the GOOD outcome, so only "Low confidence"/"Critically low confidence"
+  // are concerning. Checking the study's own assigned tool (not just the
+  // review's default) keeps this correct in mixed-tool reviews too.
+  const isStudyOfConcern = (s) => {
+    const j = s.overallJudgement?.toLowerCase() || ''
+    const studyTool = QUALITY_TOOLS.find(t => t.id === (s.tool || selectedTool))
+    if (studyTool?.id === 'amstar2') return j.includes('low')
+    return j.includes('high') || j.includes('critical')
+  }
+  const highRiskCount = studies.filter(isStudyOfConcern).length
 
   const allChecked = Object.values(checks).every(Boolean)
   const hasMinData = selectedTool && studies.length > 0 && summary && overallJudgement
@@ -224,22 +277,44 @@ export default function QualityPage() {
     saveData()
     const id = sessionStorage.getItem('active_research_id')
     const r  = id ? getResearch(id) : null
+    const qualityStepNumber = getQualityStepNumber(r?.researchTypeKey)
 
-    const studySummary = studies.map(s =>
-      `  - ${s.citation || 'Unknown'}: ${s.overallJudgement || 'Not assessed'}`
-    ).join('\n')
+    // Each study carries its own tool (defaulting to the review's default
+    // tool if never overridden) — list it per study so Claude can verify
+    // tool-appropriateness individually rather than assuming one tool fits
+    // every included study. Domain-level judgements are included per study
+    // (not just the overall verdict) so Claude can actually verify PRISMA
+    // 2020 Item 12/22 domain-level reporting, rather than only seeing an
+    // aggregate label with no way to check how it was reached.
+    const studySummary = studies.map(s => {
+      const studyToolId = s.tool || selectedTool
+      const studyTool = QUALITY_TOOLS.find(t => t.id === studyToolId)
+      const domainLines = (studyTool?.domains || []).map(d =>
+        `      · ${d}: ${s.domains?.[d] || 'Not assessed'}`
+      ).join('\n')
+      return `  - ${s.citation || 'Unknown'} (tool: ${studyTool?.label || customTool || 'Not selected'}) — Overall: ${s.overallJudgement || 'Not assessed'}${domainLines ? '\n' + domainLines : ''}`
+    }).join('\n')
 
-    const prompt = `You are a strict systematic review methodology expert following PRISMA 2020.
-Reviewing Step 9 (Risk-of-Bias / Quality Assessment).
+    const isCohortQ = r?.researchTypeKey === 'COHORT_STUDY'
+    const checklistNameQ = getTypeMeta(r?.researchTypeKey)?.checklist || 'PRISMA 2020'
+    const expertFramingQ = isCohortQ
+      ? 'a strict epidemiologist following STROBE 2007'
+      : `a strict ${(getTypeMeta(r?.researchTypeKey)?.label || 'systematic review').toLowerCase()} methodology expert following ${checklistNameQ}`
+
+    const prompt = `You are ${expertFramingQ}.
+Reviewing Step ${qualityStepNumber} (Risk-of-Bias / Quality Assessment).
 
 Research Title  : ${r?.title || 'Unknown'}
 Review Type     : ${getTypeMeta(r?.researchTypeKey)?.label || 'Unknown'}
 Studies included: ${studies.length}
 
-Quality Assessment Tool: ${toolDetails?.fullLabel || customTool || 'Not selected'}
-Appropriate for        : ${toolDetails?.forTypes || 'Unknown'}
+Default Quality Assessment Tool: ${toolDetails?.fullLabel || customTool || 'Not selected'}
+Appropriate for                : ${toolDetails?.forTypes || 'Unknown'}
+Note: each study below may use its own tool (overriding the default) —
+verify EACH study's tool matches ITS OWN design, not just the default
+(e.g. an RCT must use RoB 2 even if the review's default tool is ROBINS-I).
 
-Studies assessed:
+Studies assessed (tool shown per study):
 ${studySummary || '  None recorded'}
 
 High/critical risk studies: ${highRiskCount} of ${studies.length}
@@ -251,35 +326,36 @@ High-risk study handling: ${highRiskHandling || 'Not described'}
 
 Notes: ${notes || 'None'}
 
-Check per PRISMA 2020:
-1. Is the selected quality assessment tool appropriate for the study designs included?
-   (RCTs → ROB-2, observational → ROBINS-I/Newcastle-Ottawa, qualitative → CASP, SRs → AMSTAR-2)
+Check per ${checklistNameQ}:
+1. Is the tool assigned to EACH individual study appropriate for THAT study's own design?
+   (RCTs → ROB-2, observational → ROBINS-I/Newcastle-Ottawa, qualitative → CASP, SRs → AMSTAR-2.
+   Flag any study whose assigned tool doesn't match its own design, even if it matches the default.)
 2. Have all ${studies.length} included studies been assessed?
 3. Is risk of bias assessed at both study level and outcome level where applicable?
 4. Are high/critical risk studies (${highRiskCount}) handled appropriately in the synthesis plan?
 5. Is the overall quality judgement reasonable given the individual assessments?
-6. Will the quality assessment be reported transparently per PRISMA 2020 Items 12 and 22?
+6. Will the quality assessment be reported transparently in the manuscript's risk-of-bias / quality section, per ${checklistNameQ} reporting requirements?
 
 End with exactly one of:
 VERDICT: APPROVED
 VERDICT: NEEDS WORK`
 
     try {
-      const res = await fetch('http://localhost:8000/review/step', {
+      const res = await fetch(`${API_BASE}/review/step`, {
         method:  'POST',
         headers: { 'Content-Type': 'application/json' },
         body:    JSON.stringify({ prompt })
       })
       const data   = await res.json()
       const result = {
-        stepNumber: 9,
+        stepNumber: qualityStepNumber,
         stepLabel:  'Risk-of-Bias / Quality Assessment',
         verdict:    data.verdict,
         feedback:   data.feedback,
         timestamp:  Date.now(),
       }
       setReviewResult(result)
-      if (id) saveStepReview(id, 9, result)
+      if (id) saveStepReview(id, qualityStepNumber, result)
     } catch {
       setReviewResult({ verdict: 'ERROR', feedback: 'Could not connect to API.', timestamp: Date.now() })
     }
@@ -289,16 +365,18 @@ VERDICT: NEEDS WORK`
   const confirmComplete = () => {
     saveData()
     const id = sessionStorage.getItem('active_research_id')
-    if (id) markStepComplete(id, 9)
+    if (id) markStepComplete(id, getQualityStepNumber(research?.researchTypeKey))
     router.push('/playbook')
   }
+
+  const qualityStepNumberDisplay = getQualityStepNumber(research?.researchTypeKey)
 
   return (
     <main className="min-h-screen bg-gray-950 text-white px-4 py-10">
       <div className="max-w-2xl mx-auto space-y-6">
 
         <div>
-          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 9 of {totalSteps}</p>
+          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step {qualityStepNumberDisplay} of {totalSteps}</p>
           <h1 className="text-2xl font-bold mb-1">Risk-of-Bias / Quality Assessment</h1>
           <p className="text-gray-400 text-sm">
             Assess the risk of bias and methodological quality of your included studies.
@@ -387,8 +465,9 @@ VERDICT: NEEDS WORK`
               <>
                 <div className="bg-gray-800 border border-gray-700 rounded-xl px-4 py-3">
                   <p className="text-gray-400 text-xs">
-                    Using: <span className="text-white font-medium">{toolDetails?.label || customTool}</span> —
-                    Add each included study and rate it across the domains.
+                    Default tool: <span className="text-white font-medium">{toolDetails?.label || customTool}</span> —
+                    new studies start with this, but you can change the tool per study below
+                    (e.g. RoB 2 for an RCT among otherwise non-randomised studies).
                   </p>
                 </div>
 
@@ -397,7 +476,8 @@ VERDICT: NEEDS WORK`
                     <StudyRow
                       key={study.id}
                       study={study}
-                      tool={toolDetails}
+                      allTools={QUALITY_TOOLS}
+                      defaultToolId={selectedTool}
                       onUpdate={updated => updateStudy(study.id, updated)}
                       onRemove={() => removeStudy(study.id)}
                     />
@@ -441,18 +521,25 @@ VERDICT: NEEDS WORK`
                   Overall quality judgement <span className="text-red-400">*</span>
                 </label>
                 <div className="grid grid-cols-2 gap-2">
-                  {OVERALL_JUDGEMENTS.map(j => (
+                  {(toolDetails?.overallJudgements || OVERALL_JUDGEMENTS).map(j => {
+                    // AMSTAR-2's confidence scale is inverted vs. RoB-style risk scales:
+                    // "High confidence" is the good outcome, "Critically low" is the bad one.
+                    const jl = j.toLowerCase()
+                    const isGood = toolDetails?.id === 'amstar2' ? jl.includes('high') && !jl.includes('critical') : jl.includes('low') && !jl.includes('critical')
+                    const isBad  = toolDetails?.id === 'amstar2' ? jl.includes('low') : jl.includes('high') || jl.includes('critical')
+                    return (
                     <button key={j} onClick={() => { setOverallJudgement(j); setReviewResult(null) }}
                       className={`px-3 py-2.5 rounded-xl border text-left text-sm transition ${
                         overallJudgement === j
-                          ? j.includes('low') ? 'border-green-500 bg-green-950/60 text-green-200'
-                          : j.includes('moderate') ? 'border-yellow-500 bg-yellow-950/60 text-yellow-200'
-                          : 'border-red-500 bg-red-950/60 text-red-200'
+                          ? isGood ? 'border-green-500 bg-green-950/60 text-green-200'
+                          : isBad ? 'border-red-500 bg-red-950/60 text-red-200'
+                          : 'border-yellow-500 bg-yellow-950/60 text-yellow-200'
                           : 'border-gray-700 bg-gray-800 text-gray-400 hover:border-gray-500'
                       }`}>
                       {j}
                     </button>
-                  ))}
+                    )
+                  })}
                 </div>
               </div>
 
@@ -499,12 +586,12 @@ VERDICT: NEEDS WORK`
         {hasMinData && (
           <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
             <div>
-              <h2 className="text-sm font-medium text-white mb-1">Step 9 — Researcher Checklist</h2>
+              <h2 className="text-sm font-medium text-white mb-1">Step {qualityStepNumberDisplay} — Researcher Checklist</h2>
               <p className="text-gray-500 text-xs">Confirm each item. You can optionally request review and complete when ready.</p>
             </div>
             <div className="space-y-3">
               {[
-                { key: 'toolSelected',       label: `I confirm ${toolDetails?.label || customTool} is the appropriate tool for the study designs included in my review` },
+                { key: 'toolSelected',       label: `I confirm each study's assigned tool matches its design (e.g. RoB 2 for RCTs, ${toolDetails?.label || customTool} for the rest)` },
                 { key: 'allStudiesAssessed', label: `All ${studies.length} included studies have been assessed for risk of bias` },
                 { key: 'summaryWritten',     label: 'The quality assessment summary accurately reflects the individual study assessments' },
                 { key: 'highRiskAddressed',  label: highRiskCount > 0
@@ -538,7 +625,7 @@ VERDICT: NEEDS WORK`
             'bg-red-950/40 border-red-800'
           }`}>
             <div className="flex items-center justify-between">
-              <p className="text-sm font-medium text-white">Claude Review — Step 9</p>
+              <p className="text-sm font-medium text-white">Claude Review — Step {qualityStepNumberDisplay}</p>
               <span className={`text-xs font-bold px-3 py-1 rounded-full ${
                 reviewResult.verdict === 'APPROVED'   ? 'bg-green-800 text-green-200' :
                 reviewResult.verdict === 'NEEDS WORK' ? 'bg-yellow-800 text-yellow-200' :

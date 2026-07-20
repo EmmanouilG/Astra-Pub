@@ -5,6 +5,9 @@ from pydantic import BaseModel
 from typing import Optional, List
 import uvicorn
 import asyncio
+import io
+import os
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 
 from dialogue import start_dialogue, continue_dialogue, get_last_message, refine_direction
@@ -17,9 +20,19 @@ from quality_engine import run_quality_engine
 from publication_packager import run_publication_packager
 from citation_export import citations_excel_bytes
 from vfinal_export import vfinal_excel_bytes
-from packager_export import docx_bytes_from_markdown, checklist_pdf_bytes, flow_diagram_png_bytes
+from packager_export import (
+    docx_bytes_from_markdown, checklist_pdf_bytes, flow_diagram_png_bytes,
+    markdown_from_manuscript_sections, markdown_from_checklist, flow_dict_from_numbers,
+    search_strategy_docx_bytes, rob_summary_png_bytes,
+)
 from database_search import search_databases
 from paper_export import papers_excel_bytes, ris_bytes
+
+# RESEARCH_TYPES (router.py) is keyed by numeric selector "1"-"6", not by the
+# type id string ("META_ANALYSIS" etc.) that PackagerRequest.research_type
+# actually carries — re-index by id for lookups like "what's this type's
+# declared checklist standard".
+CHECKLIST_NAME_BY_TYPE = {v["id"]: v["checklist"] for v in RESEARCH_TYPES.values()}
 
 # ============================================================
 # ASTRA-PUB: FastAPI wrapper — v2.0
@@ -80,12 +93,36 @@ class QualityRequest(BaseModel):
     synthesizer: dict
 
 class PackagerRequest(BaseModel):
-    summary: dict
-    audit: dict
-    playbook: dict
-    screening: dict
-    synthesizer: dict
-    quality: dict
+    # Optional (default {}): only required by the AI-drafting fallback, not
+    # by the download routes when the researcher's real content (below) is
+    # present. The Downloads tab's request never included these (it only
+    # ever had the packager's *output* in scope, never these *inputs*), so
+    # requiring them unconditionally would 422 every real download.
+    summary:     Optional[dict] = {}
+    audit:       Optional[dict] = {}
+    playbook:    Optional[dict] = {}
+    screening:   Optional[dict] = {}
+    synthesizer: Optional[dict] = {}
+    quality:     Optional[dict] = {}
+    # The researcher's actual edited content from Step 11-12 (reporting).
+    # When present, downloads are built directly from this — the AI-drafted
+    # fallback above is only used if the researcher hasn't written these yet.
+    manuscript_sections: Optional[dict] = None
+    cover_letter:        Optional[str]  = None
+    target_journal:      Optional[str]  = None
+    flow_diagram:        Optional[dict] = None
+    author_checklist:    Optional[list] = None
+    # Step 3's search data ({keywords, databases, searchStrings, filters}) and
+    # Step 9's risk-of-bias data ({tool, toolLabel, studies}) — used only by
+    # the search-strategy and RoB-summary submission-package downloads below,
+    # which have no AI-drafting fallback (they're straight renders of what the
+    # researcher already entered).
+    search:      Optional[dict] = None
+    rob_data:    Optional[dict] = None
+    # Which reporting standard applies — 'RCT' selects CONSORT 2010 for the
+    # checklist/flow-diagram downloads below; anything else (or omitted)
+    # keeps the original PRISMA 2020 rendering.
+    research_type: Optional[str] = None
 
 class VFinalRequest(BaseModel):
     research:   Optional[dict] = None
@@ -101,6 +138,7 @@ class SearchGenerateRequest(BaseModel):
     review_type: Optional[str] = None
     domain: Optional[str] = None
     keywords: Optional[List[str]] = None
+    databases: Optional[List[str]] = None
 
 class PaperPreviewRequest(BaseModel):
     keywords: List[str]
@@ -223,7 +261,8 @@ async def gatekeeper_citations_excel(req: GatekeeperRequest):
             raise HTTPException(status_code=504, detail="Evidence Gatekeeper timed out")
 
     raw_papers = req.audit.get("_raw_papers", [])
-    xlsx_bytes = citations_excel_bytes(audit_trail, raw_papers=raw_papers)
+    suggested_databases = req.summary.get("suggested_databases")
+    xlsx_bytes = citations_excel_bytes(audit_trail, raw_papers=raw_papers, suggested_databases=suggested_databases)
 
     headers = {
         "Content-Disposition": 'attachment; filename="verified_citations.xlsx"'
@@ -367,69 +406,198 @@ async def packager_run(req: PackagerRequest):
         raise HTTPException(status_code=504, detail="Packager timed out")
 
 
+def _run_packager_fallback(req: PackagerRequest):
+    """AI-drafted fallback — only used when the researcher hasn't written
+    real content yet (e.g. jumping straight to Downloads before Step 11-12)."""
+    return run_publication_packager(req.summary, req.audit, req.playbook, req.screening, req.synthesizer, req.quality)
+
+
+# Each helper returns raw file bytes and contains the "use the researcher's
+# real content, else fall back to an AI draft" logic — shared by the single-
+# file download endpoints below AND the multi-select ZIP endpoint, so both
+# paths build identical output instead of duplicating the fallback branching.
+
+async def _manuscript_docx_bytes(req: PackagerRequest) -> bytes:
+    if req.manuscript_sections and any((v or "").strip() for v in req.manuscript_sections.values()):
+        manuscript_md = markdown_from_manuscript_sections(req.manuscript_sections)
+    else:
+        loop = asyncio.get_event_loop()
+        try:
+            result = await asyncio.wait_for(loop.run_in_executor(executor, _run_packager_fallback, req), timeout=120.0)
+        except asyncio.TimeoutError:
+            raise HTTPException(status_code=504, detail="Packager timed out")
+        manuscript_md = result.get("files", {}).get("manuscript", "")
+    return docx_bytes_from_markdown(manuscript_md, title="Manuscript")
+
+
+async def _cover_letter_docx_bytes(req: PackagerRequest) -> bytes:
+    if req.cover_letter and req.cover_letter.strip():
+        cover_md = req.cover_letter
+    else:
+        loop = asyncio.get_event_loop()
+        try:
+            result = await asyncio.wait_for(loop.run_in_executor(executor, _run_packager_fallback, req), timeout=120.0)
+        except asyncio.TimeoutError:
+            raise HTTPException(status_code=504, detail="Packager timed out")
+        cover_md = result.get("files", {}).get("cover_letter", "")
+    return docx_bytes_from_markdown(cover_md, title="Cover Letter")
+
+
+async def _checklist_pdf_bytes(req: PackagerRequest) -> bytes:
+    is_rct = req.research_type == 'RCT'
+    checklist_name = CHECKLIST_NAME_BY_TYPE.get(req.research_type)
+    if req.author_checklist:
+        checklist_md = markdown_from_checklist(req.author_checklist, is_rct=is_rct, checklist_name=checklist_name)
+    else:
+        loop = asyncio.get_event_loop()
+        try:
+            result = await asyncio.wait_for(loop.run_in_executor(executor, _run_packager_fallback, req), timeout=120.0)
+        except asyncio.TimeoutError:
+            raise HTTPException(status_code=504, detail="Packager timed out")
+        checklist_md = result.get("files", {}).get("author_checklist", "")
+    return checklist_pdf_bytes(checklist_md, title="Author Checklist")
+
+
+async def _flow_diagram_png_bytes(req: PackagerRequest) -> bytes:
+    if req.flow_diagram and any(v not in (None, "") for v in req.flow_diagram.values()):
+        flow = flow_dict_from_numbers(
+            req.flow_diagram,
+            is_rct=(req.research_type == 'RCT'),
+            is_cohort=(req.research_type == 'COHORT_STUDY'),
+            checklist_name=CHECKLIST_NAME_BY_TYPE.get(req.research_type, "PRISMA 2020"),
+        )
+    else:
+        loop = asyncio.get_event_loop()
+        try:
+            result = await asyncio.wait_for(loop.run_in_executor(executor, _run_packager_fallback, req), timeout=120.0)
+        except asyncio.TimeoutError:
+            raise HTTPException(status_code=504, detail="Packager timed out")
+        flow = result.get("files", {}).get("flow_diagram", {})
+    return flow_diagram_png_bytes(flow)
+
+
 @app.post("/packager/manuscript")
 async def packager_manuscript(req: PackagerRequest):
-    loop = asyncio.get_event_loop()
-    def _run():
-        return run_publication_packager(req.summary, req.audit, req.playbook, req.screening, req.synthesizer, req.quality)
-    try:
-        result = await asyncio.wait_for(loop.run_in_executor(executor, _run), timeout=120.0)
-    except asyncio.TimeoutError:
-        raise HTTPException(status_code=504, detail="Packager timed out")
-    manuscript_md = result.get("files", {}).get("manuscript", "")
-    docx_bytes = docx_bytes_from_markdown(manuscript_md, title="Manuscript")
+    docx_bytes = await _manuscript_docx_bytes(req)
     headers = {"Content-Disposition": 'attachment; filename="Manuscript.docx"'}
     return Response(content=docx_bytes, media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document", headers=headers)
 
 
 @app.post("/packager/cover_letter")
 async def packager_cover_letter(req: PackagerRequest):
-    loop = asyncio.get_event_loop()
-    def _run():
-        return run_publication_packager(req.summary, req.audit, req.playbook, req.screening, req.synthesizer, req.quality)
-    try:
-        result = await asyncio.wait_for(loop.run_in_executor(executor, _run), timeout=120.0)
-    except asyncio.TimeoutError:
-        raise HTTPException(status_code=504, detail="Packager timed out")
-    cover_md = result.get("files", {}).get("cover_letter", "")
-    docx_bytes = docx_bytes_from_markdown(cover_md, title="Cover Letter")
+    docx_bytes = await _cover_letter_docx_bytes(req)
     headers = {"Content-Disposition": 'attachment; filename="Cover_Letter.docx"'}
     return Response(content=docx_bytes, media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document", headers=headers)
 
 
 @app.post("/packager/checklist")
 async def packager_checklist(req: PackagerRequest):
-    loop = asyncio.get_event_loop()
-    def _run():
-        return run_publication_packager(req.summary, req.audit, req.playbook, req.screening, req.synthesizer, req.quality)
-    try:
-        result = await asyncio.wait_for(loop.run_in_executor(executor, _run), timeout=120.0)
-    except asyncio.TimeoutError:
-        raise HTTPException(status_code=504, detail="Packager timed out")
-    checklist_md = result.get("files", {}).get("author_checklist", "")
-    pdf_bytes = checklist_pdf_bytes(checklist_md, title="Author Checklist")
+    pdf_bytes = await _checklist_pdf_bytes(req)
     headers = {"Content-Disposition": 'attachment; filename="PRISMA_Checklist.pdf"'}
     return Response(content=pdf_bytes, media_type="application/pdf", headers=headers)
 
 
 @app.post("/packager/flow_diagram")
 async def packager_flow_diagram(req: PackagerRequest):
-    loop = asyncio.get_event_loop()
-    def _run():
-        return run_publication_packager(req.summary, req.audit, req.playbook, req.screening, req.synthesizer, req.quality)
-    try:
-        result = await asyncio.wait_for(loop.run_in_executor(executor, _run), timeout=120.0)
-    except asyncio.TimeoutError:
-        raise HTTPException(status_code=504, detail="Packager timed out")
-    flow = result.get("files", {}).get("flow_diagram", {})
-    png_bytes = flow_diagram_png_bytes(flow)
+    png_bytes = await _flow_diagram_png_bytes(req)
     headers = {"Content-Disposition": 'attachment; filename="PRISMA_Flow_Diagram.png"'}
     return Response(content=png_bytes, media_type="image/png", headers=headers)
+
+
+@app.post("/packager/search_strategy")
+async def packager_search_strategy(req: PackagerRequest):
+    if not req.search:
+        raise HTTPException(status_code=422, detail="No search strategy data provided (complete Step 3 first).")
+    docx_bytes = search_strategy_docx_bytes(req.search)
+    headers = {"Content-Disposition": 'attachment; filename="Search_Strategy.docx"'}
+    return Response(content=docx_bytes, media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document", headers=headers)
+
+
+@app.post("/packager/rob_summary")
+async def packager_rob_summary(req: PackagerRequest):
+    if not req.rob_data or not req.rob_data.get("studies"):
+        raise HTTPException(status_code=422, detail="No risk-of-bias data provided (complete Step 9 first).")
+    png_bytes = rob_summary_png_bytes(req.rob_data)
+    headers = {"Content-Disposition": 'attachment; filename="Risk_of_Bias_Summary.png"'}
+    return Response(content=png_bytes, media_type="image/png", headers=headers)
+
+
+class SubmissionZipRequest(PackagerRequest):
+    # Which files to include, by key: "manuscript", "cover_letter",
+    # "checklist", "flow_diagram", "search_strategy", "rob_summary", "vfinal".
+    files:  List[str]      = []
+    vfinal: Optional[dict] = None  # {research, screening, access, extraction} — only needed if "vfinal" is selected
+
+
+@app.post("/packager/submission_zip")
+async def packager_submission_zip(req: SubmissionZipRequest):
+    """Bundles the researcher's selected submission files into one ZIP —
+    used by the multi-select 'Download Selected' action on the Final Review
+    page. A single ZIP avoids the browser popup-blocker issues that come
+    with triggering several separate downloads from one click."""
+    if not req.files:
+        raise HTTPException(status_code=422, detail="No files selected.")
+
+    buffer = io.BytesIO()
+    included = 0
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
+        if "manuscript" in req.files:
+            zf.writestr("Manuscript.docx", await _manuscript_docx_bytes(req))
+            included += 1
+        if "cover_letter" in req.files:
+            zf.writestr("Cover_Letter.docx", await _cover_letter_docx_bytes(req))
+            included += 1
+        if "checklist" in req.files:
+            zf.writestr("PRISMA_Checklist.pdf", await _checklist_pdf_bytes(req))
+            included += 1
+        if "flow_diagram" in req.files:
+            zf.writestr("PRISMA_Flow_Diagram.png", await _flow_diagram_png_bytes(req))
+            included += 1
+        if "search_strategy" in req.files and req.search:
+            zf.writestr("Search_Strategy.docx", search_strategy_docx_bytes(req.search))
+            included += 1
+        if "rob_summary" in req.files and req.rob_data and req.rob_data.get("studies"):
+            zf.writestr("Risk_of_Bias_Summary.png", rob_summary_png_bytes(req.rob_data))
+            included += 1
+        if "vfinal" in req.files and req.vfinal:
+            zf.writestr("vFINAL_Extraction.xlsx", vfinal_excel_bytes(req.vfinal))
+            included += 1
+
+    if included == 0:
+        raise HTTPException(status_code=422, detail="None of the selected files have data available yet.")
+
+    buffer.seek(0)
+    headers = {"Content-Disposition": 'attachment; filename="Submission_Package.zip"'}
+    return Response(content=buffer.read(), media_type="application/zip", headers=headers)
 
 
 # ============================================================
 # ROUTE — Search Strategy Generator
 # ============================================================
+
+# Per-database syntax guidance for the search-string generator. Every
+# database a researcher can select on the Search Strategy step (see
+# ALL_DATABASES in frontend/app/search/page.js) must appear here — a
+# database missing from this map falls back to a generic keyword string
+# with no controlled vocabulary or field tags, which fails PRISMA 2020's
+# requirement for reproducible, database-appropriate search strings.
+SEARCH_DB_SYNTAX_GUIDE = {
+    "PUBMED": '(MeSH terms in the form "Term"[MeSH Terms] combined with free-text synonyms in the form "term"[Title/Abstract])',
+    "SCOPUS": "(field-tagged string using TITLE-ABS-KEY(), concept blocks combined with AND, synonyms within a block combined with OR)",
+    "WEB_OF_SCIENCE": "(field-tagged string using TS= (Topic), concept blocks combined with AND, synonyms within a block combined with OR)",
+    "COCHRANE": '(Cochrane Library / CENTRAL syntax: MeSH descriptor terms in the form [mh "Term"] or [mh "Term" explode all trees], combined with free text using the ti,ab,kw field tag e.g. ("term"):ti,ab,kw — concept blocks combined with AND, synonyms within a block combined with OR)',
+    "EMBASE": '(Ovid Embase syntax: Emtree subject headings using exp "Term"/, combined with free text using the .ti,ab. field tag e.g. term.ti,ab. — concept blocks combined with AND, synonyms within a block combined with OR)',
+    "PSYCINFO": '(EBSCO/Ovid PsycINFO syntax: APA Thesaurus subject headings using DE "Term" (EBSCO) or exp "Term"/ (Ovid), combined with free text using TI/AB field tags — concept blocks combined with AND, synonyms within a block combined with OR)',
+    "CINAHL": '(EBSCO CINAHL syntax: CINAHL Headings using MH "Term+", combined with free text using TI/AB field tags — concept blocks combined with AND, synonyms within a block combined with OR)',
+    "ERIC": '(EBSCO/ProQuest ERIC syntax: ERIC Descriptors using DE "Term", combined with free text using TI/AB field tags — concept blocks combined with AND, synonyms within a block combined with OR)',
+    "BUSINESS_SOURCE": '(EBSCO Business Source syntax: subject terms using SU "Term", combined with free text using TI/AB field tags — concept blocks combined with AND, synonyms within a block combined with OR)',
+    "IEEE": '(IEEE Xplore command search syntax using ("Full Text & Metadata":"term") or ("Document Title":"term") field tags, concept blocks combined with AND, synonyms within a block combined with OR — IEEE Xplore has no controlled-vocabulary thesaurus, so prioritize comprehensive free-text synonym coverage)',
+    "ACM": '(ACM Digital Library syntax using [Title: term] OR [Abstract: term] OR [Keywords: term] field tags, concept blocks combined with AND — ACM has no controlled-vocabulary thesaurus, so prioritize comprehensive free-text synonym coverage)',
+}
+
+# Default set for callers that don't pass a `databases` list (backward compat).
+_DEFAULT_SEARCH_DBS = ["pubmed", "scopus", "web_of_science"]
+
 
 @app.post("/search/generate")
 def search_generate(req: SearchGenerateRequest):
@@ -439,6 +607,19 @@ def search_generate(req: SearchGenerateRequest):
 
     pico = req.pico
     keywords = req.keywords or []
+
+    requested_dbs = req.databases or _DEFAULT_SEARCH_DBS
+    # Preserve order, drop unknown/unsupported ids, de-dupe.
+    db_ids = list(dict.fromkeys(
+        db_id for db_id in requested_dbs if db_id.upper() in SEARCH_DB_SYNTAX_GUIDE
+    ))
+    if not db_ids:
+        db_ids = _DEFAULT_SEARCH_DBS
+
+    db_labels = [db_id.upper() for db_id in db_ids]
+    database_instructions = "\n\n".join(
+        f"{label}:\n{SEARCH_DB_SYNTAX_GUIDE[label]}" for label in db_labels
+    )
 
     prompt = f"""You are a systematic review search strategy expert.
 Generate database-specific Boolean search strings for a systematic review.
@@ -453,23 +634,20 @@ Research Question: {pico.get('question') or pico.get('researchQuestion', 'Not sp
 Review type: {req.review_type or 'Systematic Review'}
 Keywords provided: {', '.join(keywords) if keywords else 'None'}
 
-Generate search strings for these databases. Each string must:
-1. Use MeSH terms (for PubMed) or subject headings where applicable
+Generate a search string for EACH of the following databases. Each string must:
+1. Use that database's controlled vocabulary/thesaurus (MeSH, Emtree, CINAHL Headings, etc.) where the database has one — see the per-database syntax notes below
 2. Combine controlled vocabulary AND free-text synonyms with OR
 3. Use AND between PICO concept blocks
-4. Use correct field tags for each database
+4. Use the correct field tags for that specific database (they differ — do not reuse PubMed syntax for other databases)
 5. Be structured as: [Population block] AND [Intervention block] AND [Outcome block]
 
-Respond in this EXACT format (keep each label on its own line):
+Databases and their required syntax:
 
-PUBMED:
-(MeSH and free-text string with [MeSH Terms] and [Title/Abstract] field tags)
+{database_instructions}
 
-SCOPUS:
-(String using TITLE-ABS-KEY() field tags)
+Respond in this EXACT format (keep each label on its own line, one block per database listed above, in the same order):
 
-WEB_OF_SCIENCE:
-(String using TS= field tags)
+{chr(10).join(f'{label}:{chr(10)}(the search string for {label})' for label in db_labels)}
 
 FILTERS:
 Date range: [suggest appropriate range e.g. 2010-2024]
@@ -478,14 +656,17 @@ Study types: [suggest based on review type]"""
 
     message = client.messages.create(
         model="claude-sonnet-4-6",
-        max_tokens=2000,
+        max_tokens=4000,
         messages=[{"role": "user", "content": prompt}]
     )
 
     text = message.content[0].text if message.content else ""
 
+    all_labels = db_labels + ["FILTERS"]
+
     def extract_block(label, text):
-        pattern = rf"{label}:\s*([\s\S]*?)(?=\n(?:PUBMED|SCOPUS|WEB_OF_SCIENCE|EMBASE|FILTERS):|$)"
+        other_labels = "|".join(re.escape(l) for l in all_labels if l != label)
+        pattern = rf"{re.escape(label)}:\s*([\s\S]*?)(?=\n(?:{other_labels}):|$)"
         m = re.search(pattern, text, re.IGNORECASE)
         return m.group(1).strip() if m else ""
 
@@ -496,16 +677,16 @@ Study types: [suggest based on review type]"""
     filters_idx = text.upper().find("FILTERS:")
     filters_block = text[filters_idx:] if filters_idx >= 0 else ""
 
-    return {
-        "pubmed":         extract_block("PUBMED", text),
-        "scopus":         extract_block("SCOPUS", text),
-        "web_of_science": extract_block("WEB_OF_SCIENCE", text),
-        "filters": {
-            "dateRange":  extract_filter("Date range", filters_block),
-            "language":   extract_filter("Language", filters_block),
-            "studyTypes": extract_filter("Study types", filters_block),
-        }
+    result = {
+        db_id: extract_block(db_id.upper(), text)
+        for db_id in db_ids
     }
+    result["filters"] = {
+        "dateRange":  extract_filter("Date range", filters_block),
+        "language":   extract_filter("Language", filters_block),
+        "studyTypes": extract_filter("Study types", filters_block),
+    }
+    return result
 
 
 # ============================================================
@@ -518,7 +699,7 @@ def review_step(req: ReviewRequest):
     client = anthropic.Anthropic()
     message = client.messages.create(
         model="claude-sonnet-4-6",
-        max_tokens=1500,
+        max_tokens=8000,
         messages=[{"role": "user", "content": req.prompt}]
     )
     feedback = message.content[0].text if message.content else "No response received."
@@ -534,4 +715,8 @@ def review_step(req: ReviewRequest):
 # ============================================================
 
 if __name__ == "__main__":
-    uvicorn.run("api:app", host="0.0.0.0", port=8000, reload=True)
+    # Railway (and most PaaS hosts) inject PORT and expect the app to bind to
+    # it; reload is dev-only and must be off when run as a long-lived service.
+    port = int(os.environ.get("PORT", 8000))
+    is_local = "PORT" not in os.environ
+    uvicorn.run("api:app", host="0.0.0.0", port=port, reload=is_local)

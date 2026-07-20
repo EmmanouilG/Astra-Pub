@@ -2,6 +2,76 @@
 import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { saveStepData, markStepComplete, getResearch } from '../lib/researchStore'
+import { API_BASE } from '../lib/apiBase'
+
+const DB_LABELS_VIEW = {
+  pubmed: 'PubMed', semantic_scholar: 'Semantic Scholar', scopus: 'Scopus',
+  cochrane: 'Cochrane', openalex: 'OpenAlex', europe_pmc: 'Europe PMC',
+  eric: 'ERIC', arxiv: 'arXiv'
+}
+
+// ── Read-only view — shown once methodology work has started ──
+function AuditView({ audit, onContinue }) {
+  const scoreColor = audit?.innovation_score >= 70 ? 'text-green-400' :
+                      audit?.innovation_score >= 40 ? 'text-yellow-400' : 'text-red-400'
+  return (
+    <main className="min-h-screen bg-gray-950 text-white px-4 py-10">
+      <div className="max-w-2xl mx-auto space-y-6">
+        <div>
+          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 2 — Innovation Audit</p>
+          <h1 className="text-2xl font-bold mb-1">Audit results</h1>
+          <p className="text-gray-400 text-sm">
+            👁 Viewing your finalized audit — methodology work has already started, so this is a read-only record.
+          </p>
+        </div>
+
+        {audit?.databases_searched?.length > 0 && (
+          <div className="bg-gray-900 border border-gray-800 rounded-2xl p-4">
+            <p className="text-gray-500 text-xs font-medium mb-2">Databases searched</p>
+            <div className="flex flex-wrap gap-2">
+              {audit.databases_searched.map(id => (
+                <span key={id} className="text-xs px-2.5 py-1 rounded-full border border-gray-700 bg-gray-800 text-gray-300">
+                  {DB_LABELS_VIEW[id] || id}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {typeof audit?.innovation_score === 'number' && (
+          <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6">
+            <p className="text-gray-500 text-xs font-medium mb-1">Innovation score</p>
+            <p className={`text-3xl font-bold ${scoreColor}`}>{audit.innovation_score}</p>
+            {audit.assessment && <p className="text-gray-300 text-sm mt-4">{audit.assessment}</p>}
+          </div>
+        )}
+
+        {audit?.existing_research && (
+          <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6">
+            <p className="text-gray-500 text-xs font-medium mb-2">Existing research</p>
+            <p className="text-gray-300 text-sm leading-relaxed">{audit.existing_research}</p>
+          </div>
+        )}
+
+        {audit?.innovation_fields?.length > 0 && (
+          <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-2">
+            <p className="text-gray-500 text-xs font-medium">Ways to increase innovation</p>
+            {audit.innovation_fields.map((field, i) => (
+              <div key={i} className="rounded-xl p-3 text-sm leading-relaxed bg-gray-800 border border-gray-700 text-gray-300">
+                {field}
+              </div>
+            ))}
+          </div>
+        )}
+
+        <button onClick={onContinue}
+          className="w-full bg-blue-600 hover:bg-blue-500 text-white font-medium py-3 rounded-xl text-sm transition">
+          → View Databases &amp; Papers
+        </button>
+      </div>
+    </main>
+  )
+}
 
 export default function Audit() {
   const [summary, setSummary] = useState(null)
@@ -15,9 +85,38 @@ export default function Audit() {
   const [gkLoading, setGkLoading] = useState(false)     // running CrossRef checks
   const [gkError, setGkError] = useState('')            // gatekeeper-specific error
   const [downloading, setDownloading] = useState(false) // Excel download in flight
+  const [viewData, setViewData] = useState(null)
+  const [retrying, setRetrying] = useState(null) // dbId currently being retried, or null
 
   const router = useRouter()
   const hasRun = useRef(false)
+  const pollRef = useRef(null)
+
+  // A Gatekeeper run started on a previous mount (now unmounted) keeps
+  // running in the background and still saves its result — this just picks
+  // that result up once it lands, instead of leaving the button stuck or
+  // clickable into a duplicate run.
+  const startGatekeeperPoll = (id) => {
+    if (pollRef.current) return
+    pollRef.current = setInterval(() => {
+      const r = getResearch(id)
+      const gk = r?.data?.gatekeeper
+      if (gk && !gk._pending) {
+        setGatekeeper(gk)
+        if (r?.data?.audit) setAudit(r.data.audit)
+        setGkLoading(false)
+        clearInterval(pollRef.current)
+        pollRef.current = null
+      } else if (!gk) {
+        setGkLoading(false)
+        setGkError('Verification failed. Make sure the API is running and try again.')
+        clearInterval(pollRef.current)
+        pollRef.current = null
+      }
+    }, 2000)
+  }
+
+  useEffect(() => () => { if (pollRef.current) clearInterval(pollRef.current) }, [])
 
   // All databases the backend can actually search — used as the default so
   // the automatic audit search (run right after chat, before any manual
@@ -31,28 +130,70 @@ export default function Audit() {
     cochrane: 'Cochrane', openalex: 'OpenAlex', europe_pmc: 'Europe PMC',
     eric: 'ERIC', arxiv: 'arXiv'
   }
+  // The backend's per-paper `source` field uses slightly different strings
+  // than the short DB_LABELS above (e.g. Cochrane's papers are labelled
+  // "Cochrane Library") — this maps each database id to the exact string
+  // used to key audit.database_breakdown, so counts look up correctly.
+  const SOURCE_KEYS = {
+    pubmed: 'PubMed', semantic_scholar: 'Semantic Scholar', scopus: 'Scopus',
+    cochrane: 'Cochrane Library', openalex: 'OpenAlex', europe_pmc: 'Europe PMC',
+    eric: 'ERIC', arxiv: 'arXiv'
+  }
 
   useEffect(() => {
     if (hasRun.current) return
     hasRun.current = true
 
-    const stored = sessionStorage.getItem('summary')
-    if (!stored) { router.push('/'); return }
-    const s = JSON.parse(stored)
-    setSummary(s)
+    const idEarly = sessionStorage.getItem('active_research_id')
+    const rEarly   = idEarly ? getResearch(idEarly) : null
+    const started  = (rEarly?.completedSteps?.length || 0) > 0
+    // Once methodology work has started, this is a record, not a live
+    // flow — show the saved audit from durable storage instead of
+    // requiring session-only sessionStorage.summary or re-running the audit.
+    if (started && rEarly?.data?.audit) {
+      setViewData(rEarly.data.audit)
+      setLoading(false)
+      return
+    }
 
-    const id = sessionStorage.getItem('active_research_id')
-    if (id) {
-      const r = getResearch(id)
-      if (r?.data?.audit) {
+    // sessionStorage.summary doesn't reliably survive navigating away and
+    // back (only straight from Dialogue) — fall back to the durable copy
+    // saved alongside the dialogue step so an already-completed audit can
+    // still be found without forcing a restart of the whole chat flow.
+    const stored = sessionStorage.getItem('summary')
+    const s = stored ? JSON.parse(stored) : (rEarly?.data?.dialogue?.summary || null)
+    if (s) {
+      setSummary(s)
+      sessionStorage.setItem('summary', JSON.stringify(s))
+    }
+
+    const id = idEarly
+    if (id && s) {
+      const r = rEarly
+      // Only reuse a saved audit if it was generated from these exact keywords —
+      // if the researcher edited keywords since (e.g. added a comparator term)
+      // and came straight back here, a stale result would silently look current
+      // while never actually having searched the new keyword at all.
+      const keywordsMatch = r?.data?.audit?._keywords_used
+        && JSON.stringify(r.data.audit._keywords_used) === JSON.stringify(s.keywords)
+      if (r?.data?.audit && keywordsMatch) {
         setAudit(r.data.audit)
-        // Restore a previously-saved gatekeeper result if present
-        if (r?.data?.gatekeeper) setGatekeeper(r.data.gatekeeper)
+        // Restore a previously-saved gatekeeper result — or, if a run was
+        // still in progress when the researcher last navigated away, pick
+        // up where it left off instead of showing a clickable button.
+        const gk = r?.data?.gatekeeper
+        if (gk?._pending) {
+          setGkLoading(true)
+          startGatekeeperPoll(id)
+        } else if (gk) {
+          setGatekeeper(gk)
+        }
         setLoading(false)
         return
       }
     }
 
+    if (!s) { router.push('/'); return }
     runAudit(s)
   }, [])
 
@@ -62,7 +203,7 @@ export default function Audit() {
     const selectedDatabases = JSON.parse(sessionStorage.getItem('selected_databases') || JSON.stringify(ALL_DB_IDS))
 
     try {
-      const res = await fetch('http://localhost:8000/audit/run', {
+      const res = await fetch(`${API_BASE}/audit/run`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -89,9 +230,10 @@ export default function Audit() {
         return
       }
 
-      setAudit(data)
+      const dataWithKeywords = { ...data, _keywords_used: s.keywords }
+      setAudit(dataWithKeywords)
       const id = sessionStorage.getItem('active_research_id')
-      if (id) saveStepData(id, 'audit', data)
+      if (id) saveStepData(id, 'audit', dataWithKeywords)
 
     } catch (err) {
       setError('Could not run audit. Make sure the API is running.')
@@ -99,13 +241,65 @@ export default function Audit() {
     setLoading(false)
   }
 
+  // Re-searches a single failed database — same targeted /search/preview
+  // call and failed-vs-empty distinction as database-selector.js's own
+  // per-database Retry, just available a step earlier so a researcher who
+  // stops right after the audit isn't forced to continue on to get it.
+  const retryDatabase = async (dbId) => {
+    if (!summary) return
+    setRetrying(dbId)
+    try {
+      const res = await fetch(`${API_BASE}/search/preview`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ keywords: summary.keywords || [], databases: [dbId] })
+      })
+      const data = await res.json()
+      const requestFailed = (data.failed_databases || []).includes(dbId)
+      const sourceLabel = SOURCE_KEYS[dbId]
+
+      setAudit(prev => {
+        if (!prev) return prev
+        const updated = {
+          ...prev,
+          failed_databases: requestFailed
+            ? prev.failed_databases
+            : (prev.failed_databases || []).filter(id => id !== dbId),
+          database_breakdown: requestFailed
+            ? prev.database_breakdown
+            : { ...prev.database_breakdown, [sourceLabel]: (data.papers || []).length },
+          // Replace any earlier (failed/stale) entries from this database
+          // with the fresh ones, so continuing to Database Selector later
+          // sees the retried results instead of the original failure.
+          _raw_papers: requestFailed
+            ? prev._raw_papers
+            : [...(prev._raw_papers || []).filter(p => p.source !== sourceLabel), ...(data.papers || [])],
+        }
+        const id = sessionStorage.getItem('active_research_id')
+        if (id) saveStepData(id, 'audit', updated)
+        return updated
+      })
+    } catch {
+      // Leave the failed state as-is — the Retry button stays visible.
+    }
+    setRetrying(null)
+  }
+
   // --- Evidence Gatekeeper: run CrossRef verification on the audit papers ---
   const runGatekeeper = async () => {
     if (!audit) return
+    const id = sessionStorage.getItem('active_research_id')
     setGkLoading(true)
     setGkError('')
+    // Persist a pending marker immediately, before awaiting the fetch. This
+    // request isn't cancelled by navigating away (fetch keeps running, and
+    // the .then/.catch below still fires and still saves), so a return
+    // visit can tell "already running" apart from "never started" and show
+    // a locked, still-loading state instead of letting the button be
+    // clicked again into a duplicate run.
+    if (id) saveStepData(id, 'gatekeeper', { _pending: true, _startedAt: Date.now() })
     try {
-      const res = await fetch('http://localhost:8000/gatekeeper/run', {
+      const res = await fetch(`${API_BASE}/gatekeeper/run`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ summary, audit })
@@ -114,12 +308,34 @@ export default function Audit() {
       const data = await res.json()
       setGatekeeper(data)
 
+      // Carry the per-paper relevance judgment back onto audit._raw_papers
+      // (same index alignment citation_export.py relies on) so the paper
+      // picker on database-selector.js — which reads _raw_papers, not the
+      // gatekeeper result — can show the same "likely off-topic" signal
+      // instead of researchers picking blind. Reuses the classification
+      // that already ran; no extra AI call.
+      const verifiedPapers = data?.paper_verification?.papers || []
+      const updatedAudit = {
+        ...audit,
+        _raw_papers: (audit._raw_papers || []).map((p, i) => ({
+          ...p,
+          domain_relevant:  verifiedPapers[i]?.domain_relevant,
+          relevance_reason: verifiedPapers[i]?.relevance_reason,
+        })),
+      }
+      setAudit(updatedAudit)
+
       // Persist into research state (standing rule: each step saves its result)
-      const id = sessionStorage.getItem('active_research_id')
-      if (id) saveStepData(id, 'gatekeeper', data)
+      if (id) {
+        saveStepData(id, 'gatekeeper', data)
+        saveStepData(id, 'audit', updatedAudit)
+      }
 
     } catch (err) {
       setGkError('Verification failed. Make sure the API is running and try again.')
+      // Clear the pending marker so a return visit (or this same mount)
+      // shows the button as retryable instead of stuck "still verifying".
+      if (id) saveStepData(id, 'gatekeeper', null)
     }
     setGkLoading(false)
   }
@@ -129,7 +345,7 @@ export default function Audit() {
     if (!audit) return
     setDownloading(true)
     try {
-      const res = await fetch('http://localhost:8000/gatekeeper/citations.xlsx', {
+      const res = await fetch(`${API_BASE}/gatekeeper/citations.xlsx`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ summary, audit: { ...audit, _gatekeeper_result: gatekeeper } })
@@ -158,7 +374,7 @@ export default function Audit() {
     setLoading(true)
     setError('')
     try {
-      const res = await fetch('http://localhost:8000/dialogue/refine_direction', {
+      const res = await fetch(`${API_BASE}/dialogue/refine_direction`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ summary, direction: selectedField })
@@ -194,7 +410,7 @@ export default function Audit() {
   }
 
   const auditMessages = [
-    { main: 'Searching every database...', sub: 'PubMed, Semantic Scholar, Scopus, Cochrane, OpenAlex, Europe PMC, ERIC, arXiv' },
+    { main: 'Searching every available database...', sub: 'PubMed, Semantic Scholar, Scopus, Cochrane, OpenAlex, Europe PMC, ERIC, arXiv' },
     { main: 'Retrieving paper metadata...', sub: 'Fetching titles and abstracts' },
     { main: 'Removing duplicates...', sub: 'Deduplicating results across databases' },
     { main: 'Analysing papers with Claude...', sub: 'Evaluating existing research' },
@@ -229,6 +445,8 @@ export default function Audit() {
     </main>
   )
 
+  if (viewData) return <AuditView audit={viewData} onContinue={() => router.push('/database-selector')} />
+
   const scoreColor = audit?.innovation_score >= 70 ? 'text-green-400' :
                      audit?.innovation_score >= 40 ? 'text-yellow-400' : 'text-red-400'
 
@@ -257,10 +475,41 @@ export default function Audit() {
           )}
         </div>
 
+        {audit?.databases_searched?.length > 0 && (
+          <div className="bg-gray-900 border border-gray-800 rounded-2xl p-4">
+            <p className="text-gray-500 text-xs font-medium mb-2">Databases searched</p>
+            <div className="flex flex-wrap gap-2">
+              {audit.databases_searched.map(id => {
+                const failed = audit.failed_databases?.includes(id)
+                const count  = audit.database_breakdown?.[SOURCE_KEYS[id]] ?? 0
+                const style  = failed
+                  ? 'border-red-800 bg-red-950 text-red-300'
+                  : count > 0
+                  ? 'border-green-800 bg-green-950 text-green-300'
+                  : 'border-gray-700 bg-gray-800 text-gray-500'
+                return (
+                  <span key={id} className={`text-xs px-2.5 py-1 rounded-full border flex items-center gap-1.5 ${style}`}>
+                    {DB_LABELS[id] || id}: {failed ? 'failed' : count}
+                    {failed && (
+                      <button
+                        onClick={() => retryDatabase(id)}
+                        disabled={retrying === id}
+                        className="text-red-400 hover:text-white underline disabled:opacity-50 transition"
+                      >
+                        {retrying === id ? 'Retrying…' : 'Retry'}
+                      </button>
+                    )}
+                  </span>
+                )
+              })}
+            </div>
+          </div>
+        )}
+
         {audit?.failed_databases?.length > 0 && (
           <div className="bg-yellow-950 border border-yellow-800 rounded-xl px-4 py-3">
             <p className="text-yellow-400 text-xs leading-relaxed">
-              ⚠ <span className="font-medium">Could not search: {audit.failed_databases.map(id => DB_LABELS[id] || id).join(', ')}</span> — the request failed (rate limit or network issue), not a genuine zero-result search. The score above doesn't include whatever these might have found. Go back and re-run if that matters for this topic.
+              ⚠ <span className="font-medium">Could not search: {audit.failed_databases.map(id => DB_LABELS[id] || id).join(', ')}</span> — the request failed (rate limit or network issue), not a genuine zero-result search. The score above doesn't include whatever these might have found.
             </p>
           </div>
         )}

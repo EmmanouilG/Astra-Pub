@@ -491,6 +491,61 @@ table(data$theme)
 data %>% count(country, sort = TRUE)
 """
 
+    elif research_type == "UMBRELLA_REVIEW":
+        return """# Astra-Pub: Umbrella Review R Template
+# The unit of synthesis is each INCLUDED REVIEW, not primary studies —
+# no statistical re-pooling of primary data. This template covers the
+# three PRIOR 2022-required syntheses: AMSTAR-2 confidence, Corrected
+# Covered Area (CCA) overlap, and a GRADE summary-of-findings table.
+
+library(readxl)
+library(dplyr)
+library(ggplot2)
+
+# Load extraction data (one row per included review)
+# data <- read_xlsx("AstraPub_vFINAL.xlsx", sheet = "Data_Extraction")
+
+# ── AMSTAR-2 confidence tabulation ──
+table(data$amstar2_confidence)
+data %>%
+  count(amstar2_confidence) %>%
+  mutate(pct = round(100 * n / sum(n), 1))
+
+# ── Corrected Covered Area (CCA) — primary study overlap ──
+# CCA = (N - r) / (r * c - r) * 100
+# N = total citations (sum of 1s in the review x primary-study matrix)
+# r = number of included reviews, c = number of unique primary studies
+# overlap_matrix: rows = reviews, cols = unique primary studies, cells = 0/1
+r <- nrow(overlap_matrix)
+c <- ncol(overlap_matrix)
+N <- sum(overlap_matrix)
+cca <- (N - r) / (r * c - r) * 100
+cca  # slight <5%, moderate 5-10%, high 10-15%, very high >15%
+
+# Per-primary-study citation frequency (identifies heavily shared studies)
+colSums(overlap_matrix) %>% sort(decreasing = TRUE)
+
+# ── Narrative / vote-counting synthesis across reviews ──
+data %>%
+  group_by(condition_domain) %>%
+  summarise(
+    n_reviews         = n(),
+    n_favouring_effect = sum(direction_of_effect == "favours_intervention", na.rm = TRUE),
+    n_no_effect        = sum(direction_of_effect == "no_effect", na.rm = TRUE)
+  )
+
+# ── GRADE summary-of-findings table ──
+grade_table <- data.frame(
+  outcome              = character(),
+  n_reviews            = integer(),
+  amstar2_confidence   = character(),
+  certainty_of_evidence = character(),   # GRADE: High / Moderate / Low / Very low
+  summary_effect        = character()
+)
+# Populate one row per outcome/condition domain, then:
+# print(grade_table)
+"""
+
     else:
         return """# Astra-Pub: Descriptive Analysis R Template
 
@@ -527,13 +582,22 @@ def build_reporting_checklist(research_type: str, checklist: str) -> List[Dict]:
     Builds a statistical reporting checklist specific to
     the research type and methodology standard.
     """
-    common = [
-        {"item": "Report exact p-values (not just p<0.05)", "mandatory": True},
-        {"item": "Report effect sizes with 95% confidence intervals", "mandatory": True},
-        {"item": "Specify all statistical tests used a priori", "mandatory": True},
-        {"item": "Report number of participants at each analysis stage", "mandatory": True},
-        {"item": "State statistical software and version used", "mandatory": True},
-    ]
+    if research_type == "SCOPING_REVIEW":
+        # Scoping reviews map the breadth of evidence descriptively/thematically —
+        # they never compute p-values, effect sizes, or run inferential statistical
+        # tests, so those "common" items would misrepresent PRISMA-ScR requirements.
+        common = [
+            {"item": "Report number of sources at each stage of the PRISMA-ScR flow", "mandatory": True},
+            {"item": "State analysis software and version used", "mandatory": True},
+        ]
+    else:
+        common = [
+            {"item": "Report exact p-values (not just p<0.05)", "mandatory": True},
+            {"item": "Report effect sizes with 95% confidence intervals", "mandatory": True},
+            {"item": "Specify all statistical tests used a priori", "mandatory": True},
+            {"item": "Report number of participants at each analysis stage", "mandatory": True},
+            {"item": "State statistical software and version used", "mandatory": True},
+        ]
 
     specific = {
         "META_ANALYSIS": [

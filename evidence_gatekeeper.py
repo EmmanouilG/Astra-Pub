@@ -1,3 +1,4 @@
+import html
 import json
 import re
 import time
@@ -5,6 +6,18 @@ import requests
 from typing import Dict, List
 from datetime import datetime
 from llm_client import call_llm
+
+
+def _clean_text(text: str) -> str:
+    """Strips HTML/XML tags (e.g. CrossRef's publisher-supplied "<scp>EHR</scp>"
+    markup) and decodes entities. Same approach as database_search.py's
+    centralized cleanup — but CrossRef data enters through this separate
+    verification path, so it needs its own pass."""
+    if not text:
+        return text
+    cleaned = re.sub(r'<[^>]+>', ' ', text)
+    cleaned = re.sub(r'\s+', ' ', cleaned).strip()
+    return html.unescape(cleaned)
 
 # ============================================================
 # ASTRA-PUB: EVIDENCE GATEKEEPER — Objective 2
@@ -42,7 +55,12 @@ def verify_paper_crossref(paper: Dict) -> Dict:
             )
             if response.status_code == 200:
                 work = response.json().get("message", {})
-                crossref_title = work.get("title", ["N/A"])[0]
+                # CrossRef titles/journal names frequently carry raw
+                # publisher markup (e.g. "<scp>EHR</scp>") — clean before
+                # use so it doesn't pollute the similarity check or leak
+                # into the exported citation.
+                crossref_title = _clean_text(work.get("title", ["N/A"])[0])
+                crossref_journal = _clean_text(work.get("container-title", ["N/A"])[0])
 
                 # Sanity check: a DOI can be wrong at the source (e.g. a
                 # paper's own metadata pointing to a mismatched/neighboring
@@ -59,7 +77,7 @@ def verify_paper_crossref(paper: Dict) -> Dict:
                         "doi":           doi,
                         "title":         crossref_title,
                         "authors":       [a.get("family", "") for a in work.get("author", [])][:3],
-                        "journal":       work.get("container-title", ["N/A"])[0],
+                        "journal":       crossref_journal,
                         "year":          str(work.get("published", {}).get("date-parts", [[None]])[0][0]),
                         "reason":        "Verified via CrossRef DOI lookup"
                     }
@@ -82,8 +100,10 @@ def verify_paper_crossref(paper: Dict) -> Dict:
             if response.status_code == 200:
                 items = response.json().get("message", {}).get("items", [])
                 if items:
-                    work        = items[0]
-                    found_title = work.get("title", [""])[0].lower()
+                    work = items[0]
+                    crossref_title   = _clean_text(work.get("title", ["N/A"])[0])
+                    crossref_journal = _clean_text(work.get("container-title", ["N/A"])[0])
+                    found_title = crossref_title.lower()
                     orig_title  = title.lower()
 
                     # Check title similarity
@@ -94,9 +114,9 @@ def verify_paper_crossref(paper: Dict) -> Dict:
                             "verified":   True,
                             "method":     "Title search",
                             "doi":        work.get("DOI", "N/A"),
-                            "title":      work.get("title", ["N/A"])[0],
+                            "title":      crossref_title,
                             "authors":    [a.get("family", "") for a in work.get("author", [])][:3],
-                            "journal":    work.get("container-title", ["N/A"])[0],
+                            "journal":    crossref_journal,
                             "year":       str(work.get("published", {}).get("date-parts", [[None]])[0][0]),
                             "reason":     f"Verified via title search (similarity: {similarity:.0%})"
                         }
@@ -202,6 +222,71 @@ Return ONLY valid JSON:
         })
 
     return verified_fields
+
+
+# ============================================================
+# STEP 1b: PER-PAPER DOMAIN RELEVANCE (replaces the old per-database
+# heuristic in citation_export.py, which blanket-labelled every paper from
+# a database as "Other domain" if that database wasn't in the dialogue
+# step's one-time, pre-search suggested_databases guess — regardless of
+# what the individual paper was actually about. This classifies each
+# paper's own title/abstract against the real research question instead,
+# in a single batched call rather than one call per paper.)
+# ============================================================
+
+def classify_paper_relevance(papers: List[Dict], summary: Dict) -> List[Dict]:
+    """
+    Judges each paper's own topical relevance to the research question,
+    based on its title/abstract — not which database it was found in.
+
+    Returns a list index-aligned with `papers`, each item:
+        {"relevant": bool, "reason": "short phrase"}
+    On any failure (bad JSON, length mismatch, API error), every paper
+    falls back to {"relevant": None, "reason": "Classification failed"} —
+    callers should treat None as "unknown", not "irrelevant".
+    """
+    if not papers:
+        return []
+
+    title = summary.get("title", "N/A")
+    goal  = summary.get("goal", "N/A")
+
+    paper_list = "\n".join([
+        f"{i}. {p.get('title', 'N/A')} — {(p.get('abstract') or 'N/A')[:200]}"
+        for i, p in enumerate(papers, 1)
+    ])
+
+    prompt = f"""You are Astra-Pub Evidence Gatekeeper, judging topical relevance.
+
+Research Title: {title}
+Research Goal: {goal}
+
+For EACH numbered paper below, judge whether it is topically relevant to
+THIS SPECIFIC research question — based on its own title and abstract, not
+which database it happened to be found in. A paper can be relevant
+regardless of source database, and irrelevant regardless of source database.
+
+Papers:
+{paper_list}
+
+Return ONLY a valid JSON array with exactly {len(papers)} objects, one per
+paper in the same order, no other text:
+[{{"relevant": true, "reason": "one short phrase"}}, ...]
+"""
+    try:
+        raw = call_llm(prompt, max_tokens=min(4000, 200 + len(papers) * 40))
+        json_match = re.search(r'\[.*\]', raw, re.DOTALL)
+        if json_match:
+            results = json.loads(json_match.group())
+            if len(results) == len(papers):
+                return [
+                    {"relevant": bool(r.get("relevant")), "reason": str(r.get("reason", ""))[:150]}
+                    for r in results
+                ]
+    except Exception:
+        pass
+
+    return [{"relevant": None, "reason": "Classification failed"} for _ in papers]
 
 
 # ============================================================
@@ -463,6 +548,16 @@ def run_evidence_gatekeeper(summary: Dict, audit: Dict) -> Dict:
 
     verified_count = sum(1 for p in verified_papers if p.get("verified"))
     print(f"\n  ✅ Verified: {verified_count}/{len(verified_papers)} papers")
+
+    # Step 1b: Judge each paper's own topical relevance (one batched call,
+    # not one call per paper) — replaces the old per-database heuristic.
+    print(f"\n🎯 Classifying topical relevance of {len(papers)} paper(s)...")
+    relevance = classify_paper_relevance(papers, summary)
+    for vp, r in zip(verified_papers, relevance):
+        vp["domain_relevant"]  = r["relevant"]
+        vp["relevance_reason"] = r["reason"]
+    relevant_count = sum(1 for r in relevance if r["relevant"] is True)
+    print(f"  ✅ Relevant: {relevant_count}/{len(relevance)} papers")
 
     # Step 2: Verify innovation fields
     print(f"\n💡 Verifying {len(fields)} innovation field(s)...")

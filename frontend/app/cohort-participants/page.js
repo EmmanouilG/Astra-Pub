@@ -1,8 +1,11 @@
 'use client'
 import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
-import { getResearch, saveStepData, saveStepReview, markStepComplete } from '../lib/researchStore'
+import { getResearch, saveStepData, saveStepReview, markStepComplete, clearStale } from '../lib/researchStore'
 import { getStepsForType } from '../lib/stepRegistry'
+import { parseLabeledSections } from '../lib/parseLabeledSections'
+import { STEP_LABELS } from '../lib/stepDependencies'
+import { API_BASE } from '../lib/apiBase'
 
 function EditableField({ label, value, onChange, hint, rows = 3 }) {
   return (
@@ -27,6 +30,7 @@ export default function CohortParticipantsPage() {
   const [verifying, setVerifying] = useState(false)
   const [complete, setComplete]   = useState(false)
   const [totalSteps, setTotalSteps] = useState(12)
+  const [staleWarning, setStaleWarning] = useState(null)
   const router = useRouter()
   const hasRun = useRef(false)
 
@@ -39,6 +43,7 @@ export default function CohortParticipantsPage() {
     if (!r) { router.push('/'); return }
     const steps = getStepsForType(r.researchTypeKey)
     if (steps.length) setTotalSteps(steps.length)
+    if (r.staleSteps?.cohortParticipants) setStaleWarning(r.staleSteps.cohortParticipants)
     if (r.data?.cohortParticipants) {
       const d = r.data.cohortParticipants
       setData({ eligibility: d.eligibility || '', sourcePopulation: d.sourcePopulation || '', recruitment: d.recruitment || '', numbers: d.numbers || '' })
@@ -73,7 +78,7 @@ RECRUITMENT: [How participants are identified and recruited — from registers, 
 NUMBERS: [Expected or actual numbers at each stage — eligible, approached, enrolled for both exposed and unexposed cohorts; if matched cohort, describe matching criteria and ratio]
 
 STROBE Item 9: eligibility criteria and sources of selection must be described for exposed and unexposed groups.`
-      const res  = await fetch('http://localhost:8000/review/step', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) })
+      const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) })
       const json = await res.json()
       parseDraft(json.feedback)
     } catch {
@@ -84,23 +89,31 @@ STROBE Item 9: eligibility criteria and sources of selection must be described f
 
   const parseDraft = (text) => {
     if (!text) return
-    const get = (label, next) => {
-      const regex = new RegExp(`${label}:\\s*([\\s\\S]*?)(?=\\n\\s*(?:${next}):|$)`, 'i')
-      const m = text.match(regex)
-      return m ? m[1].trim() : ''
+    const r = parseLabeledSections(text, ['ELIGIBILITY', 'SOURCE_POPULATION', 'RECRUITMENT', 'NUMBERS'])
+    const parsed = {
+      eligibility:      r.ELIGIBILITY,
+      sourcePopulation: r.SOURCE_POPULATION,
+      recruitment:      r.RECRUITMENT,
+      numbers:          r.NUMBERS,
     }
-    setData({
-      eligibility:       get('ELIGIBILITY',        'SOURCE_POPULATION|RECRUITMENT|NUMBERS'),
-      sourcePopulation:  get('SOURCE_POPULATION',  'RECRUITMENT|NUMBERS'),
-      recruitment:       get('RECRUITMENT',        'NUMBERS'),
-      numbers:           get('NUMBERS',            '$'),
-    })
+    setData(parsed)
+    // Persist the draft immediately — without this, a reload/crash between
+    // drafting and clicking Review/Complete silently loses the AI's work,
+    // since persist() otherwise only fires from those two actions.
+    persist(parsed)
   }
 
   const persist = (extra = {}) => {
     const id = sessionStorage.getItem('active_research_id')
     if (!id) return
     saveStepData(id, 'cohortParticipants', { ...data, ...extra })
+    clearStale(id, 'cohortParticipants')
+  }
+
+  const dismissStaleWarning = () => {
+    const id = sessionStorage.getItem('active_research_id')
+    if (id) clearStale(id, 'cohortParticipants')
+    setStaleWarning(null)
   }
 
   const requestReview = async () => {
@@ -137,7 +150,7 @@ State exactly what needs to be changed and why for any issues found.
 End with exactly one of:
 VERDICT: APPROVED
 VERDICT: NEEDS WORK`
-      const res  = await fetch('http://localhost:8000/review/step', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) })
+      const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) })
       const json = await res.json()
       const result = { stepNumber: 3, stepLabel: 'Participants', verdict: json.verdict, feedback: json.feedback, timestamp: Date.now() }
       setReview(result)
@@ -186,10 +199,19 @@ VERDICT: NEEDS WORK`
           <p className="text-gray-400 text-sm">
             STROBE 2007 Item 9 requires eligibility criteria and sources of selection
             to be described for both exposed and unexposed groups. Claude has drafted
-            a description from your PICO and study design.
+            a description from your PECO framework and study design.
             Edit any field, optionally request review and complete when ready.
           </p>
         </div>
+
+        {staleWarning && (
+          <div className="bg-yellow-950/40 border border-yellow-700 rounded-2xl px-5 py-4 flex items-start justify-between gap-4">
+            <p className="text-yellow-300 text-xs leading-relaxed">
+              ⚠ {STEP_LABELS[staleWarning.source] || staleWarning.source} was edited after this step was completed — review this step to confirm it's still consistent.
+            </p>
+            <button onClick={dismissStaleWarning} className="text-yellow-500 hover:text-yellow-300 text-xs font-medium shrink-0">Dismiss</button>
+          </div>
+        )}
 
         {error && (
           <div className="bg-yellow-950 border border-yellow-700 rounded-xl px-4 py-3 flex items-center justify-between">

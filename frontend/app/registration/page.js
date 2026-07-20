@@ -10,6 +10,7 @@ import {
   getRegistrationSkipReason,
 } from '../lib/researchStore'
 import { getStepsForType, getTypeMeta } from '../lib/stepRegistry'
+import { API_BASE } from '../lib/apiBase'
 
 export default function RegistrationPage() {
   const [research, setResearch]         = useState(null)
@@ -21,7 +22,7 @@ export default function RegistrationPage() {
   const [regDate, setRegDate]           = useState('')
   const [prospective, setProspective]   = useState(null) // true | false
 
-  // Alternative registry fields
+  // Alternative / trial registry fields (shared state, different registry options per path)
   const [registryName, setRegistryName] = useState('OSF Registries')
   const [altRegNumber, setAltRegNumber] = useState('')
   const [altRegLink, setAltRegLink]     = useState('')
@@ -59,17 +60,24 @@ export default function RegistrationPage() {
     setRegPath(path)
     setSkipReason(reason)
 
+    // Default registry choice depends on path — clinical trials pick
+    // ClinicalTrials.gov by default, reviews pick OSF Registries.
+    if (!r.data?.registration && path === 'trial_registry') {
+      setRegistryName('ClinicalTrials.gov')
+    }
+
     // Restore saved data if exists
     if (r.data?.registration) {
       const d = r.data.registration
       setRegNumber(d.registrationNumber || '')
       setRegDate(d.registrationDate || '')
       setProspective(d.prospective ?? null)
-      setRegistryName(d.registryName || 'OSF Registries')
+      setRegistryName(d.registryName || (path === 'trial_registry' ? 'ClinicalTrials.gov' : 'OSF Registries'))
       setAltRegNumber(d.altRegistrationNumber || '')
       setAltRegLink(d.altRegistrationLink || '')
       setJustification(d.justification || '')
       setUseJustification(!!d.justification && !d.registrationNumber && !d.altRegistrationNumber)
+      if (d.checks) setChecks(d.checks)
     }
 
     if (r.reviews?.[2]) setReviewResult(r.reviews[2])
@@ -91,6 +99,7 @@ export default function RegistrationPage() {
 
   // ── Validation ────────────────────────────────────────────────
   const validateProspero = (num) => /^CRD\d{8,11}$/.test(num.trim())
+  const validateNCT      = (num) => /^NCT\d{8}$/.test(num.trim())
 
   const isFormValid = () => {
     if (useJustification) return justification.trim().length >= 50
@@ -99,6 +108,12 @@ export default function RegistrationPage() {
     }
     if (regPath === 'alternative') {
       return (altRegNumber.trim() || altRegLink.trim()) && registryName.trim()
+    }
+    if (regPath === 'trial_registry') {
+      const idValid = registryName === 'ClinicalTrials.gov'
+        ? altRegNumber.trim() && validateNCT(altRegNumber)
+        : (altRegNumber.trim() || altRegLink.trim())
+      return idValid && registryName.trim() && prospective !== null
     }
     return false
   }
@@ -116,11 +131,12 @@ export default function RegistrationPage() {
       skipped:               useJustification,
       registrationNumber:    regPath === 'prospero' && !useJustification ? regNumber.trim() : null,
       registrationDate:      regPath === 'prospero' && !useJustification ? regDate : null,
-      prospective:           regPath === 'prospero' && !useJustification ? prospective : null,
-      registryName:          regPath === 'alternative' && !useJustification ? registryName : null,
-      altRegistrationNumber: regPath === 'alternative' && !useJustification ? altRegNumber.trim() : null,
-      altRegistrationLink:   regPath === 'alternative' && !useJustification ? altRegLink.trim() : null,
+      prospective:           (regPath === 'prospero' || regPath === 'trial_registry') && !useJustification ? prospective : null,
+      registryName:          (regPath === 'alternative' || regPath === 'trial_registry') && !useJustification ? registryName : null,
+      altRegistrationNumber: (regPath === 'alternative' || regPath === 'trial_registry') && !useJustification ? altRegNumber.trim() : null,
+      altRegistrationLink:   (regPath === 'alternative' || regPath === 'trial_registry') && !useJustification ? altRegLink.trim() : null,
       justification:         useJustification ? justification.trim() : null,
+      checks,
     }
 
     saveStepData(id, 'registration', data)
@@ -137,13 +153,26 @@ export default function RegistrationPage() {
     const r    = id ? getResearch(id) : null
 
     const regSummary = useJustification
-      ? `No registration — justification provided: "${justification.trim().slice(0, 200)}"`
+      ? `No registration — justification provided: "${justification.trim()}"`
       : regPath === 'prospero'
         ? `PROSPERO — Number: ${regNumber}, Date: ${regDate || 'not provided'}, Prospective: ${prospective ? 'Yes' : 'No (retrospective)'}`
-        : `${registryName} — Number/ID: ${altRegNumber || 'not provided'}, Link: ${altRegLink || 'not provided'}`
+        : regPath === 'trial_registry'
+          ? `${registryName} — Number/ID: ${altRegNumber || 'not provided'}, Link: ${altRegLink || 'not provided'}, Prospective: ${prospective ? 'Yes' : 'No (retrospective)'}`
+          : `${registryName} — Number/ID: ${altRegNumber || 'not provided'}, Link: ${altRegLink || 'not provided'}`
 
-    const prompt = `You are a strict systematic review methodology expert following PRISMA 2020.
-Reviewing Step 2 (Protocol Registration).
+    const isTrial = regPath === 'trial_registry'
+    const checklistName = getTypeMeta(r?.researchTypeKey)?.checklist || 'PRISMA 2020'
+    const isPrismaFamily = checklistName.startsWith('PRISMA 2020')
+    const expertLabel = isTrial
+      ? 'RCT methodology expert following CONSORT 2010'
+      : `systematic review methodology expert following ${checklistName}`
+    const checkHeading = isTrial
+      ? 'Check per CONSORT 2010 Item 23:'
+      : isPrismaFamily
+        ? 'Check per PRISMA 2020 Item 2:'
+        : `Check per ${checklistName}'s prospective-registration requirement:`
+    const prompt = `You are a strict ${expertLabel}.
+Reviewing Step 2 (${isTrial ? 'Trial Registration' : 'Protocol Registration'}).
 
 Research Title : ${r?.title || 'Unknown'}
 Review Type    : ${getTypeMeta(r?.researchTypeKey)?.label || 'Unknown'}
@@ -153,20 +182,25 @@ Registration path determined: ${regPath}
 Registration details:
 ${regSummary}
 
-Check per PRISMA 2020 Item 2:
+${isTrial ? `${checkHeading}
+1. Is a recognised clinical trial registry used (ClinicalTrials.gov, WHO ICTRP, ISRCTN, EU-CTR, etc.)?
+2. If ClinicalTrials.gov: does the number follow NCT format (NCT followed by 8 digits)?
+3. Was it registered BEFORE enrolment/recruitment began? Flag retrospective registration as non-compliant and require disclosure in the manuscript.
+4. If justification provided: is it academically acceptable for not registering prospectively?
+5. Will this registration status be transparent and reportable in the manuscript (trial registration number in the abstract)?` : `${checkHeading}
 1. Is the registration path (${regPath}) correct for this review type and domain?
 2. If PROSPERO: does the number follow CRD format (CRD followed by 8-11 digits)?
 3. If PROSPERO: was it registered BEFORE the search started? Flag retrospective registration as non-compliant.
 4. If alternative registry (OSF/INPLASY): is the registration credible and properly documented?
 5. If justification provided: is it academically acceptable for not registering?
-6. Will this registration status be transparent and reportable in the manuscript?
+6. Will this registration status be transparent and reportable in the manuscript?`}
 
 End with exactly one of:
 VERDICT: APPROVED
 VERDICT: NEEDS WORK`
 
     try {
-      const res = await fetch('http://localhost:8000/review/step', {
+      const res = await fetch(`${API_BASE}/review/step`, {
         method:  'POST',
         headers: { 'Content-Type': 'application/json' },
         body:    JSON.stringify({ prompt })
@@ -224,27 +258,54 @@ VERDICT: NEEDS WORK`
     </main>
   )
 
+  // The registration requirement itself is universal (PROSPERO-required types must
+  // register prospectively), but only PRISMA-2020-family checklists actually number
+  // it "Item 2" — citing that item number for a PRIOR 2022 (or other non-PRISMA)
+  // type would be a fabricated claim, so those get a name-only reference instead.
+  const checklistNameDisplay = getTypeMeta(research?.researchTypeKey)?.checklist || 'PRISMA 2020'
+  const isPrismaFamilyDisplay = checklistNameDisplay.startsWith('PRISMA 2020')
+  const registrationRequirementLabel = isPrismaFamilyDisplay
+    ? `${checklistNameDisplay} Item 2`
+    : `the ${checklistNameDisplay} reporting standard`
+
   return (
     <main className="min-h-screen bg-gray-950 text-white px-4 py-10">
       <div className="max-w-2xl mx-auto space-y-6">
 
         <div>
           <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 2 of {totalSteps}</p>
-          <h1 className="text-2xl font-bold mb-1">Protocol Registration</h1>
-          <p className="text-gray-400 text-sm">
-            Register your protocol <span className="text-white font-medium">before</span> running
-            your search. This is required by PRISMA 2020 Item 2 for transparency and reproducibility.
-          </p>
+          <h1 className="text-2xl font-bold mb-1">{regPath === 'trial_registry' ? 'Trial Registration' : 'Protocol Registration'}</h1>
+          {regPath === 'trial_registry' ? (
+            <p className="text-gray-400 text-sm">
+              Register your trial <span className="text-white font-medium">before</span> enrolment
+              begins. This is required by CONSORT 2010 Item 23 for transparency and to prevent
+              selective outcome reporting.
+            </p>
+          ) : (
+            <p className="text-gray-400 text-sm">
+              Register your protocol <span className="text-white font-medium">before</span> running
+              your search. This is required by {registrationRequirementLabel} for transparency and reproducibility.
+            </p>
+          )}
         </div>
 
         {/* What is registration info box */}
         <div className="bg-gray-900 border border-gray-800 rounded-2xl p-5 space-y-2">
-          <h2 className="text-sm font-medium text-white">Why register your protocol?</h2>
-          <p className="text-gray-400 text-sm leading-relaxed">
-            Registering your review protocol before searching prevents duplication,
-            reduces publication bias, and increases transparency. It is a mandatory
-            requirement of PRISMA 2020 (Item 2) and most Q1 journals.
-          </p>
+          <h2 className="text-sm font-medium text-white">{regPath === 'trial_registry' ? 'Why register your trial?' : 'Why register your protocol?'}</h2>
+          {regPath === 'trial_registry' ? (
+            <p className="text-gray-400 text-sm leading-relaxed">
+              Prospective trial registration prevents selective outcome reporting and
+              publication bias, and lets readers verify the trial was conducted as planned.
+              It is a mandatory requirement of CONSORT 2010 (Item 23) and most Q1 journals —
+              many require the registration number in the abstract.
+            </p>
+          ) : (
+            <p className="text-gray-400 text-sm leading-relaxed">
+              Registering your review protocol before searching prevents duplication,
+              reduces publication bias, and increases transparency. It is a mandatory
+              requirement of {isPrismaFamilyDisplay ? `${checklistNameDisplay} (Item 2)` : `the ${checklistNameDisplay} reporting standard`} and most Q1 journals.
+            </p>
+          )}
           {regPath === 'prospero' && (
             <a href="https://www.crd.york.ac.uk/prospero/" target="_blank" rel="noopener noreferrer"
               className="inline-block text-blue-400 hover:text-blue-300 text-xs underline transition mt-1">
@@ -263,6 +324,22 @@ VERDICT: NEEDS WORK`
               </a>
             </div>
           )}
+          {regPath === 'trial_registry' && (
+            <div className="flex flex-wrap gap-4 mt-1">
+              <a href="https://clinicaltrials.gov" target="_blank" rel="noopener noreferrer"
+                className="text-blue-400 hover:text-blue-300 text-xs underline transition">
+                → ClinicalTrials.gov
+              </a>
+              <a href="https://trialsearch.who.int" target="_blank" rel="noopener noreferrer"
+                className="text-blue-400 hover:text-blue-300 text-xs underline transition">
+                → WHO ICTRP (trialsearch.who.int)
+              </a>
+              <a href="https://www.isrctn.com" target="_blank" rel="noopener noreferrer"
+                className="text-blue-400 hover:text-blue-300 text-xs underline transition">
+                → ISRCTN (isrctn.com)
+              </a>
+            </div>
+          )}
         </div>
 
         {/* Path explanation banner */}
@@ -273,6 +350,17 @@ VERDICT: NEEDS WORK`
               Your review type and domain qualify for PROSPERO. Register your protocol at
               crd.york.ac.uk/prospero before running your search, then enter the registration
               number below.
+            </p>
+          </div>
+        )}
+
+        {regPath === 'trial_registry' && (
+          <div className="bg-blue-950 border border-blue-800 rounded-xl px-4 py-3">
+            <p className="text-blue-300 text-sm font-medium mb-1">Clinical trial registry required — not PROSPERO</p>
+            <p className="text-gray-400 text-xs leading-relaxed">
+              PROSPERO only accepts evidence syntheses (systematic reviews, meta-analyses).
+              An RCT is a primary study — register it on ClinicalTrials.gov, WHO ICTRP, or
+              ISRCTN before enrolment begins, then enter the details below.
             </p>
           </div>
         )}
@@ -359,7 +447,7 @@ VERDICT: NEEDS WORK`
                 <div className="mt-3 bg-yellow-950 border border-yellow-800 rounded-xl px-4 py-3 space-y-2">
                   <p className="text-yellow-300 text-xs leading-relaxed">
                     ⚠ Retrospective registration must be disclosed in your Methods section per
-                    PRISMA 2020 Item 2. Claude will flag this during the review.
+                    {' '}{registrationRequirementLabel}. Claude will flag this during the review.
                   </p>
                   <p className="text-gray-400 text-xs leading-relaxed">
                     Haven't registered yet? You can still register now — disclose the
@@ -414,12 +502,93 @@ VERDICT: NEEDS WORK`
           </div>
         )}
 
+        {/* ── Trial registry form (RCT) ── */}
+        {!useJustification && regPath === 'trial_registry' && (
+          <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
+            <div>
+              <label className="block text-xs text-gray-400 mb-1.5">Registry <span className="text-red-400">*</span></label>
+              <div className="flex flex-wrap gap-2">
+                {['ClinicalTrials.gov', 'WHO ICTRP', 'ISRCTN', 'Other'].map(name => (
+                  <button key={name} onClick={() => setRegistryName(name)}
+                    className={`flex-1 py-2 rounded-xl text-sm font-medium transition border ${
+                      registryName === name
+                        ? 'bg-blue-700 border-blue-500 text-white'
+                        : 'bg-gray-800 border-gray-700 text-gray-400 hover:text-white'
+                    }`}>
+                    {name}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs text-gray-400 mb-1.5">
+                Registration Number / ID <span className="text-red-400">*</span>
+              </label>
+              <input type="text" value={altRegNumber}
+                onChange={e => setAltRegNumber(e.target.value.toUpperCase())}
+                placeholder={registryName === 'ClinicalTrials.gov' ? 'e.g. NCT12345678' : 'e.g. ISRCTN12345678'}
+                className="w-full bg-gray-800 border border-gray-700 rounded-xl px-4 py-3 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 font-mono"
+              />
+              {registryName === 'ClinicalTrials.gov' && (
+                <>
+                  <p className="text-gray-600 text-xs mt-1">Format: NCT followed by 8 digits</p>
+                  {altRegNumber && !validateNCT(altRegNumber) && (
+                    <p className="text-red-400 text-xs mt-1">Invalid format. Expected: NCT12345678</p>
+                  )}
+                </>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-xs text-gray-400 mb-1.5">Registration Link (URL)</label>
+              <input type="url" value={altRegLink}
+                onChange={e => setAltRegLink(e.target.value)}
+                placeholder="https://clinicaltrials.gov/study/..."
+                className="w-full bg-gray-800 border border-gray-700 rounded-xl px-4 py-3 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs text-gray-400 mb-2">
+                Was registration done <span className="text-white">before</span> enrolment began? <span className="text-red-400">*</span>
+              </label>
+              <div className="flex gap-3">
+                <button onClick={() => setProspective(true)}
+                  className={`flex-1 py-2.5 rounded-xl text-sm font-medium transition border ${
+                    prospective === true
+                      ? 'bg-green-800 border-green-600 text-green-200'
+                      : 'bg-gray-800 border-gray-700 text-gray-400 hover:text-white'
+                  }`}>
+                  ✓ Yes — prospective
+                </button>
+                <button onClick={() => setProspective(false)}
+                  className={`flex-1 py-2.5 rounded-xl text-sm font-medium transition border ${
+                    prospective === false
+                      ? 'bg-yellow-900 border-yellow-700 text-yellow-200'
+                      : 'bg-gray-800 border-gray-700 text-gray-400 hover:text-white'
+                  }`}>
+                  ⚠ No — retrospective
+                </button>
+              </div>
+              {prospective === false && (
+                <div className="mt-3 bg-yellow-950 border border-yellow-800 rounded-xl px-4 py-3 space-y-2">
+                  <p className="text-yellow-300 text-xs leading-relaxed">
+                    ⚠ Retrospective registration must be disclosed in your Methods section per
+                    CONSORT 2010 Item 23. Claude will flag this during the review.
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* ── Justification form ── */}
         {useJustification && (
           <div className="bg-gray-900 border border-yellow-800 rounded-2xl p-6 space-y-4">
             <div className="bg-yellow-950 border border-yellow-800 rounded-xl px-4 py-3">
               <p className="text-yellow-300 text-xs leading-relaxed">
-                ⚠ Not registering deviates from PRISMA 2020 Item 2. This will be flagged
+                ⚠ Not registering deviates from {registrationRequirementLabel}. This will be flagged
                 during Claude's review and must be disclosed in your manuscript.
                 Acceptable reasons: thesis timeline constraints, pilot review, or
                 protocol already registered elsewhere.
@@ -460,13 +629,17 @@ VERDICT: NEEDS WORK`
                   key: 'understoodPath',
                   label: regPath === 'prospero'
                     ? 'I understand PROSPERO registration is required for my review type and domain'
-                    : `I understand an alternative registry (${registryName}) is appropriate for my review type`
+                    : regPath === 'trial_registry'
+                      ? `I understand a clinical trial registry (${registryName}) is required for my RCT, not PROSPERO`
+                      : `I understand an alternative registry (${registryName}) is appropriate for my review type`
                 },
                 {
                   key: 'registeredBefore',
                   label: useJustification
                     ? 'I confirm my justification for not registering is accurate and will be disclosed in my manuscript'
-                    : 'I confirm the registration was completed before starting the literature search'
+                    : regPath === 'trial_registry'
+                      ? 'I confirm the registration was completed before enrolment began'
+                      : 'I confirm the registration was completed before starting the literature search'
                 },
                 {
                   key: 'auditRecorded',

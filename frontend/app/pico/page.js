@@ -1,8 +1,10 @@
 'use client'
 import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
-import { getResearch, saveStepData, saveStepReview, markStepComplete } from '../lib/researchStore'
+import { getResearch, saveStepData, saveStepReview, markStepComplete, markDependentsStale } from '../lib/researchStore'
 import { getStepsForType } from '../lib/stepRegistry'
+import { parseLabeledSections } from '../lib/parseLabeledSections'
+import { API_BASE } from '../lib/apiBase'
 
 function EditableField({ label, value, onChange, hint, rows = 3 }) {
   return (
@@ -19,8 +21,6 @@ function EditableField({ label, value, onChange, hint, rows = 3 }) {
   )
 }
 
-const PICO_LABELS = ['P', 'I', 'C', 'O', 'QUESTION', 'VALUE']
-
 export default function PicoPage() {
   const [pico, setPico] = useState({ P: '', I: '', C: '', O: '', question: '', valueStatement: '' })
   const [picoLoading, setPicoLoading]     = useState(false)
@@ -29,6 +29,7 @@ export default function PicoPage() {
   const [picoVerifying, setPicoVerifying] = useState(false)
   const [picoComplete, setPicoComplete]   = useState(false)
   const [totalSteps, setTotalSteps]       = useState(13)
+  const [researchTypeKey, setResearchTypeKey] = useState(null)
 
   const router = useRouter()
   const hasRun = useRef(false)
@@ -42,6 +43,7 @@ export default function PicoPage() {
     if (!r) { router.push('/'); return }
     const steps = getStepsForType(r.researchTypeKey)
     if (steps.length) setTotalSteps(steps.length)
+    setResearchTypeKey(r.researchTypeKey || null)
     if (r.data?.pico) {
       const d = r.data.pico
       setPico({ P: d.P || '', I: d.I || '', C: d.C || '', O: d.O || '', question: d.question || '', valueStatement: d.valueStatement || '' })
@@ -49,10 +51,15 @@ export default function PicoPage() {
       if (r.reviews?.[1]) setPicoReview(r.reviews[1])
       return
     }
-    draftPICO()
+    draftPICO(r.researchTypeKey)
   }, [])
 
-  const draftPICO = async () => {
+  // typeKey is passed explicitly rather than read from the researchTypeKey
+  // state variable — setResearchTypeKey() in the mount effect above only
+  // schedules a re-render, so a synchronous draftPICO() call in the same
+  // tick would otherwise close over the pre-update (null) state value and
+  // silently fall back to the generic Systematic Review prompt.
+  const draftPICO = async (typeKey) => {
     setPicoLoading(true)
     setPicoError(null)
     try {
@@ -60,7 +67,101 @@ export default function PicoPage() {
       const audit   = sessionStorage.getItem('audit')
       const s       = summary ? JSON.parse(summary) : {}
       const a       = audit   ? JSON.parse(audit)   : {}
-      const prompt = `You are a systematic review methodology expert.
+      const isRCT     = typeKey === 'RCT'
+      const isUmbrella = typeKey === 'UMBRELLA_REVIEW'
+      const isScoping = typeKey === 'SCOPING_REVIEW'
+      const isCohort  = typeKey === 'COHORT_STUDY'
+      const prompt = isCohort ? `You are a STROBE 2007 observational cohort study methodology expert.
+Based on the following research information, draft the core study design elements for this COHORT STUDY
+protocol using a PECO framework (Population, Exposure, Comparison, Outcome) — the exposure-based analogue
+of PICO used for observational/etiological research questions. This PECO defines the researcher's OWN
+study (who will be enrolled, how exposure status is defined, what the reference/unexposed group is, and
+what outcome will be measured over follow-up) — it is NOT eligibility criteria for selecting studies in
+a literature review.
+
+Research Title: ${s.title || 'Unknown'}
+Research Goal: ${s.goal || 'Unknown'}
+Keywords: ${s.keywords?.join(', ') || 'Unknown'}
+Innovation Score: ${a.innovation_score || 'Unknown'}%
+Existing Research Summary: ${a.existing_research?.slice(0, 300) || 'Unknown'}
+
+Generate the framework and respond in this EXACT format (use these exact labels, each on its own line):
+P: [Population — eligibility criteria for participants to be enrolled in the cohort, with specific characteristics, recruitment source, and setting]
+I: [Exposure — the exposure being studied, defined clearly enough to classify each participant as exposed or unexposed, including how and when exposure is measured. Label this element "Exposure" in your own writing even though the field key is I.]
+C: [Comparison — the unexposed or reference-level comparison group within the cohort]
+O: [Outcome — the health outcome(s) being measured, how they will be ascertained, and over what follow-up period]
+QUESTION: [One clear, answerable question about the association between the exposure and outcome, framed as an observational (not interventional) research question]
+VALUE: [2-3 sentences on what real-world value this cohort study adds, what gap it fills, and who benefits]
+
+Be specific and operationalizable. Each element should be clear enough to inform participant recruitment,
+exposure ascertainment, and confounder identification (STROBE Items 3, 6, 7).` : isRCT ? `You are a CONSORT 2010 randomised controlled trial methodology expert.
+Based on the following research information, draft the core trial design elements for this RCT protocol.
+This PICO defines the trial itself (participant eligibility, the intervention and control arms, and
+trial outcomes) — it is NOT eligibility criteria for selecting studies in a review.
+
+Research Title: ${s.title || 'Unknown'}
+Research Goal: ${s.goal || 'Unknown'}
+Keywords: ${s.keywords?.join(', ') || 'Unknown'}
+Innovation Score: ${a.innovation_score || 'Unknown'}%
+Existing Research Summary: ${a.existing_research?.slice(0, 300) || 'Unknown'}
+
+Generate the framework and respond in this EXACT format (use these exact labels, each on its own line):
+P: [Population — eligibility criteria for participants to be enrolled in the trial, with specific characteristics]
+I: [Intervention — the experimental arm, described with enough detail for replication]
+C: [Comparator — the control/standard-care arm]
+O: [Outcome — primary and secondary trial outcomes, specific, clinical, and measurable]
+QUESTION: [One clear, answerable hypothesis/research question for the trial]
+VALUE: [2-3 sentences on what real-world value this trial adds, what clinical gap it fills, and who benefits]
+
+Be specific and operationalizable. Each element should be clear enough to inform trial design, participant
+screening, and sample size calculation.` : isUmbrella ? `You are an umbrella review methodology expert following PRIOR 2022.
+Based on the following research information, draft a PICO framework for an UMBRELLA REVIEW (a review of
+existing systematic reviews and/or meta-analyses). This is critical: every element must describe
+eligibility for INCLUDING REVIEWS, not eligibility for including primary studies or trial participants.
+P must describe the population covered by eligible reviews (not "participants" of a trial), I must
+describe the intervention/exposure those reviews examine, and — most importantly — this PICO must specify
+that only systematic reviews and/or meta-analyses are eligible units of inclusion, not individual RCTs
+or observational studies.
+
+Research Title: ${s.title || 'Unknown'}
+Research Goal: ${s.goal || 'Unknown'}
+Keywords: ${s.keywords?.join(', ') || 'Unknown'}
+Innovation Score: ${a.innovation_score || 'Unknown'}%
+Existing Research Summary: ${a.existing_research?.slice(0, 300) || 'Unknown'}
+
+Generate a PICO framework and respond in this EXACT format (use these exact labels, each on its own line):
+P: [MUST begin with the literal phrase "Systematic reviews and/or meta-analyses of" followed by the population those reviews cover — e.g. "Systematic reviews and/or meta-analyses of adults aged 18+ with depression..." — NEVER write this as bare trial/participant eligibility like "Adults aged 18+ diagnosed with depression"; that is WRONG for an umbrella review]
+I: [Intervention/Exposure — what the eligible reviews must examine]
+C: [Comparison — what the eligible reviews must compare against, if applicable]
+O: [Outcome — what outcomes the eligible reviews must report]
+QUESTION: [One clear research question, explicitly framed as synthesising existing reviews, not primary studies — e.g. "What is the pooled/synthesised evidence, as reported across existing systematic reviews and meta-analyses, for..."]
+VALUE: [2-3 sentences on what gap this umbrella review fills relative to the existing systematic reviews/meta-analyses it will synthesise, and who benefits]
+
+Be specific and operationalizable. Each element must be clear enough that a researcher could apply it to
+decide whether to include or exclude a REVIEW (not a primary study) found during screening. The P element
+in particular is checked automatically for the phrase "systematic review" or "meta-analys" — a response
+without it will be rejected as incorrect, so do not omit it.` : isScoping ? `You are a scoping review methodology expert following PRISMA-ScR 2018 and JBI scoping review guidance.
+Based on the following research information, draft a PCC (Population, Concept, Context) framework for
+this SCOPING REVIEW. This is critical: scoping reviews use PCC, not PICO. There is no intervention/
+comparator/outcome eligibility requirement — the purpose is to map the extent, range, and nature of
+existing literature, not to test a specific effect or hypothesis. Eligibility should be framed broadly
+enough to capture heterogeneous study designs and sources.
+
+Research Title: ${s.title || 'Unknown'}
+Research Goal: ${s.goal || 'Unknown'}
+Keywords: ${s.keywords?.join(', ') || 'Unknown'}
+Innovation Score: ${a.innovation_score || 'Unknown'}%
+Existing Research Summary: ${a.existing_research?.slice(0, 300) || 'Unknown'}
+
+Generate a PCC framework and respond in this EXACT format (use these exact labels, each on its own line):
+P: [Population — who or what is the focus of the review, described broadly enough to capture the range of relevant literature]
+I: [Concept — the core concept(s) being explored (e.g. an intervention, phenomenon, technology, or issue), described broadly rather than as a single testable exposure. Label this element "Concept" in your own writing even though the field key is I.]
+C: [Context — the setting, geographic location, cultural factors, healthcare context, or specific circumstances relevant to the review. Label this element "Context" in your own writing even though the field key is C.]
+QUESTION: [One clear, broad research question appropriate for mapping/scoping literature — NOT phrased as testing an intervention's effect against a comparator, e.g. "What is known about X among Y in Z context?"]
+VALUE: [2-3 sentences on what gap this scoping review fills by mapping the existing literature, and who benefits (e.g. researchers designing future primary studies or systematic reviews)]
+
+Be broad and exploratory rather than narrow and testable. Do NOT draft a comparator or an outcome — those
+belong to PICO-based reviews, not PCC-based scoping reviews.` : `You are a systematic review methodology expert.
 Based on the following research information, draft a PICO framework for a systematic review.
 
 Research Title: ${s.title || 'Unknown'}
@@ -78,7 +179,7 @@ QUESTION: [One clear research question derived from PICO]
 VALUE: [2-3 sentences on what real-world value this research adds, what gap it fills, and who benefits]
 
 Be specific and operationalizable. Each element should be clear enough that a researcher could apply it to decide whether to include or exclude a study.`
-      const res  = await fetch('http://localhost:8000/review/step', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) })
+      const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) })
       const data = await res.json()
       parsePICOResponse(data.feedback)
     } catch {
@@ -89,19 +190,24 @@ Be specific and operationalizable. Each element should be clear enough that a re
 
   const parsePICOResponse = (text) => {
     if (!text) return
-    const get = (label) => {
-      const others = PICO_LABELS.filter(l => l !== label).join('|')
-      const regex = new RegExp(`${label}:\\s*([\\s\\S]*?)(?=\\n\\s*(?:${others}):|$)`, 'i')
-      const m = text.match(regex)
-      return m ? m[1].trim() : ''
+    const r = parseLabeledSections(text, ['P', 'I', 'C', 'O', 'QUESTION', 'VALUE'])
+    const parsed = { P: r.P, I: r.I, C: r.C, O: r.O, question: r.QUESTION, valueStatement: r.VALUE }
+    setPico(parsed)
+    if (!r.P && !r.I && !r.O) {
+      setPicoError('Claude drafted a response but it could not be parsed into PICO fields. Please fill in the fields manually, or retry.')
+    } else {
+      // Persist the draft immediately — without this, a reload/crash between
+      // drafting and clicking Review/Complete silently loses the AI's work,
+      // since persistPico() otherwise only fires from those two actions.
+      persistPico(parsed)
     }
-    setPico({ P: get('P'), I: get('I'), C: get('C'), O: get('O'), question: get('QUESTION'), valueStatement: get('VALUE') })
   }
 
   const persistPico = (extra = {}) => {
     const id = sessionStorage.getItem('active_research_id')
     if (!id) return
     saveStepData(id, 'pico', { ...pico, ...extra })
+    markDependentsStale(id, 'pico')
     const screening = sessionStorage.getItem('screening')
     const sc = screening ? JSON.parse(screening) : {}
     sc.framework_elements = { population: pico.P, intervention: pico.I, comparison: pico.C, outcome: pico.O, research_question: pico.question }
@@ -113,7 +219,124 @@ Be specific and operationalizable. Each element should be clear enough that a re
     try {
       const summary = sessionStorage.getItem('final_summary')
       const s       = summary ? JSON.parse(summary) : {}
-      const prompt = `You are a strict systematic review methodology expert following PRISMA 2020.
+      const isRCT     = researchTypeKey === 'RCT'
+      const isUmbrella = researchTypeKey === 'UMBRELLA_REVIEW'
+      const isScoping = researchTypeKey === 'SCOPING_REVIEW'
+      const isCohort  = researchTypeKey === 'COHORT_STUDY'
+      const prompt = isCohort ? `You are a strict STROBE 2007 observational cohort study methodology expert.
+Verify this PECO / cohort study design framework. This defines the researcher's OWN observational study
+(participant eligibility, exposure definition, comparison/reference group, outcome ascertainment) — it is
+NOT eligibility criteria for selecting studies in a systematic review, so do not apply PRISMA or evaluate
+it as review inclusion criteria. Do not penalise the absence of randomisation or blinding — this is an
+observational cohort study, not a trial.
+
+Research Title: ${s.title || 'Unknown'}
+
+PECO:
+P (Population): ${pico.P}
+E (Exposure, stored in the I field): ${pico.I}
+C (Comparison / reference group): ${pico.C}
+O (Outcome): ${pico.O}
+Research Question: ${pico.question}
+Research Value Statement: ${pico.valueStatement}
+
+Verify each element against STROBE 2007:
+1. P — Are the participant eligibility criteria, recruitment source, and setting specific and operationalizable? (STROBE Item 6)
+2. Exposure — Is the exposure defined clearly enough to classify participants as exposed/unexposed, with a defined measurement method and timing? (STROBE Item 7)
+3. Comparison — Is the unexposed/reference group clearly defined?
+4. O — Is the outcome specific, measurable, and is the ascertainment method and follow-up period defined? (STROBE Item 7)
+5. Research Question — Is it framed as an observational association question (exposure → outcome), not a hypothesis requiring randomisation?
+6. Value Statement — Does it clearly articulate the study's contribution and the gap it fills?
+
+For each issue found, state exactly what needs to be changed and why.
+
+End with exactly one of:
+VERDICT: APPROVED
+VERDICT: NEEDS WORK` : isRCT ? `You are a strict CONSORT 2010 randomised controlled trial methodology expert.
+Verify this PICO / trial design framework for an RCT protocol. This defines the trial itself
+(participant eligibility, intervention and control arms, trial outcomes) — it is NOT eligibility
+criteria for selecting studies in a systematic review, so do not apply PRISMA or evaluate it as
+review inclusion criteria.
+
+Research Title: ${s.title || 'Unknown'}
+
+PICO:
+P (Population): ${pico.P}
+I (Intervention): ${pico.I}
+C (Comparator): ${pico.C}
+O (Outcome): ${pico.O}
+Research Question: ${pico.question}
+Research Value Statement: ${pico.valueStatement}
+
+Verify each element against CONSORT 2010:
+1. P — Are the participant eligibility criteria specific and operationalizable for enrolment screening? (CONSORT Item 4a)
+2. I — Is the intervention described with enough detail for another team to replicate it? (CONSORT Item 5)
+3. C — Is the comparator/control condition clearly defined? (CONSORT Item 5)
+4. O — Are primary and secondary outcomes pre-specified, clinical, measurable, and do they include measurement time points? (CONSORT Item 6a)
+5. Research Question — Does it clearly state the trial's hypothesis, framed as testing an intervention via randomisation (not as a review question)? (CONSORT Item 2b)
+6. Value Statement — Does it clearly articulate the trial's contribution and the clinical gap it fills?
+
+For each issue found, state exactly what needs to be changed and why.
+
+End with exactly one of:
+VERDICT: APPROVED
+VERDICT: NEEDS WORK` : isUmbrella ? `You are a strict umbrella review methodology expert following PRIOR 2022.
+Verify this PICO framework for an UMBRELLA REVIEW (a review of existing systematic reviews and/or
+meta-analyses). This PICO must define eligibility for INCLUDING REVIEWS, not primary studies or trial
+participants — flag it as a critical failure if P/I/C/O describe primary-study-level eligibility
+(e.g. "adults diagnosed with X") instead of review-level eligibility (e.g. "systematic reviews and/or
+meta-analyses of adults with X").
+
+Research Title: ${s.title || 'Unknown'}
+
+PICO:
+P (Population): ${pico.P}
+I (Intervention/Exposure): ${pico.I}
+C (Comparison): ${pico.C}
+O (Outcome): ${pico.O}
+Research Question: ${pico.question}
+Research Value Statement: ${pico.valueStatement}
+
+Verify each element against PRIOR 2022 criteria:
+1. P — Does it explicitly restrict eligibility to systematic reviews and/or meta-analyses (not individual RCTs or primary studies), and specify the population those reviews must cover?
+2. I — Does it specify the intervention/exposure the eligible reviews must examine?
+3. C — Is the comparison the eligible reviews must report clearly defined, if applicable?
+4. O — Are the outcomes the eligible reviews must report specific and measurable?
+5. Research Question — Is it explicitly framed as synthesising existing reviews (not primary studies)?
+6. Value Statement — Does it articulate the gap relative to the existing systematic reviews/meta-analyses this umbrella review will synthesise?
+
+For each issue found, state exactly what needs to be changed and why.
+
+End with exactly one of:
+VERDICT: APPROVED
+VERDICT: NEEDS WORK` : isScoping ? `You are a strict scoping review methodology expert following PRISMA-ScR 2018 and JBI scoping review guidance.
+Verify this PCC (Population, Concept, Context) framework for a SCOPING REVIEW. This is critical: scoping
+reviews use PCC, not PICO — flag it as a critical failure if this framework has been drafted as a
+narrow, testable PICO question (e.g. specifying a comparator/control condition or a single measurable
+effect outcome) rather than a broad, exploratory PCC framework appropriate for mapping literature.
+
+Research Title: ${s.title || 'Unknown'}
+
+PCC Framework:
+P (Population): ${pico.P}
+Concept (stored in the I field): ${pico.I}
+Context (stored in the C field): ${pico.C}
+Research Question: ${pico.question}
+Research Value Statement: ${pico.valueStatement}
+
+Verify each element against PRISMA-ScR 2018 / JBI scoping review criteria:
+1. P — Is the population broad enough to capture the relevant literature, not narrowly restricted like a trial eligibility criterion?
+2. Concept — Is the core concept (intervention, phenomenon, technology, or issue) described broadly, without specifying a single testable exposure or a comparator?
+3. Context — Is the setting, location, or circumstance relevant to the review clearly defined?
+4. Research Question — Is it phrased as a broad, exploratory mapping question (e.g. "What is known about...") rather than a hypothesis-testing or effect-size question?
+5. Value Statement — Does it articulate the gap this scoping review fills by mapping the literature, and who benefits?
+6. Critical check — Does this framework wrongly include a comparator or a single measurable outcome, which would indicate it was drafted as PICO instead of PCC?
+
+For each issue found, state exactly what needs to be changed and why.
+
+End with exactly one of:
+VERDICT: APPROVED
+VERDICT: NEEDS WORK` : `You are a strict systematic review methodology expert following PRISMA 2020.
 Verify this PICO framework for a systematic review.
 
 Research Title: ${s.title || 'Unknown'}
@@ -139,7 +362,7 @@ For each issue found, state exactly what needs to be changed and why.
 End with exactly one of:
 VERDICT: APPROVED
 VERDICT: NEEDS WORK`
-      const res  = await fetch('http://localhost:8000/review/step', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) })
+      const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) })
       const data = await res.json()
       const result = { stepNumber: 1, stepLabel: 'Define PICO', verdict: data.verdict, feedback: data.feedback, timestamp: Date.now() }
       setPicoReview(result)
@@ -159,13 +382,23 @@ VERDICT: NEEDS WORK`
   }
 
   const goToPlaybook = () => router.push('/playbook')
-  const hasContent = pico.P.trim() && pico.I.trim() && pico.O.trim()
+  const hasContent = researchTypeKey === 'SCOPING_REVIEW'
+    ? pico.P.trim() && pico.I.trim() && pico.C.trim()
+    : pico.P.trim() && pico.I.trim() && pico.O.trim()
 
   const verdictConfig = {
     APPROVED: {
       border: 'border-green-700', bg: 'bg-green-950/40', badge: 'bg-green-800 text-green-200',
       icon: '✓', title: 'Review Passed',
-      message: 'Claude found no methodological issues. Your PICO meets PRISMA 2020 standards. You may complete the step or continue refining.',
+      message: researchTypeKey === 'RCT'
+        ? 'Claude found no methodological issues. Your PICO meets CONSORT 2010 standards. You may complete the step or continue refining.'
+        : researchTypeKey === 'UMBRELLA_REVIEW'
+        ? 'Claude found no methodological issues. Your PICO meets PRIOR 2022 standards. You may complete the step or continue refining.'
+        : researchTypeKey === 'SCOPING_REVIEW'
+        ? 'Claude found no methodological issues. Your PCC framework meets PRISMA-ScR 2018 standards. You may complete the step or continue refining.'
+        : researchTypeKey === 'COHORT_STUDY'
+        ? 'Claude found no methodological issues. Your PECO framework meets STROBE 2007 standards. You may complete the step or continue refining.'
+        : 'Claude found no methodological issues. Your PICO meets PRISMA 2020 standards. You may complete the step or continue refining.',
     },
     'NEEDS WORK': {
       border: 'border-yellow-700', bg: 'bg-yellow-950/40', badge: 'bg-yellow-800 text-yellow-200',
@@ -185,13 +418,49 @@ VERDICT: NEEDS WORK`
 
         <div>
           <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 1 of {totalSteps}</p>
-          <h1 className="text-2xl font-bold mb-1">Define PICO &amp; research question</h1>
-          <p className="text-gray-400 text-sm">
-            PICO is the foundation of your systematic review — it defines your research question and
-            determines which studies you include or exclude. Claude has drafted a PICO from your title,
-            keywords, and audit. Edit any field. You can optionally request review and
-            complete the step whenever you judge it ready.
-          </p>
+          <h1 className="text-2xl font-bold mb-1">
+            {researchTypeKey === 'RCT' ? 'Define PICO & trial objectives' : researchTypeKey === 'SCOPING_REVIEW' ? 'Define PCC & research question' : researchTypeKey === 'COHORT_STUDY' ? 'Define PECO & research question' : 'Define PICO & research question'}
+          </h1>
+          {researchTypeKey === 'RCT' ? (
+            <p className="text-gray-400 text-sm">
+              PICO is the foundation of your trial protocol — it defines participant eligibility, the
+              intervention and control arms, and trial outcomes. Claude has drafted a PICO from your title,
+              keywords, and audit. Edit any field. You can optionally request review and
+              complete the step whenever you judge it ready.
+            </p>
+          ) : researchTypeKey === 'COHORT_STUDY' ? (
+            <p className="text-gray-400 text-sm">
+              PECO (Population, Exposure, Comparison, Outcome) is the foundation of your cohort study —
+              it defines who will be enrolled, how exposure status is classified, what the unexposed/
+              reference group is, and what outcome will be measured over follow-up. This is your own
+              observational study design, not eligibility criteria for a literature review. Claude has
+              drafted a PECO framework from your title, keywords, and audit. Edit any field. You can
+              optionally request review and complete the step whenever you judge it ready.
+            </p>
+          ) : researchTypeKey === 'SCOPING_REVIEW' ? (
+            <p className="text-gray-400 text-sm">
+              PCC (Population, Concept, Context) is the foundation of your scoping review — unlike PICO,
+              it has no comparator or outcome requirement, since the purpose is to map the extent, range,
+              and nature of existing literature rather than test a specific effect. Claude has drafted a
+              PCC framework from your title, keywords, and audit. Edit any field. You can optionally
+              request review and complete the step whenever you judge it ready.
+            </p>
+          ) : researchTypeKey === 'UMBRELLA_REVIEW' ? (
+            <p className="text-gray-400 text-sm">
+              PICO is the foundation of your umbrella review — but unlike a standard review, it defines
+              eligibility for including existing <strong>systematic reviews and/or meta-analyses</strong>,
+              not primary studies. Claude has drafted a review-level PICO from your title, keywords, and
+              audit. Edit any field. You can optionally request review and complete the step whenever you
+              judge it ready.
+            </p>
+          ) : (
+            <p className="text-gray-400 text-sm">
+              PICO is the foundation of your systematic review — it defines your research question and
+              determines which studies you include or exclude. Claude has drafted a PICO from your title,
+              keywords, and audit. Edit any field. You can optionally request review and
+              complete the step whenever you judge it ready.
+            </p>
+          )}
         </div>
 
         {picoError && (
@@ -205,26 +474,52 @@ VERDICT: NEEDS WORK`
           {picoLoading ? (
             <div className="flex items-center gap-3 py-4">
               <div className="w-5 h-5 border-2 border-blue-400 border-t-transparent rounded-full animate-spin" />
-              <p className="text-blue-400 text-sm">Claude is drafting your PICO...</p>
+              <p className="text-blue-400 text-sm">Claude is drafting your {researchTypeKey === 'SCOPING_REVIEW' ? 'PCC framework' : researchTypeKey === 'COHORT_STUDY' ? 'PECO framework' : 'PICO'}...</p>
             </div>
           ) : (
             <div className="space-y-4">
               <EditableField label="P — Population" value={pico.P}
                 onChange={v => { setPico(prev => ({ ...prev, P: v })); setPicoReview(null) }}
-                hint="Who are the participants? Be specific: age, condition, setting, characteristics." />
-              <EditableField label="I — Intervention / Exposure" value={pico.I}
+                hint={researchTypeKey === 'UMBRELLA_REVIEW'
+                  ? 'What population must ELIGIBLE REVIEWS cover? This describes review-level eligibility, not trial/study participants.'
+                  : researchTypeKey === 'SCOPING_REVIEW'
+                  ? 'Who or what is the focus of the review? Describe broadly enough to capture the range of relevant literature.'
+                  : researchTypeKey === 'COHORT_STUDY'
+                  ? 'Who will be enrolled in the cohort? Be specific: age, condition, setting, recruitment source.'
+                  : 'Who are the participants? Be specific: age, condition, setting, characteristics.'} />
+              <EditableField label={researchTypeKey === 'SCOPING_REVIEW' ? 'C — Concept' : researchTypeKey === 'COHORT_STUDY' ? 'E — Exposure' : 'I — Intervention / Exposure'} value={pico.I}
                 onChange={v => { setPico(prev => ({ ...prev, I: v })); setPicoReview(null) }}
-                hint="What is being studied? Define it clearly enough to apply to any study." />
-              <EditableField label="C — Comparison" value={pico.C}
-                onChange={v => { setPico(prev => ({ ...prev, C: v })); setPicoReview(null) }}
-                hint="Compared to what? If no comparator applies, explain why." />
-              <EditableField label="O — Outcome" value={pico.O}
-                onChange={v => { setPico(prev => ({ ...prev, O: v })); setPicoReview(null) }}
-                hint="What is being measured? List primary and secondary outcomes." />
+                hint={researchTypeKey === 'UMBRELLA_REVIEW'
+                  ? 'What intervention/exposure must the eligible reviews have examined?'
+                  : researchTypeKey === 'SCOPING_REVIEW'
+                  ? 'The core concept being explored (an intervention, phenomenon, technology, or issue) — described broadly, not as a single testable exposure.'
+                  : researchTypeKey === 'COHORT_STUDY'
+                  ? 'What exposure is being studied? Define it clearly enough to classify each participant as exposed or unexposed, and specify how/when it is measured.'
+                  : 'What is being studied? Define it clearly enough to apply to any study.'} />
+              {researchTypeKey === 'SCOPING_REVIEW' ? (
+                <EditableField label="C — Context" value={pico.C}
+                  onChange={v => { setPico(prev => ({ ...prev, C: v })); setPicoReview(null) }}
+                  hint="The setting, geographic location, cultural factors, or specific circumstances relevant to the review." />
+              ) : researchTypeKey === 'COHORT_STUDY' ? (
+                <EditableField label="C — Comparison (unexposed / reference group)" value={pico.C}
+                  onChange={v => { setPico(prev => ({ ...prev, C: v })); setPicoReview(null) }}
+                  hint="Who is the unexposed or reference-level comparison group within the cohort?" />
+              ) : (
+                <EditableField label="C — Comparison" value={pico.C}
+                  onChange={v => { setPico(prev => ({ ...prev, C: v })); setPicoReview(null) }}
+                  hint="Compared to what? If no comparator applies, explain why." />
+              )}
+              {researchTypeKey !== 'SCOPING_REVIEW' && (
+                <EditableField label="O — Outcome" value={pico.O}
+                  onChange={v => { setPico(prev => ({ ...prev, O: v })); setPicoReview(null) }}
+                  hint={researchTypeKey === 'COHORT_STUDY'
+                    ? 'What health outcome is being measured? Specify how it will be ascertained and over what follow-up period.'
+                    : 'What is being measured? List primary and secondary outcomes.'} />
+              )}
               <div className="border-t border-gray-700 pt-4">
-                <EditableField label="Research Question (derived from PICO)" value={pico.question}
+                <EditableField label={researchTypeKey === 'SCOPING_REVIEW' ? 'Research Question (derived from PCC)' : researchTypeKey === 'COHORT_STUDY' ? 'Research Question (derived from PECO)' : 'Research Question (derived from PICO)'} value={pico.question}
                   onChange={v => { setPico(prev => ({ ...prev, question: v })); setPicoReview(null) }}
-                  hint="One clear, answerable question that follows from P, I, C, O." rows={2} />
+                  hint={researchTypeKey === 'SCOPING_REVIEW' ? 'One broad, exploratory question that follows from P, Concept, Context — not a hypothesis-testing question.' : researchTypeKey === 'COHORT_STUDY' ? 'One clear, answerable question about the association between exposure and outcome — an observational question, not one requiring randomisation.' : 'One clear, answerable question that follows from P, I, C, O.'} rows={2} />
               </div>
               <div className="border-t border-gray-700 pt-4">
                 <EditableField label="Research Value Statement (what this research adds)" value={pico.valueStatement}
@@ -267,12 +562,12 @@ VERDICT: NEEDS WORK`
               )}
 
               {!picoComplete && !hasContent && (
-                <p className="text-yellow-400 text-xs">⚠ Fill in at least Population, Intervention, and Outcome to continue.</p>
+                <p className="text-yellow-400 text-xs">⚠ Fill in at least {researchTypeKey === 'SCOPING_REVIEW' ? 'Population, Concept, and Context' : researchTypeKey === 'COHORT_STUDY' ? 'Population, Exposure, and Outcome' : 'Population, Intervention, and Outcome'} to continue.</p>
               )}
 
               {picoComplete && (
                 <div className="bg-green-950 border border-green-700 rounded-xl px-4 py-3 flex items-center justify-between">
-                  <p className="text-green-400 text-sm font-medium">✓ Step 1 Complete — PICO defined and confirmed</p>
+                  <p className="text-green-400 text-sm font-medium">✓ Step 1 Complete — {researchTypeKey === 'SCOPING_REVIEW' ? 'PCC framework' : researchTypeKey === 'COHORT_STUDY' ? 'PECO framework' : 'PICO'} defined and confirmed</p>
                   <button onClick={() => setPicoComplete(false)} className="text-gray-500 hover:text-white text-xs transition">Edit</button>
                 </div>
               )}

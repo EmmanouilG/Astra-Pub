@@ -6,8 +6,12 @@ import {
   saveStepData,
   markStepComplete,
   saveStepReview,
+  markDependentsStale,
+  clearStale,
 } from '../lib/researchStore'
 import { getStepsForType, getTypeMeta } from '../lib/stepRegistry'
+import { STEP_LABELS } from '../lib/stepDependencies'
+import { API_BASE } from '../lib/apiBase'
 
 const ALL_DATABASES = [
   { id: 'pubmed',          label: 'PubMed',           domain: ['health', 'nursing', 'psychology'] },
@@ -23,14 +27,10 @@ const ALL_DATABASES = [
   { id: 'business_source', label: 'Business Source',  domain: ['business'] },
 ]
 
-function KeywordChip({ keyword, onRemove }) {
+function KeywordChip({ keyword }) {
   return (
     <span className="flex items-center gap-1 bg-blue-900 text-blue-200 text-xs px-2.5 py-1 rounded-lg">
       {keyword}
-      <button onClick={() => onRemove(keyword)}
-        className="text-blue-400 hover:text-red-400 transition ml-0.5 leading-none text-sm">
-        ×
-      </button>
     </span>
   )
 }
@@ -87,8 +87,6 @@ function SearchStringField({ label, value, onChange }) {
 export default function SearchPage() {
   const [research, setResearch]         = useState(null)
   const [keywords, setKeywords]         = useState([])
-  const [newKeyword, setNewKeyword]     = useState('')
-  const [showKwInput, setShowKwInput]   = useState(false)
   const [databases, setDatabases]       = useState([])
   const [searchStrings, setSearchStrings] = useState({})
   const [filters, setFilters]           = useState({ dateRange: '', language: 'English', studyTypes: '' })
@@ -102,13 +100,18 @@ export default function SearchPage() {
     filtersDocumented: false,
   })
 
+  // SR requires ≥2 databases (PRISMA 2020). Meta-Analysis and Umbrella Review's
+  // own step-3 methodology requires ≥3 (comprehensiveness for pooling / for
+  // capturing the full review-of-reviews literature) — see stepRegistry.js.
+  const minDatabases = ['META_ANALYSIS', 'UMBRELLA_REVIEW'].includes(research?.researchTypeKey) ? 3 : 2
+
   const [reviewing, setReviewing]       = useState(false)
   const [reviewResult, setReviewResult] = useState(null)
   const [totalSteps, setTotalSteps]     = useState(13)
+  const [staleWarning, setStaleWarning] = useState(null)
 
   const router  = useRouter()
   const hasRun  = useRef(false)
-  const kwRef   = useRef(null)
 
   useEffect(() => {
     if (hasRun.current) return
@@ -122,6 +125,7 @@ export default function SearchPage() {
     setResearch(r)
     const steps = getStepsForType(r.researchTypeKey)
     if (steps.length) setTotalSteps(steps.length)
+    if (r.staleSteps?.search) setStaleWarning(r.staleSteps.search)
 
     // Restore saved data
     if (r.data?.search) {
@@ -131,6 +135,7 @@ export default function SearchPage() {
       setSearchStrings(s.searchStrings || {})
       setFilters(s.filters || { dateRange: '', language: 'English', studyTypes: '' })
       setGenerated(Object.keys(s.searchStrings || {}).length > 0)
+      if (s.checks) setChecks(s.checks)
       if (r.reviews?.[3]) setReviewResult(r.reviews[3])
       return
     }
@@ -154,12 +159,26 @@ if (!sessionStorage.getItem('final_summary')) {
   }
 }
 
-    // Pre-select suggested databases based on domain
+    // Pre-select databases relevant to this specific research. Prefer
+    // suggested_databases from the Dialogue step — it's computed fresh per
+    // research from the actual title/keywords, so it's far more accurate
+    // than the domain-based guess below (which never actually fires: no
+    // step in the app sets research.domainKey, so that branch always falls
+    // through). suggested_databases uses a different, wider database-ID
+    // vocabulary than this page's own ALL_DATABASES list (e.g. it can
+    // include "europe_pmc" or "semantic_scholar", which have no checkbox
+    // here), so it's filtered down to only IDs this page actually knows
+    // about before being used — anything else keeps today's exact fallback.
+    const dialogueSuggested = r.data?.dialogue?.summary?.suggested_databases || []
+    const validSuggested = dialogueSuggested.filter(id => ALL_DATABASES.some(db => db.id === id))
+
     const domain = r.domainKey?.toLowerCase() || ''
-    const suggested = ALL_DATABASES
+    const domainSuggested = ALL_DATABASES
       .filter(db => db.domain.includes('all') || db.domain.some(d => domain.includes(d)))
       .slice(0, 4)
       .map(db => db.id)
+
+    const suggested = validSuggested.length >= 2 ? validSuggested : domainSuggested
     setDatabases(suggested.length >= 2 ? suggested : ['scopus', 'web_of_science'])
 
   }, [])
@@ -179,21 +198,6 @@ if (!sessionStorage.getItem('final_summary')) {
     return [...new Set(words)].slice(0, 8)
   }
 
-  // ── Keywords ──────────────────────────────────────────────────
-  const addKeyword = () => {
-    const trimmed = newKeyword.trim()
-    if (!trimmed || keywords.includes(trimmed)) { setShowKwInput(false); setNewKeyword(''); return }
-    setKeywords(prev => [...prev, trimmed])
-    setNewKeyword('')
-    setShowKwInput(false)
-    setReviewResult(null)
-  }
-
-  const removeKeyword = (kw) => {
-    setKeywords(prev => prev.filter(k => k !== kw))
-    setReviewResult(null)
-  }
-
   // ── Databases ─────────────────────────────────────────────────
   const toggleDatabase = (id) => {
     setDatabases(prev =>
@@ -204,12 +208,12 @@ if (!sessionStorage.getItem('final_summary')) {
 
   // ── Generate search strings ───────────────────────────────────
   const generateStrings = async () => {
-    if (keywords.length < 2 || databases.length < 2) return
+    if (keywords.length < 2 || databases.length < minDatabases) return
     setGenerating(true)
     const r = research
 
     try {
-      const res = await fetch('http://localhost:8000/search/generate', {
+      const res = await fetch(`${API_BASE}/search/generate`, {
         method:  'POST',
         headers: { 'Content-Type': 'application/json' },
         body:    JSON.stringify({
@@ -217,18 +221,23 @@ if (!sessionStorage.getItem('final_summary')) {
           review_type: getTypeMeta(r?.researchTypeKey)?.label || '',
           domain:      r?.data?.setup?.domainLabel || '',
           keywords,
+          databases,
         })
       })
       const data = await res.json()
 
-      // Build search strings only for selected databases
+      // Build search strings for selected databases. The backend now
+      // generates a proper, database-specific Boolean string (with correct
+      // controlled vocabulary + field tags) for every database in the
+      // request, not just PubMed/Scopus/WoS — only fall back to the
+      // generic keyword string if the backend genuinely didn't return one
+      // (e.g. an unsupported database id, or a parsing miss).
       const strings = {}
       databases.forEach(dbId => {
-        if (dbId === 'pubmed' && data.pubmed)               strings.pubmed          = data.pubmed
-        if (dbId === 'scopus' && data.scopus)               strings.scopus          = data.scopus
-        if (dbId === 'web_of_science' && data.web_of_science) strings.web_of_science = data.web_of_science
-        if (!strings[dbId]) {
-          // Generic fallback for other databases
+        if (data[dbId]) {
+          strings[dbId] = data[dbId]
+        } else {
+          // Generic fallback for databases the backend couldn't generate
           strings[dbId] = `(${keywords.slice(0, 3).join(' OR ')}) AND (${keywords.slice(3).join(' OR ') || keywords[0]})`
         }
       })
@@ -258,16 +267,23 @@ if (!sessionStorage.getItem('final_summary')) {
   const saveData = () => {
     const id = sessionStorage.getItem('active_research_id')
     if (!id) return
-    const data = { keywords, databases, searchStrings, filters }
+    const data = { keywords, databases, searchStrings, filters, checks }
     saveStepData(id, 'search', data)
+    markDependentsStale(id, 'search')
     sessionStorage.setItem('search', JSON.stringify(data))
+  }
+
+  const dismissStaleWarning = () => {
+    const id = sessionStorage.getItem('active_research_id')
+    if (id) clearStale(id, 'search')
+    setStaleWarning(null)
   }
 
   const toggleCheck = (key) => setChecks(prev => ({ ...prev, [key]: !prev[key] }))
   const allChecked  = Object.values(checks).every(Boolean)
 
-  const hasMinStrings = Object.values(searchStrings).filter(s => s.trim()).length >= 2
-  const canReview     = allChecked && keywords.length >= 3 && databases.length >= 2 && hasMinStrings
+  const hasMinStrings = Object.values(searchStrings).filter(s => s.trim()).length >= minDatabases
+  const canReview     = allChecked && keywords.length >= 3 && databases.length >= minDatabases && hasMinStrings
 
   // ── Claude review ─────────────────────────────────────────────
   const requestReview = async () => {
@@ -277,8 +293,9 @@ if (!sessionStorage.getItem('final_summary')) {
     const r  = id ? getResearch(id) : null
 
     const dbLabels = databases.map(id => ALL_DATABASES.find(d => d.id === id)?.label || id)
+    const checklistLabel = getTypeMeta(r?.researchTypeKey)?.checklist || 'PRISMA 2020'
 
-    const prompt = `You are a strict systematic review methodology expert following PRISMA 2020.
+    const prompt = `You are a strict systematic review methodology expert following ${checklistLabel}.
 Reviewing Step 3 (Search Strategy).
 
 Research Title : ${r?.title || 'Unknown'}
@@ -299,8 +316,8 @@ Filters:
 - Language: ${filters.language || 'Not specified'}
 - Study types: ${filters.studyTypes || 'Not specified'}
 
-Check per PRISMA 2020:
-1. Are at least 2 databases covered? (PRISMA 2020 minimum)
+Check per ${checklistLabel}:
+1. Are at least ${minDatabases} databases covered? (${checklistLabel} minimum for this research type)
 2. Are keywords comprehensive and aligned with the PICO?
 3. Do search strings use controlled vocabulary (MeSH/thesaurus) AND free text synonyms?
 4. Do search strings use Boolean operators (AND/OR/NOT) correctly?
@@ -313,7 +330,7 @@ VERDICT: APPROVED
 VERDICT: NEEDS WORK`
 
     try {
-      const res = await fetch('http://localhost:8000/review/step', {
+      const res = await fetch(`${API_BASE}/review/step`, {
         method:  'POST',
         headers: { 'Content-Type': 'application/json' },
         body:    JSON.stringify({ prompt })
@@ -342,6 +359,7 @@ VERDICT: NEEDS WORK`
   }
 
   const dbLabel = (id) => ALL_DATABASES.find(d => d.id === id)?.label || id
+  const checklistLabelDisplay = getTypeMeta(research?.researchTypeKey)?.checklist || 'PRISMA 2020'
 
   return (
     <main className="min-h-screen bg-gray-950 text-white px-4 py-10">
@@ -352,40 +370,29 @@ VERDICT: NEEDS WORK`
           <h1 className="text-2xl font-bold mb-1">Search Strategy</h1>
           <p className="text-gray-400 text-sm">
             Define your keywords, select your databases, and generate boolean search strings.
-            PRISMA 2020 requires at least 2 databases with reproducible search strings.
+            {checklistLabelDisplay} requires at least {minDatabases} databases with reproducible search strings.
           </p>
         </div>
+
+        {staleWarning && (
+          <div className="bg-yellow-950/40 border border-yellow-700 rounded-2xl px-5 py-4 flex items-start justify-between gap-4">
+            <p className="text-yellow-300 text-xs leading-relaxed">
+              ⚠ {STEP_LABELS[staleWarning.source] || staleWarning.source} was edited after this step was completed — review this step to confirm it's still consistent.
+            </p>
+            <button onClick={dismissStaleWarning} className="text-yellow-500 hover:text-yellow-300 text-xs font-medium shrink-0">Dismiss</button>
+          </div>
+        )}
 
         {/* Keywords */}
         <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
           <div>
             <h2 className="text-sm font-medium text-white mb-1">Keywords</h2>
-            <p className="text-gray-500 text-xs">Pre-populated from your PICO. Add synonyms and related terms for better coverage.</p>
+            <p className="text-gray-500 text-xs">Extracted from your dialogue. Keywords are locked at this stage — go back to Dialogue to change them.</p>
           </div>
           <div className="flex flex-wrap gap-2 items-center">
             {keywords.map(kw => (
-              <KeywordChip key={kw} keyword={kw} onRemove={removeKeyword} />
+              <KeywordChip key={kw} keyword={kw} />
             ))}
-            {showKwInput ? (
-              <span className="flex items-center gap-1">
-                <input ref={kwRef} value={newKeyword}
-                  onChange={e => setNewKeyword(e.target.value)}
-                  onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addKeyword() } if (e.key === 'Escape') { setShowKwInput(false); setNewKeyword('') } }}
-                  placeholder="add keyword"
-                  className="bg-blue-950 border border-blue-600 text-blue-200 text-xs px-2 py-1 rounded-lg w-32 focus:outline-none focus:border-blue-400"
-                />
-                <button onMouseDown={e => e.preventDefault()} onClick={addKeyword}
-                  className="text-blue-400 hover:text-white text-xs transition">✓</button>
-                <button onMouseDown={e => e.preventDefault()}
-                  onClick={() => { setShowKwInput(false); setNewKeyword('') }}
-                  className="text-gray-600 hover:text-red-400 text-xs transition">✕</button>
-              </span>
-            ) : (
-              <button onClick={() => { setShowKwInput(true); setTimeout(() => kwRef.current?.focus(), 50) }}
-                className="flex items-center justify-center w-6 h-6 rounded-full border border-blue-700 text-blue-500 hover:border-blue-400 hover:text-blue-300 text-sm transition">
-                +
-              </button>
-            )}
           </div>
           {keywords.length < 3 && (
             <p className="text-yellow-400 text-xs">⚠ Add at least 3 keywords before proceeding.</p>
@@ -396,7 +403,7 @@ VERDICT: NEEDS WORK`
         <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
           <div>
             <h2 className="text-sm font-medium text-white mb-1">Databases</h2>
-            <p className="text-gray-500 text-xs">Select at least 2. Suggestions are based on your domain.</p>
+            <p className="text-gray-500 text-xs">Select at least {minDatabases}. Suggestions are based on your domain.</p>
           </div>
           <div className="grid grid-cols-2 gap-2">
             {ALL_DATABASES.map(db => (
@@ -411,13 +418,13 @@ VERDICT: NEEDS WORK`
               </button>
             ))}
           </div>
-          {databases.length < 2 && (
-            <p className="text-yellow-400 text-xs">⚠ Select at least 2 databases (PRISMA 2020 requirement).</p>
+          {databases.length < minDatabases && (
+            <p className="text-yellow-400 text-xs">⚠ Select at least {minDatabases} databases ({checklistLabelDisplay} requirement).</p>
           )}
         </div>
 
         {/* Generate button */}
-        {keywords.length >= 2 && databases.length >= 2 && (
+        {keywords.length >= 2 && databases.length >= minDatabases && (
           <button onClick={generateStrings} disabled={generating}
             className="w-full bg-blue-700 hover:bg-blue-600 disabled:opacity-50 text-white font-medium py-3 rounded-xl text-sm transition">
             {generating ? 'Generating search strings...' : generated ? '↺ Re-generate Search Strings' : '⚡ Generate Boolean Search Strings →'}
@@ -484,7 +491,7 @@ VERDICT: NEEDS WORK`
             </div>
             <div className="space-y-3">
               {[
-                { key: 'keywordsReviewed',  label: `I have reviewed all ${keywords.length} keywords — they are comprehensive and derived from my PICO` },
+                { key: 'keywordsReviewed',  label: `I have reviewed all ${keywords.length} keywords — they are comprehensive and derived from my ${research?.researchTypeKey === 'SCOPING_REVIEW' ? 'PCC framework' : 'PICO'}` },
                 { key: 'databasesSelected', label: `I have selected ${databases.length} databases appropriate for my domain and review type` },
                 { key: 'stringsReviewed',   label: 'I have reviewed all search strings — they use controlled vocabulary, synonyms, and Boolean operators' },
                 { key: 'filtersDocumented', label: 'Date range, language, and study type filters are documented and justified' },
@@ -546,7 +553,7 @@ VERDICT: NEEDS WORK`
 
         {!canReview && generated && (
           <p className="text-yellow-400 text-xs">
-            ⚠ Add ≥3 keywords, ≥2 databases with search strings, and confirm the checklist to continue.
+            ⚠ Add ≥3 keywords, ≥{minDatabases} databases with search strings, and confirm the checklist to continue.
           </p>
         )}
 

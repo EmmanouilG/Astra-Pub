@@ -1,5 +1,5 @@
 'use client'
-import { getStepCount, getTypeMeta } from '../lib/stepRegistry'
+import { getStepCount, getTypeMeta, getStepsForType } from '../lib/stepRegistry'
 import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import {
@@ -7,7 +7,20 @@ import {
   saveStepData,
   markStepComplete,
   saveStepReview,
+  markDependentsStale,
+  clearStale,
 } from '../lib/researchStore'
+import { STEP_LABELS } from '../lib/stepDependencies'
+import { API_BASE } from '../lib/apiBase'
+
+// Which step numbers this page (/reporting) covers, per research type.
+// SR, Umbrella Review, RCT: 11,12. Meta-Analysis: 12,13. Scoping Review:
+// 9,10. Cohort Study: 10,11 (labelled "results & flow" + manuscript).
+function getReportingStepNumbers(researchTypeKey) {
+  const steps = getStepsForType(researchTypeKey || 'SYSTEMATIC_REVIEW')
+  const nums = steps.filter(s => s.page === '/reporting').map(s => s.number)
+  return nums.length === 2 ? nums : [11, 12]
+}
 
 const PRISMA_CHECKLIST_ITEMS = [
   { section: 'Title',        item: 1,  label: 'Title identifies the report as a systematic review' },
@@ -37,6 +50,138 @@ const PRISMA_CHECKLIST_ITEMS = [
   { section: 'Other',        item: 25, label: 'Funding sources reported' },
   { section: 'Other',        item: 26, label: 'Competing interests declared' },
   { section: 'Other',        item: 27, label: 'Availability of data, code, and other materials stated' },
+]
+
+// PRIOR 2022 checklist, flattened to 27 main items (merging a/b/c sub-items
+// into one descriptive line, same simplification style as the PRISMA list
+// above) — Gates M, Gates A, Pieper D, et al. Reporting guideline for
+// overviews of reviews of healthcare interventions: development of the
+// PRIOR statement. BMJ 2022;378:e070849. Umbrella Review's own reporting
+// standard — distinct from PRISMA 2020, not a variant of it.
+const PRIOR_CHECKLIST_ITEMS = [
+  { section: 'Title',        item: 1,  label: 'Title identifies the report as an overview of reviews' },
+  { section: 'Abstract',     item: 2,  label: 'Abstract provides a comprehensive and accurate summary of purpose, methods, and results' },
+  { section: 'Introduction', item: 3,  label: 'Describes the rationale for the overview of reviews in the context of existing knowledge' },
+  { section: 'Introduction', item: 4,  label: 'Provides an explicit statement of the objective(s) or question(s) addressed' },
+  { section: 'Methods',      item: 5,  label: 'Eligibility criteria specified, including the definition of "systematic review" used and rationale for any supplemental primary studies' },
+  { section: 'Methods',      item: 6,  label: 'All information sources (databases, registers, websites, organisations) and search dates specified' },
+  { section: 'Methods',      item: 7,  label: 'Full reproducible search strategies presented for all databases and registers' },
+  { section: 'Methods',      item: 8,  label: 'Study selection process described, including how overlap in populations/interventions/outcomes was identified and managed during selection' },
+  { section: 'Methods',      item: 9,  label: 'Data collection process described, including methods for managing primary study overlap and discrepant data across reviews' },
+  { section: 'Methods',      item: 10, label: 'All variables and outcomes for which data were sought are listed and defined' },
+  { section: 'Methods',      item: 11, label: 'Methods for assessing risk of bias / methodological quality of included reviews (and primary studies within them, if done) described' },
+  { section: 'Methods',      item: 12, label: 'Methods for synthesising results described, including exploration of heterogeneity and any sensitivity analyses' },
+  { section: 'Methods',      item: 13, label: 'Methods for assessing risk of bias due to missing results (reporting bias) described' },
+  { section: 'Methods',      item: 14, label: 'Methods for assessing certainty (confidence) in the body of evidence described' },
+  { section: 'Results',      item: 15, label: 'Results of the search and selection process reported, ideally with a flow diagram, including excluded-but-seemingly-eligible reviews with reasons' },
+  { section: 'Results',      item: 16, label: 'Each included systematic review (and supplemental primary study, if any) cited with its characteristics presented' },
+  { section: 'Results',      item: 17, label: 'Extent of primary study overlap across included reviews described (e.g. Corrected Covered Area)' },
+  { section: 'Results',      item: 18, label: 'Risk of bias / methodological quality assessments presented for each included review (and primary studies within, if done)' },
+  { section: 'Results',      item: 19, label: 'Evidence summarised for all outcomes, with meta-analysis results, heterogeneity, and sensitivity analyses reported if done' },
+  { section: 'Results',      item: 20, label: 'Risk of bias due to missing results presented for each summary or synthesis assessed' },
+  { section: 'Results',      item: 21, label: 'Certainty (confidence) in the body of evidence presented for each outcome' },
+  { section: 'Discussion',   item: 22, label: 'Main findings summarised (including discrepancies across reviews), interpreted in context, limitations discussed, and implications for practice/policy/research addressed' },
+  { section: 'Other',        item: 23, label: 'Registration and protocol information provided, including any amendments and when they were made' },
+  { section: 'Other',        item: 24, label: 'Sources of financial or non-financial support and the role of funders described' },
+  { section: 'Other',        item: 25, label: 'Competing interests of the authors declared' },
+  { section: 'Other',        item: 26, label: 'Corresponding author contact information and individual author contributions / guarantor described' },
+  { section: 'Other',        item: 27, label: 'Availability of data collection forms, extracted data, analytic code, and other materials reported' },
+]
+
+// PRISMA-ScR 2018 checklist — Scoping Review's own reporting standard,
+// distinct from both PRISMA 2020 and PRIOR 2022 (uses "sources of evidence"
+// and "charting" terminology; explicitly makes critical appraisal optional
+// since scoping reviews may include heterogeneous evidence types). All 22
+// items map directly to the official table, no flattening needed — Tricco
+// AC, Lillie E, Zarin W, et al. PRISMA Extension for Scoping Reviews
+// (PRISMA-ScR): Checklist and Explanation. Ann Intern Med. 2018;169:467-473.
+const PRISMA_SCR_CHECKLIST_ITEMS = [
+  { section: 'Title',        item: 1,  label: 'Title identifies the report as a scoping review' },
+  { section: 'Abstract',     item: 2,  label: 'Structured summary includes background, objectives, eligibility criteria, sources of evidence, charting methods, results, and conclusions' },
+  { section: 'Introduction', item: 3,  label: 'Describes the rationale for the review in context of what is already known, and why a scoping review approach was chosen' },
+  { section: 'Introduction', item: 4,  label: 'States explicit questions/objectives with reference to key elements (population, concepts, context)' },
+  { section: 'Methods',      item: 5,  label: 'Indicates whether a protocol exists, where it can be accessed, and registration information if available' },
+  { section: 'Methods',      item: 6,  label: 'Specifies eligibility criteria for sources of evidence (years, language, publication status) with rationale' },
+  { section: 'Methods',      item: 7,  label: 'Describes all information sources searched, including dates of coverage and date of most recent search' },
+  { section: 'Methods',      item: 8,  label: 'Presents the full reproducible search strategy for at least one database' },
+  { section: 'Methods',      item: 9,  label: 'States the process for selecting sources of evidence (screening and eligibility)' },
+  { section: 'Methods',      item: 10, label: 'Describes the data charting process (forms used, independent/duplicate charting, author contact)' },
+  { section: 'Methods',      item: 11, label: 'Lists and defines all variables for which data were sought, and any assumptions/simplifications' },
+  { section: 'Methods',      item: 12, label: 'If critical appraisal of individual sources of evidence was done, provides rationale and methods used (optional — not required for scoping reviews)' },
+  { section: 'Methods',      item: 13, label: 'Describes the methods of handling and summarising the charted data' },
+  { section: 'Results',      item: 14, label: 'Gives numbers of sources screened, assessed for eligibility, and included, with exclusion reasons at each stage (ideally a flow diagram)' },
+  { section: 'Results',      item: 15, label: 'For each source of evidence, presents charted characteristics and citations' },
+  { section: 'Results',      item: 16, label: 'If done, presents critical appraisal data for included sources of evidence' },
+  { section: 'Results',      item: 17, label: 'For each included source, presents the relevant charted data related to the review questions/objectives' },
+  { section: 'Results',      item: 18, label: 'Summarises and/or presents the charting results as they relate to the review questions/objectives' },
+  { section: 'Discussion',   item: 19, label: 'Summarises main results (concepts, themes, types of evidence available), links to review questions/objectives, considers relevance to key groups' },
+  { section: 'Discussion',   item: 20, label: 'Discusses limitations of the scoping review process' },
+  { section: 'Discussion',   item: 21, label: 'Provides general interpretation of results with respect to review questions/objectives and implications/next steps' },
+  { section: 'Other',        item: 22, label: 'Describes funding sources for included sources of evidence and for the scoping review, and the role of funders' },
+]
+
+// CONSORT 2010 checklist, flattened to 25 rows (merging each item's a/b
+// sub-parts into one descriptive line, same simplification style as the
+// PRISMA list above) — Schulz, Altman & Moher, CONSORT 2010 Statement, BMJ
+// 2010;340:c332. This is the results-reporting checklist (not SPIRIT, which
+// governs the protocol — steps 1-10 already cover that ground).
+const CONSORT_CHECKLIST_ITEMS = [
+  { section: 'Title & Abstract', item: 1,  label: 'Title identifies the trial as randomised; abstract gives a structured summary of design, methods, results, and conclusions' },
+  { section: 'Introduction',     item: 2,  label: 'Scientific background and rationale explained; specific objectives or hypotheses stated' },
+  { section: 'Methods',          item: 3,  label: 'Trial design described (e.g. parallel, allocation ratio); important changes to methods after commencement, with reasons' },
+  { section: 'Methods',          item: 4,  label: 'Eligibility criteria for participants; settings and locations where data were collected' },
+  { section: 'Methods',          item: 5,  label: 'Interventions for each group described with sufficient detail for replication (how and when administered)' },
+  { section: 'Methods',          item: 6,  label: 'Primary and secondary outcomes completely pre-specified (how and when assessed); any changes to outcomes after the trial commenced' },
+  { section: 'Methods',          item: 7,  label: 'How sample size was determined; explanation of any interim analyses and stopping guidelines' },
+  { section: 'Methods',          item: 8,  label: 'Method used to generate the random allocation sequence; type of randomisation and any restriction (blocking, block size)' },
+  { section: 'Methods',          item: 9,  label: 'Allocation concealment mechanism described (how the sequence was concealed until assignment)' },
+  { section: 'Methods',          item: 10, label: 'Who generated the allocation sequence, who enrolled participants, and who assigned participants to interventions' },
+  { section: 'Methods',          item: 11, label: 'Blinding — who was blinded after assignment and how; similarity of interventions if relevant' },
+  { section: 'Methods',          item: 12, label: 'Statistical methods for comparing groups on primary/secondary outcomes; methods for additional or subgroup analyses' },
+  { section: 'Results',          item: 13, label: 'Participant flow — numbers randomised, receiving intended treatment, and analysed per group; losses/exclusions after randomisation with reasons (flow diagram)' },
+  { section: 'Results',          item: 14, label: 'Recruitment and follow-up dates; why the trial ended or was stopped' },
+  { section: 'Results',          item: 15, label: 'Baseline demographic and clinical characteristics table for each group' },
+  { section: 'Results',          item: 16, label: 'Numbers analysed per group (denominator) and whether the analysis was by original assigned groups (intention-to-treat)' },
+  { section: 'Results',          item: 17, label: 'Results for each primary/secondary outcome per group, with effect size and precision (e.g. 95% CI)' },
+  { section: 'Results',          item: 18, label: 'Results of other analyses performed (subgroup, adjusted), distinguishing pre-specified from exploratory' },
+  { section: 'Results',          item: 19, label: 'All important harms or unintended effects in each group' },
+  { section: 'Discussion',       item: 20, label: 'Trial limitations addressed (sources of bias, imprecision, multiplicity of analyses)' },
+  { section: 'Discussion',       item: 21, label: 'Generalisability (external validity, applicability) of the trial findings' },
+  { section: 'Discussion',       item: 22, label: 'Interpretation consistent with results, balancing benefits and harms, considering other relevant evidence' },
+  { section: 'Other',            item: 23, label: 'Registration number and name of the trial registry' },
+  { section: 'Other',            item: 24, label: 'Where the full trial protocol can be accessed, if available' },
+  { section: 'Other',            item: 25, label: 'Sources of funding and other support; role of funders' },
+]
+
+// STROBE 2007 checklist, flattened to 22 rows (merging each item's a/b/c/d/e
+// sub-parts into one descriptive line, same simplification style as the
+// PRISMA list above) — von Elm E, Altman DG, Egger M, et al. The
+// Strengthening the Reporting of Observational Studies in Epidemiology
+// (STROBE) Statement: guidelines for reporting observational studies.
+// Lancet 2007;370:1453-1457. Cohort-study version of the checklist.
+const STROBE_CHECKLIST_ITEMS = [
+  { section: 'Title & Abstract', item: 1,  label: 'Title/abstract indicates the study design with a commonly used term; abstract gives a balanced summary of what was done and found' },
+  { section: 'Introduction',     item: 2,  label: 'Scientific background and rationale for the investigation explained' },
+  { section: 'Introduction',     item: 3,  label: 'Specific objectives, including any pre-specified hypotheses, stated' },
+  { section: 'Methods',          item: 4,  label: 'Key elements of study design (cohort) presented early in the paper' },
+  { section: 'Methods',          item: 5,  label: 'Setting, locations, and relevant dates (recruitment, exposure, follow-up, data collection) described' },
+  { section: 'Methods',          item: 6,  label: 'Eligibility criteria and sources/methods of selecting exposed and unexposed participants described, including matching criteria if matched' },
+  { section: 'Methods',          item: 7,  label: 'All outcomes, exposures, predictors, confounders, and effect modifiers clearly defined' },
+  { section: 'Methods',          item: 8,  label: 'For each variable, sources of data and measurement methods given; comparability of assessment across groups described' },
+  { section: 'Methods',          item: 9,  label: 'Efforts to address potential sources of bias described' },
+  { section: 'Methods',          item: 10, label: 'How study size was arrived at explained' },
+  { section: 'Methods',          item: 11, label: 'How quantitative variables were handled in analyses explained, including any groupings and why' },
+  { section: 'Methods',          item: 12, label: 'Statistical methods (including confounder control, subgroup/interaction analyses, missing data, loss to follow-up, sensitivity analyses) described' },
+  { section: 'Results',          item: 13, label: 'Numbers of individuals at each stage (eligible, exposed/unexposed, completing follow-up, analysed) reported, ideally with a flow diagram; reasons for non-participation given' },
+  { section: 'Results',          item: 14, label: 'Characteristics of participants, exposures, and confounders described; missing data and follow-up time summarised' },
+  { section: 'Results',          item: 15, label: 'Numbers of outcome events or summary measures over time reported' },
+  { section: 'Results',          item: 16, label: 'Unadjusted and confounder-adjusted estimates with precision (e.g. 95% CI) reported, stating which confounders were adjusted for and why' },
+  { section: 'Results',          item: 17, label: 'Other analyses performed (subgroup, interaction, sensitivity) reported' },
+  { section: 'Discussion',       item: 18, label: 'Key results summarised with reference to study objectives' },
+  { section: 'Discussion',       item: 19, label: 'Limitations discussed, including sources and direction/magnitude of potential bias' },
+  { section: 'Discussion',       item: 20, label: 'Cautious overall interpretation given, considering objectives, limitations, and other relevant evidence' },
+  { section: 'Discussion',       item: 21, label: 'Generalisability (external validity) of the results discussed' },
+  { section: 'Other',            item: 22, label: 'Source of funding and role of funders described' },
 ]
 
 const MANUSCRIPT_SECTIONS = [
@@ -115,8 +260,14 @@ function ManuscriptSection({ label, value, onChange, required, rows = 5 }) {
 
 export default function ReportingPage() {
   const [research, setResearch]   = useState(null)
+  const isRCT = research?.researchTypeKey === 'RCT'
+  const isUmbrella = research?.researchTypeKey === 'UMBRELLA_REVIEW'
+  const isScoping = research?.researchTypeKey === 'SCOPING_REVIEW'
+  const isCohort = research?.researchTypeKey === 'COHORT_STUDY'
+  const checklistName = isUmbrella ? 'PRIOR 2022' : isScoping ? 'PRISMA-ScR 2018' : isRCT ? 'CONSORT 2010' : isCohort ? 'STROBE 2007' : 'PRISMA 2020'
+  const checklistShortLabel = isUmbrella ? 'PRIOR' : isScoping ? 'PRISMA-ScR' : isRCT ? 'CONSORT' : isCohort ? 'STROBE' : 'PRISMA'
 
-  // PRISMA flow diagram numbers
+  // PRISMA flow diagram numbers (Systematic Review)
   const [flow, setFlow] = useState({
     identified:        0,
     duplicatesRemoved: 0,
@@ -127,10 +278,41 @@ export default function ReportingPage() {
     included:          0,
   })
 
+  // CONSORT flow diagram (RCT) — a *planned/target* participant flow, since
+  // steps 1-10 are protocol design and the trial hasn't actually run yet.
+  // This is a normal, recognised artifact for a protocol/grant application —
+  // distinct from the results-stage CONSORT diagram, which reports what
+  // actually happened after the trial concludes.
+  const [rctFlow, setRctFlow] = useState({
+    assessedEligibility:      0,
+    excludedPreRandomisation: 0,
+    randomised:               0,
+    allocatedIntervention:    0,
+    allocatedComparator:      0,
+    lostFollowUpIntervention: 0,
+    lostFollowUpComparator:   0,
+    analysedIntervention:     0,
+    analysedComparator:       0,
+  })
+
+  // STROBE flow diagram (Cohort Study) — participant flow through eligibility,
+  // enrolment into exposed/unexposed groups (naturally occurring, not
+  // randomised), follow-up, and analysis.
+  const [cohortFlow, setCohortFlow] = useState({
+    assessedEligibility:   0,
+    excludedIneligible:    0,
+    enrolledExposed:       0,
+    enrolledUnexposed:     0,
+    lostFollowUpExposed:   0,
+    lostFollowUpUnexposed: 0,
+    analysedExposed:       0,
+    analysedUnexposed:     0,
+  })
+
   // Manuscript sections
   const [sections, setSections] = useState({})
 
-  // PRISMA checklist
+  // Reporting checklist (PRISMA for reviews, CONSORT for RCT)
   const [checkedItems, setCheckedItems] = useState({})
 
   // Other fields
@@ -150,6 +332,9 @@ export default function ReportingPage() {
   const [reviewResult, setReviewResult] = useState(null)
   const [activeTab, setActiveTab]       = useState('flow')
   const [totalSteps, setTotalSteps]     = useState(13)
+  const [activeStepNumber, setActiveStepNumber] = useState(11)
+  const [reportingStepNumbers, setReportingStepNumbers] = useState([11, 12])
+  const [staleWarning, setStaleWarning] = useState(null)
 
   const router = useRouter()
   const hasRun = useRef(false)
@@ -165,18 +350,37 @@ export default function ReportingPage() {
     if (!r) { router.push('/'); return }
     setResearch(r)
     setTotalSteps(getStepCount(r.researchTypeKey || 'SYSTEMATIC_REVIEW'))
+    const reportSteps = getReportingStepNumbers(r.researchTypeKey)
+    setReportingStepNumbers(reportSteps)
+    setActiveStepNumber(reportSteps[0])
+    const clickedStep = parseInt(sessionStorage.getItem('active_step_number'), 10)
+    if (reportSteps.includes(clickedStep)) setActiveStepNumber(clickedStep)
+    if (r.staleSteps?.reporting) setStaleWarning(r.staleSteps.reporting)
 
     if (r.data?.reporting) {
       const d = r.data.reporting
       setFlow(d.flow || flow)
+      setRctFlow(d.rctFlow || rctFlow)
+      setCohortFlow(d.cohortFlow || cohortFlow)
       setSections(d.sections || {})
       setCheckedItems(d.checkedItems || {})
       setTargetJournal(d.targetJournal || '')
       setCoverLetter(d.coverLetter || '')
       setFundingStatement(d.fundingStatement || 'This research received no specific grant from any funding agency.')
-      if (r.reviews?.[11]) setReviewResult(r.reviews[11])
+      if (d.checks) setChecks(d.checks)
+      if (r.reviews?.[reportSteps[0]]) setReviewResult(r.reviews[reportSteps[0]])
       return
     }
+
+    // RCT: no literature/screening steps exist to pre-populate from — the
+    // planned flow numbers are entered by the researcher, referencing the
+    // sample size (step 6) and allocation ratio (step 7) they already wrote.
+    if (r.researchTypeKey === 'RCT') return
+
+    // Cohort Study: this is the researcher's own primary study, not a
+    // literature review — there are no search/screening steps to pre-populate
+    // the flow from. The researcher enters actual/planned enrolment numbers.
+    if (r.researchTypeKey === 'COHORT_STUDY') return
 
     // Pre-populate flow numbers from previous steps
     const lit       = r.data?.literature
@@ -200,15 +404,44 @@ export default function ReportingPage() {
     }
   }, [])
 
-  // ── Flow consistency ──────────────────────────────────────────
+  // ── Flow consistency (Systematic Review — PRISMA) ───────────────
   const afterDedup     = flow.identified - flow.duplicatesRemoved
   const afterAbstract  = flow.screened - flow.excludedAbstract
   const afterFullText  = flow.fullTextAssessed - flow.excludedFullText
   const flowConsistent = afterDedup >= 0 && afterAbstract >= 0 && afterFullText >= 0 &&
     flow.included <= flow.fullTextAssessed
 
+  // ── Flow consistency (RCT — CONSORT, planned/target numbers) ───
+  const afterExclusion   = rctFlow.assessedEligibility - rctFlow.excludedPreRandomisation
+  const allocatedTotal   = rctFlow.allocatedIntervention + rctFlow.allocatedComparator
+  const analysedTotal    = rctFlow.analysedIntervention + rctFlow.analysedComparator
+  const rctFlowConsistent =
+    afterExclusion >= 0 &&
+    allocatedTotal === rctFlow.randomised &&
+    rctFlow.analysedIntervention <= rctFlow.allocatedIntervention - rctFlow.lostFollowUpIntervention &&
+    rctFlow.analysedComparator   <= rctFlow.allocatedComparator   - rctFlow.lostFollowUpComparator
+
   const updateFlow = (key, value) => {
     setFlow(prev => ({ ...prev, [key]: value }))
+    setReviewResult(null)
+  }
+
+  const updateRctFlow = (key, value) => {
+    setRctFlow(prev => ({ ...prev, [key]: value }))
+    setReviewResult(null)
+  }
+
+  // ── Flow consistency (Cohort Study — STROBE) ────────────────────
+  const cohortAfterExclusion = cohortFlow.assessedEligibility - cohortFlow.excludedIneligible
+  const cohortEnrolledTotal  = cohortFlow.enrolledExposed + cohortFlow.enrolledUnexposed
+  const cohortFlowConsistent =
+    cohortAfterExclusion >= 0 &&
+    cohortEnrolledTotal === cohortAfterExclusion &&
+    cohortFlow.analysedExposed   <= cohortFlow.enrolledExposed   - cohortFlow.lostFollowUpExposed &&
+    cohortFlow.analysedUnexposed <= cohortFlow.enrolledUnexposed - cohortFlow.lostFollowUpUnexposed
+
+  const updateCohortFlow = (key, value) => {
+    setCohortFlow(prev => ({ ...prev, [key]: value }))
     setReviewResult(null)
   }
 
@@ -225,8 +458,10 @@ export default function ReportingPage() {
   // ── Counts ────────────────────────────────────────────────────
   const requiredSections    = MANUSCRIPT_SECTIONS.filter(s => s.required)
   const completedSections   = requiredSections.filter(s => sections[s.key]?.trim())
+  const checklistItems      = isRCT ? CONSORT_CHECKLIST_ITEMS : isUmbrella ? PRIOR_CHECKLIST_ITEMS : isScoping ? PRISMA_SCR_CHECKLIST_ITEMS : isCohort ? STROBE_CHECKLIST_ITEMS : PRISMA_CHECKLIST_ITEMS
+  const checklistTotal      = checklistItems.length
   const checkedPrismaCount  = Object.values(checkedItems).filter(Boolean).length
-  const groupedChecklist    = PRISMA_CHECKLIST_ITEMS.reduce((acc, item) => {
+  const groupedChecklist    = checklistItems.reduce((acc, item) => {
     if (!acc[item.section]) acc[item.section] = []
     acc[item.section].push(item)
     return acc
@@ -238,17 +473,36 @@ export default function ReportingPage() {
     if (!id) return
     const data = {
       flow,
+      rctFlow,
+      cohortFlow,
       sections,
       checkedItems,
       targetJournal,
       coverLetter,
       fundingStatement,
       prismaFlowComplete:    flowConsistent && flow.included > 0,
+      consortFlowComplete:   rctFlowConsistent && rctFlow.randomised > 0,
+      strobeFlowComplete:    cohortFlowConsistent && cohortEnrolledTotal > 0,
       manuscriptSections:    Object.keys(sections).filter(k => sections[k]?.trim()),
-      prismaChecklistItems:  Object.keys(checkedItems).filter(k => checkedItems[k]),
+      // checkedItems is keyed by item NUMBER ("1", "2", ...), not by label —
+      // map back to each item's descriptive text so anything downstream
+      // (Step 13's checklist tab, the exported PDF) shows the real
+      // checklist wording instead of bare numbers.
+      prismaChecklistItems:  Object.keys(checkedItems)
+        .filter(k => checkedItems[k])
+        .map(k => checklistItems.find(i => i.item === Number(k))?.label)
+        .filter(Boolean),
+      checks,
     }
     saveStepData(id, 'reporting', data)
+    markDependentsStale(id, 'reporting')
     sessionStorage.setItem('reporting', JSON.stringify(data))
+  }
+
+  const dismissStaleWarning = () => {
+    const id = sessionStorage.getItem('active_research_id')
+    if (id) clearStale(id, 'reporting')
+    setStaleWarning(null)
   }
 
   const toggleCheck = (key) => {
@@ -257,7 +511,12 @@ export default function ReportingPage() {
   }
 
   const allChecked = Object.values(checks).every(Boolean)
-  const hasMinData = flowConsistent && flow.included > 0 &&
+  const flowOk = isRCT
+    ? rctFlowConsistent && rctFlow.randomised > 0
+    : isCohort
+    ? cohortFlowConsistent && cohortEnrolledTotal > 0
+    : flowConsistent && flow.included > 0
+  const hasMinData = flowOk &&
     completedSections.length >= 5 &&
     checkedPrismaCount >= 20
 
@@ -270,14 +529,102 @@ export default function ReportingPage() {
     const id = sessionStorage.getItem('active_research_id')
     const r  = id ? getResearch(id) : null
 
-    const prompt = `You are a strict systematic review methodology expert following PRISMA 2020.
-Reviewing Steps 11-12 (PRISMA flow diagram + Manuscript writing).
+    const reportSteps = reportingStepNumbers
+    const reportStepsLabel = `Steps ${reportSteps[0]}-${reportSteps[1]}`
+
+    const prompt = isRCT ? `You are a strict RCT reporting methodology expert following CONSORT 2010.
+Reviewing ${reportStepsLabel} (CONSORT flow diagram + Manuscript writing) for an RCT PROTOCOL.
 
 Research Title  : ${r?.title || 'Unknown'}
 Review Type     : ${getTypeMeta(r?.researchTypeKey)?.label || 'Unknown'}
 Target Journal  : ${targetJournal || 'Not specified'}
 
-PRISMA Flow Diagram:
+IMPORTANT CONTEXT: This trial has not been conducted yet — steps 1-10 are
+protocol design (PICO, eligibility, interventions, outcomes, sample size,
+randomisation, blinding, analysis plan). The numbers below are therefore a
+PLANNED/TARGET participant flow (a normal artifact for a protocol or grant
+application), not actual results. Do not penalise it for being "planned"
+rather than "actual" — that is expected and correct at this stage.
+
+Planned CONSORT Flow (target numbers):
+- Planned to be assessed for eligibility: ${rctFlow.assessedEligibility}
+- Planned exclusions before randomisation: ${rctFlow.excludedPreRandomisation}
+- Planned to be randomised: ${rctFlow.randomised}
+- Planned allocation — intervention arm: ${rctFlow.allocatedIntervention}
+- Planned allocation — comparator arm: ${rctFlow.allocatedComparator}
+- Anticipated loss to follow-up — intervention arm: ${rctFlow.lostFollowUpIntervention}
+- Anticipated loss to follow-up — comparator arm: ${rctFlow.lostFollowUpComparator}
+- Planned to be analysed — intervention arm: ${rctFlow.analysedIntervention}
+- Planned to be analysed — comparator arm: ${rctFlow.analysedComparator}
+- Flow arithmetic consistent: ${rctFlowConsistent ? 'Yes' : 'NO — NUMBERS INCONSISTENT'}
+
+Manuscript sections completed (${completedSections.length}/${requiredSections.length} required):
+${requiredSections.map(s => `  ${sections[s.key] ? '✓' : '✕'} ${s.label}`).join('\n')}
+
+CONSORT 2010 checklist: ${checkedPrismaCount}/25 items checked
+Cover letter: ${coverLetter.length > 50 ? 'Written' : 'Missing or too short'}
+Funding statement: ${fundingStatement}
+
+Check per CONSORT 2010:
+1. Is the planned participant flow arithmetically consistent (randomised = allocated intervention + allocated comparator; analysed ≤ allocated − lost to follow-up per arm)?
+2. Does the planned randomised total align with the sample size calculated in Step 6?
+3. Are all required manuscript sections completed? (Step 12)
+4. Are at least 20/25 CONSORT 2010 checklist items addressed?
+5. Are results-dependent sections (Results, Discussion, Harms, Baseline data) appropriately marked as pending trial completion rather than fabricated?
+6. Are funding sources and conflicts of interest properly declared?
+7. Is the manuscript ready to move to final submission packaging (Step 13)?
+
+End with exactly one of:
+VERDICT: APPROVED
+VERDICT: NEEDS WORK` : isCohort ? `You are a strict epidemiologist following STROBE 2007.
+Reviewing ${reportStepsLabel} (STROBE flow diagram + Manuscript writing) for a COHORT STUDY.
+
+Research Title  : ${r?.title || 'Unknown'}
+Review Type     : Cohort Study
+Target Journal  : ${targetJournal || 'Not specified'}
+
+IMPORTANT CONTEXT: This is the researcher's OWN observational cohort study — the flow diagram
+tracks participant enrolment into naturally-occurring exposed/unexposed groups (not randomised
+allocation), not a literature search. Do not evaluate this as a systematic review flow diagram
+or penalise the absence of randomisation/blinding.
+
+STROBE Participant Flow:
+- Assessed for eligibility: ${cohortFlow.assessedEligibility}
+- Excluded — did not meet eligibility criteria: ${cohortFlow.excludedIneligible}
+- Enrolled — exposed group: ${cohortFlow.enrolledExposed}
+- Enrolled — unexposed group: ${cohortFlow.enrolledUnexposed}
+- Lost to follow-up — exposed group: ${cohortFlow.lostFollowUpExposed}
+- Lost to follow-up — unexposed group: ${cohortFlow.lostFollowUpUnexposed}
+- Analysed — exposed group: ${cohortFlow.analysedExposed}
+- Analysed — unexposed group: ${cohortFlow.analysedUnexposed}
+- Flow arithmetic consistent: ${cohortFlowConsistent ? 'Yes' : 'NO — NUMBERS INCONSISTENT'}
+
+Manuscript sections completed (${completedSections.length}/${requiredSections.length} required):
+${requiredSections.map(s => `  ${sections[s.key] ? '✓' : '✕'} ${s.label}`).join('\n')}
+
+STROBE 2007 checklist: ${checkedPrismaCount}/${checklistTotal} items checked
+Cover letter: ${coverLetter.length > 50 ? 'Written' : 'Missing or too short'}
+Funding statement: ${fundingStatement}
+
+Check per STROBE 2007:
+1. Is the participant flow (eligible → excluded → enrolled exposed/unexposed → lost to follow-up → analysed) arithmetically consistent? (Item 13)
+2. Are all required manuscript sections completed? (Step ${reportSteps[1]})
+3. Are at least ${checklistTotal - 2}/${checklistTotal} STROBE 2007 checklist items addressed?
+4. Does the manuscript report both unadjusted and confounder-adjusted estimates with 95% CIs, stating which confounders were adjusted for? (Item 16)
+5. Are limitations discussed, including selection, information, and confounding bias with direction/magnitude? (Item 19)
+6. Are funding sources and conflicts of interest properly declared?
+7. Is the manuscript ready to move to final submission packaging (Step ${totalSteps})?
+
+End with exactly one of:
+VERDICT: APPROVED
+VERDICT: NEEDS WORK` : `You are a strict ${isUmbrella ? 'umbrella review' : isScoping ? 'scoping review' : 'systematic review'} methodology expert following ${checklistName}.
+Reviewing ${reportStepsLabel} (${checklistShortLabel} flow diagram + Manuscript writing).
+
+Research Title  : ${r?.title || 'Unknown'}
+Review Type     : ${getTypeMeta(r?.researchTypeKey)?.label || 'Unknown'}
+Target Journal  : ${targetJournal || 'Not specified'}
+
+${checklistShortLabel} Flow Diagram:
 - Records identified: ${flow.identified}
 - Duplicates removed: ${flow.duplicatesRemoved}
 - Records screened: ${flow.screened}
@@ -290,33 +637,33 @@ PRISMA Flow Diagram:
 Manuscript sections completed (${completedSections.length}/${requiredSections.length} required):
 ${requiredSections.map(s => `  ${sections[s.key] ? '✓' : '✕'} ${s.label}`).join('\n')}
 
-PRISMA 2020 checklist: ${checkedPrismaCount}/27 items checked
+${checklistName} checklist: ${checkedPrismaCount}/${checklistTotal} items checked
 Cover letter: ${coverLetter.length > 50 ? 'Written' : 'Missing or too short'}
 Funding statement: ${fundingStatement}
 
-Check per PRISMA 2020:
-1. Is the PRISMA flow diagram complete and mathematically consistent? (Step 11)
-2. Are all required manuscript sections completed? (Step 12)
-3. Are at least 25/27 PRISMA 2020 checklist items addressed?
-4. Is the manuscript structured per PRISMA 2020 reporting requirements?
+Check per ${checklistName}:
+1. Is the ${checklistShortLabel} flow diagram complete and mathematically consistent? (Step ${reportSteps[0]})
+2. Are all required manuscript sections completed? (Step ${reportSteps[1]})
+3. Are at least ${checklistTotal - 2}/${checklistTotal} ${checklistName} checklist items addressed?
+4. Is the manuscript structured per ${checklistName} reporting requirements?
 5. Are funding sources and conflicts of interest properly declared?
-6. Are all limitations disclosed (including single-reviewer if applicable)?
-7. Is the manuscript ready to move to final submission packaging (Step 14)?
+6. Are all limitations disclosed (including single-reviewer if applicable)?${isUmbrella ? '\n7. Is primary study overlap (CCA) and AMSTAR-2/GRADE quality and certainty reporting adequately reflected in the manuscript?' : isScoping ? '\n7. Does the manuscript correctly use "charting" (not "extraction") and "sources of evidence" (not "studies") terminology, and does it explicitly state that no critical appraisal / risk-of-bias assessment was required for this scoping review?' : ''}
+${(isUmbrella || isScoping) ? '8' : '7'}. Is the manuscript ready to move to final submission packaging (Step ${totalSteps})?
 
 End with exactly one of:
 VERDICT: APPROVED
 VERDICT: NEEDS WORK`
 
     try {
-      const res = await fetch('http://localhost:8000/review/step', {
+      const res = await fetch(`${API_BASE}/review/step`, {
         method:  'POST',
         headers: { 'Content-Type': 'application/json' },
         body:    JSON.stringify({ prompt })
       })
       const data   = await res.json()
       const result = {
-        stepNumber: 11,
-        stepLabel:  'PRISMA Flow & Manuscript (Steps 11-12)',
+        stepNumber: reportSteps[0],
+        stepLabel:  `${checklistShortLabel} Flow & Manuscript (${reportStepsLabel})`,
         verdict:    data.verdict,
         feedback:   data.feedback,
         timestamp:  Date.now(),
@@ -324,8 +671,8 @@ VERDICT: NEEDS WORK`
       setReviewResult(result)
       // One review covers both reporting steps — record under each slot
       if (id) {
-        saveStepReview(id, 11, result)
-        saveStepReview(id, 12, result)
+        saveStepReview(id, reportSteps[0], result)
+        saveStepReview(id, reportSteps[1], result)
       }
     } catch {
       setReviewResult({ verdict: 'ERROR', feedback: 'Could not connect to API.', timestamp: Date.now() })
@@ -333,14 +680,11 @@ VERDICT: NEEDS WORK`
     setReviewing(false)
   }
 
-  // ── User's own action: complete the reporting cluster (steps 11,12) ──
+  // ── User's own action: complete the reporting cluster for this research's type ──
   const confirmComplete = () => {
     saveData()
     const id = sessionStorage.getItem('active_research_id')
-    if (id) {
-      markStepComplete(id, 11)
-      markStepComplete(id, 12)
-    }
+    if (id) reportingStepNumbers.forEach(n => markStepComplete(id, n))
     router.push('/playbook')
   }
 
@@ -349,21 +693,46 @@ VERDICT: NEEDS WORK`
       <div className="max-w-2xl mx-auto space-y-6">
 
         <div>
-          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Steps 11–12 of {totalSteps}</p>
-          <h1 className="text-2xl font-bold mb-1">PRISMA Flow Diagram &amp; Manuscript</h1>
-          <p className="text-gray-400 text-sm">
-            Complete your PRISMA flow diagram (step 11) and write your manuscript sections (step 12),
-            checking compliance with the PRISMA 2020 27-item checklist. The final submission package
-            is assembled in the next step.
-          </p>
+          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step {activeStepNumber} of {totalSteps}</p>
+          <h1 className="text-2xl font-bold mb-1">{isRCT ? 'CONSORT Flow Diagram & Manuscript' : `${checklistShortLabel} Flow Diagram & Manuscript`}</h1>
+          {isRCT ? (
+            <p className="text-gray-400 text-sm">
+              Complete your planned CONSORT participant flow (step 11) and write your manuscript
+              sections (step 12), checking compliance with the CONSORT 2010 25-item checklist. Since
+              the trial hasn't been conducted yet, the flow numbers are a planned/target enrollment —
+              a normal artifact for a protocol. The final submission package is assembled in the next step.
+            </p>
+          ) : isCohort ? (
+            <p className="text-gray-400 text-sm">
+              Complete your STROBE participant flow diagram (step {reportingStepNumbers[0]}) — tracking eligibility,
+              enrolment into exposed/unexposed groups, follow-up, and analysis — and write your manuscript
+              sections (step {reportingStepNumbers[1]}), checking compliance with the STROBE 2007 22-item checklist.
+              The final submission package is assembled in the next step.
+            </p>
+          ) : (
+            <p className="text-gray-400 text-sm">
+              Complete your {checklistShortLabel} flow diagram (step {reportingStepNumbers[0]}) and write your manuscript sections (step {reportingStepNumbers[1]}),
+              checking compliance with the {checklistName} {checklistItems.length}-item checklist. The final submission package
+              is assembled in the next step.
+            </p>
+          )}
         </div>
+
+        {staleWarning && (
+          <div className="bg-yellow-950/40 border border-yellow-700 rounded-2xl px-5 py-4 flex items-start justify-between gap-4">
+            <p className="text-yellow-300 text-xs leading-relaxed">
+              ⚠ {STEP_LABELS[staleWarning.source] || staleWarning.source} was edited after this step was completed — review this step to confirm it's still consistent.
+            </p>
+            <button onClick={dismissStaleWarning} className="text-yellow-500 hover:text-yellow-300 text-xs font-medium shrink-0">Dismiss</button>
+          </div>
+        )}
 
         {/* Progress summary */}
         <div className="grid grid-cols-3 gap-3">
           {[
-            { label: 'Flow diagram',  value: flowConsistent && flow.included > 0 ? '✓' : '–', ok: flowConsistent && flow.included > 0 },
+            { label: 'Flow diagram',  value: flowOk ? '✓' : '–', ok: flowOk },
             { label: 'Manuscript',    value: `${completedSections.length}/${requiredSections.length}`, ok: completedSections.length >= requiredSections.length },
-            { label: 'PRISMA items',  value: `${checkedPrismaCount}/27`, ok: checkedPrismaCount >= 25 },
+            { label: `${checklistShortLabel} items`,  value: `${checkedPrismaCount}/${checklistTotal}`, ok: checkedPrismaCount >= checklistTotal - 2 },
           ].map(stat => (
             <div key={stat.label} className={`bg-gray-900 border rounded-xl p-4 text-center ${stat.ok ? 'border-green-800' : 'border-gray-800'}`}>
               <p className={`text-2xl font-bold ${stat.ok ? 'text-green-400' : 'text-white'}`}>{stat.value}</p>
@@ -384,13 +753,150 @@ VERDICT: NEEDS WORK`
           ))}
         </div>
 
-        {/* ── Flow tab ── */}
-        {activeTab === 'flow' && (
+        {/* ── Flow tab (RCT — CONSORT, planned/target) ── */}
+        {activeTab === 'flow' && isRCT && (
+          <div className="space-y-4">
+            <div className="bg-blue-950 border border-blue-800 rounded-xl px-4 py-3">
+              <p className="text-blue-300 text-xs leading-relaxed">
+                ✦ The trial hasn't been conducted yet, so these are planned/target numbers — reference
+                the sample size from Step 6 and the allocation ratio from Step 7 when filling this in.
+              </p>
+            </div>
+
+            <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
+              <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Enrollment</p>
+              <FlowNumber label="Planned to be assessed for eligibility" value={rctFlow.assessedEligibility} onChange={v => updateRctFlow('assessedEligibility', v)} />
+              <FlowNumber label="Planned exclusions before randomisation" value={rctFlow.excludedPreRandomisation} onChange={v => updateRctFlow('excludedPreRandomisation', v)}
+                hint="Not meeting eligibility criteria + declined to participate + other reasons" />
+            </div>
+
+            <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
+              <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Randomisation</p>
+              <FlowNumber
+                label="Planned to be randomised"
+                value={rctFlow.randomised}
+                onChange={v => updateRctFlow('randomised', v)}
+                hint={`Should equal ${afterExclusion} (assessed minus pre-randomisation exclusions), and match your Step 6 sample size`}
+              />
+            </div>
+
+            <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
+              <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Allocation</p>
+              <FlowNumber label="Planned allocation — intervention arm" value={rctFlow.allocatedIntervention} onChange={v => updateRctFlow('allocatedIntervention', v)} />
+              <FlowNumber label="Planned allocation — comparator arm" value={rctFlow.allocatedComparator} onChange={v => updateRctFlow('allocatedComparator', v)}
+                hint={`Both arms should sum to ${rctFlow.randomised} (the randomised total)`} />
+            </div>
+
+            <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
+              <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Follow-Up</p>
+              <FlowNumber label="Anticipated loss to follow-up — intervention arm" value={rctFlow.lostFollowUpIntervention} onChange={v => updateRctFlow('lostFollowUpIntervention', v)} />
+              <FlowNumber label="Anticipated loss to follow-up — comparator arm" value={rctFlow.lostFollowUpComparator} onChange={v => updateRctFlow('lostFollowUpComparator', v)} />
+            </div>
+
+            <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-3">
+              <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Analysis</p>
+              <FlowNumber
+                label="Planned to be analysed — intervention arm"
+                value={rctFlow.analysedIntervention}
+                onChange={v => updateRctFlow('analysedIntervention', v)}
+                hint={`Should be ≤ ${rctFlow.allocatedIntervention - rctFlow.lostFollowUpIntervention} (allocated minus lost to follow-up)`}
+              />
+              <FlowNumber
+                label="Planned to be analysed — comparator arm"
+                value={rctFlow.analysedComparator}
+                onChange={v => updateRctFlow('analysedComparator', v)}
+                hint={`Should be ≤ ${rctFlow.allocatedComparator - rctFlow.lostFollowUpComparator} (allocated minus lost to follow-up)`}
+              />
+            </div>
+
+            <div className={`rounded-xl px-4 py-3 text-xs ${
+              rctFlowConsistent && rctFlow.randomised > 0
+                ? 'bg-green-950 border border-green-800 text-green-300'
+                : rctFlow.randomised === 0
+                ? 'bg-gray-800 border border-gray-700 text-gray-500'
+                : 'bg-red-950 border border-red-800 text-red-300'
+            }`}>
+              {rctFlow.randomised === 0
+                ? 'Enter your planned flow diagram numbers above.'
+                : rctFlowConsistent
+                ? `✓ Planned flow diagram is consistent — ${rctFlow.randomised} participants to be randomised.`
+                : '✕ Numbers are inconsistent — check each stage.'}
+            </div>
+          </div>
+        )}
+
+        {/* ── Flow tab (Cohort Study — STROBE) ── */}
+        {activeTab === 'flow' && isCohort && (
+          <div className="space-y-4">
+            <div className="bg-blue-950 border border-blue-800 rounded-xl px-4 py-3">
+              <p className="text-blue-300 text-xs leading-relaxed">
+                ✦ Track participants through eligibility assessment, enrolment into the naturally-occurring
+                exposed/unexposed groups (this is observational — not randomised allocation), follow-up, and analysis.
+              </p>
+            </div>
+
+            <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
+              <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Eligibility</p>
+              <FlowNumber label="Assessed for eligibility" value={cohortFlow.assessedEligibility} onChange={v => updateCohortFlow('assessedEligibility', v)} />
+              <FlowNumber label="Excluded — did not meet eligibility criteria" value={cohortFlow.excludedIneligible} onChange={v => updateCohortFlow('excludedIneligible', v)} />
+            </div>
+
+            <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
+              <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Enrolment</p>
+              <FlowNumber
+                label="Enrolled — exposed group"
+                value={cohortFlow.enrolledExposed}
+                onChange={v => updateCohortFlow('enrolledExposed', v)}
+                hint={`Both groups should sum to ${cohortAfterExclusion} (assessed minus excluded)`}
+              />
+              <FlowNumber label="Enrolled — unexposed group" value={cohortFlow.enrolledUnexposed} onChange={v => updateCohortFlow('enrolledUnexposed', v)} />
+            </div>
+
+            <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
+              <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Follow-Up</p>
+              <FlowNumber label="Lost to follow-up — exposed group" value={cohortFlow.lostFollowUpExposed} onChange={v => updateCohortFlow('lostFollowUpExposed', v)} />
+              <FlowNumber label="Lost to follow-up — unexposed group" value={cohortFlow.lostFollowUpUnexposed} onChange={v => updateCohortFlow('lostFollowUpUnexposed', v)} />
+            </div>
+
+            <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-3">
+              <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Analysis</p>
+              <FlowNumber
+                label="Analysed — exposed group"
+                value={cohortFlow.analysedExposed}
+                onChange={v => updateCohortFlow('analysedExposed', v)}
+                hint={`Should be ≤ ${cohortFlow.enrolledExposed - cohortFlow.lostFollowUpExposed} (enrolled minus lost to follow-up)`}
+              />
+              <FlowNumber
+                label="Analysed — unexposed group"
+                value={cohortFlow.analysedUnexposed}
+                onChange={v => updateCohortFlow('analysedUnexposed', v)}
+                hint={`Should be ≤ ${cohortFlow.enrolledUnexposed - cohortFlow.lostFollowUpUnexposed} (enrolled minus lost to follow-up)`}
+              />
+            </div>
+
+            <div className={`rounded-xl px-4 py-3 text-xs ${
+              cohortFlowConsistent && cohortEnrolledTotal > 0
+                ? 'bg-green-950 border border-green-800 text-green-300'
+                : cohortEnrolledTotal === 0
+                ? 'bg-gray-800 border border-gray-700 text-gray-500'
+                : 'bg-red-950 border border-red-800 text-red-300'
+            }`}>
+              {cohortEnrolledTotal === 0
+                ? 'Enter your flow diagram numbers above.'
+                : cohortFlowConsistent
+                ? `✓ Flow diagram is consistent — ${cohortEnrolledTotal} participants enrolled.`
+                : '✕ Numbers are inconsistent — check each stage.'}
+            </div>
+          </div>
+        )}
+
+        {/* ── Flow tab (Systematic Review — PRISMA) ── */}
+        {activeTab === 'flow' && !isRCT && !isCohort && (
           <div className="space-y-4">
             <div className="bg-blue-950 border border-blue-800 rounded-xl px-4 py-3">
               <p className="text-blue-300 text-xs leading-relaxed">
                 ✦ Flow numbers are pre-populated from your search and screening steps. Verify they are
-                accurate — these appear directly in your PRISMA flow diagram (step 11).
+                accurate — these appear directly in your {checklistShortLabel} flow diagram (step {reportingStepNumbers[0]}).
               </p>
             </div>
 
@@ -476,9 +982,9 @@ VERDICT: NEEDS WORK`
         {activeTab === 'checklist' && (
           <div className="space-y-4">
             <div className="bg-gray-800 border border-gray-700 rounded-xl px-4 py-3 flex items-center justify-between">
-              <p className="text-gray-400 text-xs">PRISMA 2020 — 27 item reporting checklist</p>
-              <span className={`text-xs font-bold ${checkedPrismaCount >= 25 ? 'text-green-400' : 'text-yellow-400'}`}>
-                {checkedPrismaCount}/27
+              <p className="text-gray-400 text-xs">{checklistName} — {checklistTotal} item reporting checklist</p>
+              <span className={`text-xs font-bold ${checkedPrismaCount >= checklistTotal - 2 ? 'text-green-400' : 'text-yellow-400'}`}>
+                {checkedPrismaCount}/{checklistTotal}
               </span>
             </div>
 
@@ -514,7 +1020,7 @@ VERDICT: NEEDS WORK`
           <div className="space-y-4">
             <div className="bg-gray-800 border border-gray-700 rounded-xl px-4 py-3">
               <p className="text-gray-400 text-xs">
-                These details carry into the submission package (step 14). You can draft the cover
+                These details carry into the submission package (step {totalSteps}). You can draft the cover
                 letter and journal target here.
               </p>
             </div>
@@ -523,7 +1029,7 @@ VERDICT: NEEDS WORK`
                 <label className="block text-xs font-medium text-gray-400 mb-1">Target Journal</label>
                 <input type="text" value={targetJournal}
                   onChange={e => setTargetJournal(e.target.value)}
-                  placeholder="e.g. Systematic Reviews (BioMed Central)"
+                  placeholder={isRCT ? 'e.g. Trials (BioMed Central)' : isCohort ? 'e.g. BMC Public Health' : 'e.g. Systematic Reviews (BioMed Central)'}
                   className="w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
                 />
               </div>
@@ -535,13 +1041,35 @@ VERDICT: NEEDS WORK`
                 <textarea value={coverLetter}
                   onChange={e => { setCoverLetter(e.target.value); setReviewResult(null) }}
                   rows={8}
-                  placeholder={`Dear Editor,
+                  placeholder={isRCT ? `Dear Editor,
 
-I am pleased to submit our systematic review titled "${research?.title || '[title]'}" for consideration in [Journal Name].
+I am pleased to submit our randomised controlled trial protocol titled "${research?.title || '[title]'}" for consideration in [Journal Name].
 
-This review addresses [brief description of the gap and contribution].
+This trial addresses [brief description of the clinical gap and contribution].
 
-The manuscript follows PRISMA 2020 reporting guidelines. [Add any specific points relevant to the journal.]
+The manuscript follows CONSORT 2010 reporting guidelines. [Add any specific points relevant to the journal.]
+
+We confirm that this work is original, has not been published elsewhere, and is not under consideration by another journal.
+
+Yours sincerely,
+[Author name]` : isCohort ? `Dear Editor,
+
+I am pleased to submit our prospective cohort study titled "${research?.title || '[title]'}" for consideration in [Journal Name].
+
+This cohort study addresses [brief description of the gap and contribution], following participants from exposure to outcome over the study period.
+
+The manuscript follows STROBE 2007 reporting guidelines. [Add any specific points relevant to the journal.]
+
+We confirm that this work is original, has not been published elsewhere, and is not under consideration by another journal.
+
+Yours sincerely,
+[Author name]` : `Dear Editor,
+
+I am pleased to submit our ${isUmbrella ? 'umbrella review' : isScoping ? 'scoping review' : 'systematic review'} titled "${research?.title || '[title]'}" for consideration in [Journal Name].
+
+This ${isUmbrella ? 'umbrella review' : isScoping ? 'scoping review' : 'review'} addresses [brief description of the gap and contribution].
+
+The manuscript follows ${checklistName} reporting guidelines. [Add any specific points relevant to the journal.]
 
 We confirm that this work is original, has not been published elsewhere, and is not under consideration by another journal.
 
@@ -567,14 +1095,18 @@ Yours sincerely,
         {hasMinData && (
           <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
             <div>
-              <h2 className="text-sm font-medium text-white mb-1">Steps 11–12 — Researcher Checklist</h2>
+              <h2 className="text-sm font-medium text-white mb-1">Steps {reportingStepNumbers[0]}–{reportingStepNumbers[1]} — Researcher Checklist</h2>
               <p className="text-gray-500 text-xs">Confirm each item. You can optionally request review and complete when ready.</p>
             </div>
             <div className="space-y-3">
               {[
-                { key: 'flowAccurate',      label: `PRISMA flow diagram is accurate — ${flow.included} studies included, numbers consistent` },
+                { key: 'flowAccurate',      label: isRCT
+                    ? `Planned CONSORT flow is consistent — ${rctFlow.randomised} participants to be randomised, matches Step 6 sample size`
+                    : isCohort
+                    ? `STROBE flow diagram is accurate — ${cohortEnrolledTotal} participants enrolled, numbers consistent`
+                    : `${checklistShortLabel} flow diagram is accurate — ${flow.included} studies included, numbers consistent` },
                 { key: 'manuscriptDone',    label: `All ${completedSections.length} required manuscript sections are complete and accurate` },
-                { key: 'checklistComplete', label: `${checkedPrismaCount}/27 PRISMA 2020 checklist items are addressed in the manuscript` },
+                { key: 'checklistComplete', label: `${checkedPrismaCount}/${checklistTotal} ${checklistName} checklist items are addressed in the manuscript` },
                 { key: 'coverLetterReady',  label: `Cover letter is drafted and addresses ${targetJournal || 'the target journal'}` },
                 { key: 'readyToSubmit',     label: 'I confirm the flow diagram and manuscript are complete and ready for final packaging' },
               ].map(item => (
@@ -604,7 +1136,7 @@ Yours sincerely,
             'bg-red-950/40 border-red-800'
           }`}>
             <div className="flex items-center justify-between">
-              <p className="text-sm font-medium text-white">Claude Review — Steps 11–12</p>
+              <p className="text-sm font-medium text-white">Claude Review — Steps {reportingStepNumbers[0]}–{reportingStepNumbers[1]}</p>
               <span className={`text-xs font-bold px-3 py-1 rounded-full ${
                 reviewResult.verdict === 'APPROVED'   ? 'bg-green-800 text-green-200' :
                 reviewResult.verdict === 'NEEDS WORK' ? 'bg-yellow-800 text-yellow-200' :
@@ -628,15 +1160,15 @@ Yours sincerely,
             </button>
             <button onClick={confirmComplete}
               className="flex-1 bg-green-600 hover:bg-green-500 text-white text-sm font-medium py-3 rounded-xl transition">
-              ✓ Verify &amp; Complete Steps 11–12
+              ✓ Verify &amp; Complete Step {activeStepNumber}
             </button>
           </div>
         )}
 
         {!hasMinData && (
           <p className="text-yellow-400 text-xs">
-            ⚠ Complete a consistent flow diagram (≥1 study included), at least 5 manuscript sections,
-            and ≥20 PRISMA checklist items, then confirm the checklist to continue.
+            ⚠ Complete a consistent {isRCT ? 'planned flow diagram (≥1 participant to be randomised)' : isCohort ? 'flow diagram (≥1 participant enrolled)' : 'flow diagram (≥1 study included)'},
+            at least 5 manuscript sections, and ≥20 {checklistShortLabel} checklist items, then confirm the checklist to continue.
           </p>
         )}
 

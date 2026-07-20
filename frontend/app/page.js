@@ -1,5 +1,5 @@
 'use client'
-import { getStepCount } from './lib/stepRegistry'
+import { getStepCount, getStepsForType } from './lib/stepRegistry'
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import {
@@ -8,6 +8,7 @@ import {
   deleteResearch,
   isTitleTaken,
 } from './lib/researchStore'
+import { API_BASE } from './lib/apiBase'
 
 // ── Helpers ───────────────────────────────────────────────────
 function formatDate(ts) {
@@ -16,7 +17,15 @@ function formatDate(ts) {
   })
 }
 
-function stepLabel(n) {
+// Systematic Review label map — unchanged from the original, kept exactly
+// as-is so existing Systematic Review research is unaffected. Every other
+// research type reads its real per-type label from stepRegistry.js instead
+// (e.g. an RCT's step 2 is "Trial registration...", not "PROSPERO Registration").
+function stepLabel(n, researchTypeKey) {
+  if (researchTypeKey && researchTypeKey !== 'SYSTEMATIC_REVIEW') {
+    const step = getStepsForType(researchTypeKey).find(s => s.number === n)
+    if (step) return step.label
+  }
   const labels = {
     1: 'Dialogue & Keywords',
     2: 'PROSPERO Registration',
@@ -104,7 +113,7 @@ export default function Home() {
 
     // Start the dialogue on the API
     try {
-      const res = await fetch('http://localhost:8000/dialogue/start', {
+      const res = await fetch(`${API_BASE}/dialogue/start`, {
         method:  'POST',
         headers: { 'Content-Type': 'application/json' },
         body:    JSON.stringify({
@@ -164,6 +173,10 @@ export default function Home() {
   const handleDelete = () => {
     if (!deleteTarget) return
     deleteResearch(deleteTarget.id)
+    // Deleting a research means starting clean — clear all in-progress session
+    // state too, not just the permanent record, so nothing leaks into the next
+    // research (sessionStorage isn't namespaced per-research like localStorage is).
+    sessionStorage.clear()
     setResearches(getAllResearches())
     setDeleteTarget(null)
   }
@@ -178,7 +191,7 @@ export default function Home() {
   const lastCompletedLabel = (research) => {
     if (research.completedSteps.length === 0) return 'Not started'
     const last = Math.max(...research.completedSteps)
-    return `Last completed: ${stepLabel(last)}`
+    return `Last completed: ${stepLabel(last, research.researchTypeKey)}`
   }
 
   return (
@@ -253,7 +266,7 @@ export default function Home() {
                       return (
                         <div
                           key={stepNum}
-                          title={stepLabel(stepNum)}
+                          title={stepLabel(stepNum, r.researchTypeKey)}
                           className={`w-2 h-2 rounded-full transition-all ${
                             completed ? 'bg-green-500' :
                             current   ? 'bg-blue-400'  :
