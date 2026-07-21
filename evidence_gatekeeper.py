@@ -599,14 +599,23 @@ def run_evidence_gatekeeper(summary: Dict, audit: Dict) -> Dict:
     # chunked to a safe size per call. classify_paper_relevance's own
     # max_tokens budget caps out at 4000 once a single call passes ~95
     # papers; beyond that, a large `papers` list (now up to several hundred
-    # at 50/database across multiple databases) risks the model's JSON
+    # at 100/database across multiple databases) risks the model's JSON
     # response getting cut off mid-array, silently failing the whole batch.
     # 40 papers/chunk keeps every call comfortably under that ceiling.
+    #
+    # Chunks run concurrently (same bounded-pool pattern as CrossRef
+    # verification above) rather than one-at-a-time: at 100 papers/database,
+    # a well-studied topic can produce 500+ papers -> 12+ chunks, and each
+    # chunk is its own LLM call. Run serially, that exceeded this endpoint's
+    # request timeout outright (confirmed live: a 611-paper run timed out
+    # with no result at all instead of a clean error). pool.map preserves
+    # chunk order, so the flattened result still lines up with `papers`.
     print(f"\n🎯 Classifying topical relevance of {len(papers)} paper(s)...")
     CHUNK_SIZE = 40
-    relevance = []
-    for i in range(0, len(papers), CHUNK_SIZE):
-        relevance.extend(classify_paper_relevance(papers[i:i + CHUNK_SIZE], summary))
+    chunks = [papers[i:i + CHUNK_SIZE] for i in range(0, len(papers), CHUNK_SIZE)]
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        chunk_results = list(pool.map(lambda c: classify_paper_relevance(c, summary), chunks))
+    relevance = [r for chunk in chunk_results for r in chunk]
     for vp, r in zip(verified_papers, relevance):
         vp["domain_relevant"]  = r["relevant"]
         vp["stance"]           = r["stance"]
