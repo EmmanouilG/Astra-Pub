@@ -285,7 +285,7 @@ async def search_preview(req: PaperPreviewRequest):
     loop = asyncio.get_event_loop()
     try:
         papers, failed_databases = await asyncio.wait_for(
-            loop.run_in_executor(executor, search_databases, req.keywords, req.databases, 50),
+            loop.run_in_executor(executor, search_databases, req.keywords, req.databases, 100),
             timeout=60.0
         )
         return {"papers": papers, "failed_databases": failed_databases}

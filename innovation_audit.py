@@ -377,7 +377,7 @@ def run_innovation_audit(summary: Dict, selected_databases: List[str] = None) ->
     print(f"  Selected databases: {', '.join(selected_databases)}")
 
     # Search ALL selected databases using the unified function
-    unique_papers, failed_databases = search_databases(keywords, selected_databases, max_results_per_db=50)
+    unique_papers, failed_databases = search_databases(keywords, selected_databases, max_results_per_db=100)
 
     # Print breakdown by source
     print(f"\n\U0001f4ca Total unique papers found: {len(unique_papers)}")
