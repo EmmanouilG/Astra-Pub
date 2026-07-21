@@ -207,6 +207,24 @@ def search_semantic_scholar(keywords: List[str], max_results: int = 5) -> List[D
 # STEP 3: INNOVATION ANALYSIS — Claude evaluates results
 # ============================================================
 
+def _rank_by_keyword_overlap(papers: List[Dict], summary: Dict) -> List[Dict]:
+    """Cheap, deterministic pre-filter: score each paper by how many of the
+    research's own title/keyword tokens appear in its title+abstract, so a
+    truncated LLM sample favors likely near-duplicates over raw database
+    order (which reflects nothing about relevance)."""
+    terms = set()
+    for kw in summary.get("keywords", []) or []:
+        terms.update(kw.lower().split())
+    terms.update((summary.get("title") or "").lower().split())
+    terms = {t.strip(".,:;()") for t in terms if len(t.strip(".,:;()")) > 3}
+
+    def score(p: Dict) -> int:
+        text = f"{p.get('title', '')} {p.get('abstract', '')}".lower()
+        return sum(1 for t in terms if t in text)
+
+    return sorted(papers, key=score, reverse=True)
+
+
 def analyse_innovation(summary: Dict, papers: List[Dict]) -> Dict:
     """
     Uses Claude to analyse search results and calculate innovation score.
@@ -228,9 +246,22 @@ def analyse_innovation(summary: Dict, papers: List[Dict]) -> Dict:
             "error":              "No search results returned."
         }
 
-    # Build paper summaries for Claude (truncated for token efficiency)
+    # Build paper summaries for Claude (truncated for token efficiency).
+    # Previously this always took the first 8 papers in raw database-search
+    # order, which silently produced a "highly novel" score whenever the
+    # actual near-duplicate studies happened to land past position 8 in that
+    # order — they're real papers, findable by the full-scan Evidence
+    # Gatekeeper later, but the headline score never saw them, so the two
+    # could flatly contradict each other on the same research. Now: papers
+    # are ranked by keyword overlap with the research's own title/keywords
+    # first, so duplicates (which by definition share the most vocabulary)
+    # are what gets prioritised into the sample once there are more than
+    # SAMPLE_SIZE papers to choose from.
+    SAMPLE_SIZE = 40
+    sample_papers = papers if len(papers) <= SAMPLE_SIZE else _rank_by_keyword_overlap(papers, summary)[:SAMPLE_SIZE]
+
     paper_summaries = []
-    for i, p in enumerate(papers[:8], 1):
+    for i, p in enumerate(sample_papers, 1):
         abstract_preview = p.get("abstract", "")[:300]
         paper_summaries.append(
             f"{i}. [{p['source']}] {p['year']} — {p['title']}\n   {abstract_preview}"
