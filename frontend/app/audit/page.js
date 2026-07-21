@@ -87,6 +87,7 @@ export default function Audit() {
   const [downloading, setDownloading] = useState(false) // Excel download in flight
   const [viewData, setViewData] = useState(null)
   const [retrying, setRetrying] = useState(null) // dbId currently being retried, or null
+  const [showLessRelevant, setShowLessRelevant] = useState(false) // collapsed by default
 
   const router = useRouter()
   const hasRun = useRef(false)
@@ -308,19 +309,24 @@ export default function Audit() {
       const data = await res.json()
       setGatekeeper(data)
 
-      // Carry the per-paper relevance judgment back onto audit._raw_papers
-      // (same index alignment citation_export.py relies on) so the paper
-      // picker on database-selector.js — which reads _raw_papers, not the
-      // gatekeeper result — can show the same "likely off-topic" signal
-      // instead of researchers picking blind. Reuses the classification
-      // that already ran; no extra AI call.
+      // Carry the per-paper relevance judgment (and now stance) back onto
+      // audit._raw_papers (same index alignment citation_export.py relies
+      // on) so the paper picker on database-selector.js — which reads
+      // _raw_papers, not the gatekeeper result — can show the same
+      // "likely off-topic" signal instead of researchers picking blind,
+      // and so the matched/less-relevant list below can render straight
+      // from _raw_papers (it already has `source`, which pv.papers doesn't).
+      // Reuses the classification that already ran; no extra AI call.
       const verifiedPapers = data?.paper_verification?.papers || []
       const updatedAudit = {
         ...audit,
         _raw_papers: (audit._raw_papers || []).map((p, i) => ({
           ...p,
           domain_relevant:  verifiedPapers[i]?.domain_relevant,
+          stance:           verifiedPapers[i]?.stance,
           relevance_reason: verifiedPapers[i]?.relevance_reason,
+          verified:         verifiedPapers[i]?.verified,
+          doi:              verifiedPapers[i]?.doi,
         })),
       }
       setAudit(updatedAudit)
@@ -461,6 +467,25 @@ export default function Audit() {
   const gkTotal = pv?.total_papers ?? 0
   const gkUnverified = pv?.unverified ?? 0
   const gkRate = pv?.verification_rate ?? '—'
+
+  // Matched (relevant) papers first, grouped by stance, then everything
+  // else — same ordering as citation_export.py's Excel, but rendered live
+  // here instead of requiring a download. Reads from audit._raw_papers
+  // (not pv.papers) since that's where `source` lives after the merge in
+  // runGatekeeper() above.
+  const STANCE_PRIORITY = { Completed: 0, Supports: 1, Contrasts: 2, Mentions: 3 }
+  const STANCE_STYLE = {
+    Completed: 'bg-purple-950 text-purple-300 border-purple-700',
+    Supports:  'bg-green-950 text-green-300 border-green-700',
+    Contrasts: 'bg-orange-950 text-orange-300 border-orange-700',
+    Mentions:  'bg-gray-800 text-gray-400 border-gray-700',
+  }
+  const classifiedPapers = gatekeeper ? (audit?._raw_papers || []) : []
+  const matchedPapers = classifiedPapers
+    .filter(p => p.domain_relevant === true)
+    .slice()
+    .sort((a, b) => (STANCE_PRIORITY[a.stance] ?? 4) - (STANCE_PRIORITY[b.stance] ?? 4))
+  const lessRelevantPapers = classifiedPapers.filter(p => p.domain_relevant !== true)
 
   return (
     <main className="min-h-screen bg-gray-950 text-white px-4 py-10">
@@ -635,6 +660,72 @@ export default function Audit() {
                   than presented as confirmed.
                 </p>
               </div>
+
+              {/* Matched papers — same ordering as the Excel export, shown
+                  live here so a researcher doesn't have to download the
+                  file just to see what actually matched. */}
+              {matchedPapers.length > 0 && (
+                <div className="bg-gray-950 border border-gray-800 rounded-xl p-5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm text-gray-400">Matched papers</span>
+                    <span className="text-sm font-medium text-white">{matchedPapers.length}</span>
+                  </div>
+                  <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
+                    {matchedPapers.map((p, i) => (
+                      <div key={i} className="bg-gray-900 border border-gray-800 rounded-lg p-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <p className="text-sm text-white leading-snug">{p.title}</p>
+                          {p.stance && (
+                            <span className={`shrink-0 text-[10px] font-medium px-2 py-0.5 rounded-full border ${STANCE_STYLE[p.stance] || STANCE_STYLE.Mentions}`}>
+                              {p.stance}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 mt-1.5 text-[11px] text-gray-500">
+                          <span>{p.source || 'N/A'}</span>
+                          <span>·</span>
+                          <span>{p.year || 'N/A'}</span>
+                          {p.verified === false && <span className="text-yellow-500">· unverified</span>}
+                        </div>
+                        {p.relevance_reason && (
+                          <p className="text-xs text-gray-500 mt-1 italic">{p.relevance_reason}</p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Less relevant papers — collapsed by default, not deleted,
+                  not mixed in with the matched list above. */}
+              {lessRelevantPapers.length > 0 && (
+                <div className="bg-gray-950 border border-gray-800 rounded-xl overflow-hidden">
+                  <button
+                    onClick={() => setShowLessRelevant(v => !v)}
+                    className="w-full flex items-center justify-between p-4 text-sm text-gray-400 hover:text-white transition"
+                  >
+                    <span>Less relevant ({lessRelevantPapers.length})</span>
+                    <span className="text-xs">{showLessRelevant ? '▲ Hide' : '▼ Show'}</span>
+                  </button>
+                  {showLessRelevant && (
+                    <div className="px-4 pb-4 space-y-2 max-h-80 overflow-y-auto">
+                      {lessRelevantPapers.map((p, i) => (
+                        <div key={i} className="bg-gray-900 border border-gray-800 rounded-lg p-3">
+                          <p className="text-sm text-gray-300 leading-snug">{p.title}</p>
+                          <div className="flex items-center gap-2 mt-1.5 text-[11px] text-gray-500">
+                            <span>{p.source || 'N/A'}</span>
+                            <span>·</span>
+                            <span>{p.year || 'N/A'}</span>
+                          </div>
+                          {p.relevance_reason && (
+                            <p className="text-xs text-gray-600 mt-1 italic">{p.relevance_reason}</p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Download button */}
               <button

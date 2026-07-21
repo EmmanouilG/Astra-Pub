@@ -5,7 +5,14 @@ Evidence Gatekeeper audit trail (Objective 2 deliverable).
 
 Columns:
     #, Title, Authors, Journal, Year, DOI, Source Database,
-    Domain Match, Verified, Verification Method
+    Domain Match, Stance, Verified, Verification Method
+
+Rows are ordered Matched papers first (grouped by stance: Completed >
+Supports > Contrasts > Mentions, the Citation Stance Layer from the thesis
+contract's Objective 2), then a clearly labelled "LESS RELEVANT" section
+break, then the Other-domain papers — so a researcher sees the papers that
+actually matter first, without the less-relevant ones being hidden or
+discarded.
 
 The workbook is self-documenting: a small header block records the
 research title, generation timestamp, and verification rate so an
@@ -33,9 +40,15 @@ COLUMNS = [
     "DOI",
     "Source Database",
     "Domain Match",
+    "Stance",
     "Verified",
     "Verification Method",
 ]
+
+# Sort order within the "matched" group — Completed (an existing study doing
+# essentially the same thing) matters most for the innovation score, down to
+# Mentions (weakest signal: references the topic without testing it).
+_STANCE_ORDER = {"Completed": 0, "Supports": 1, "Contrasts": 2, "Mentions": 3, "": 4}
 
 
 def _source_list(audit_trail: Dict) -> List[str]:
@@ -124,7 +137,7 @@ def build_citations_workbook(
     ws["A4"] = "Citations verified against CrossRef (DOI / title). 'Source Database' is where the record was found."
     ws["A4"].font = meta_font
 
-    ws["A5"] = "'Domain Match' shows whether the AI judged THIS PAPER (its own title/abstract) topically relevant to the research question; 'Other domain' rows are kept for full visibility but excluded from the Innovation Score."
+    ws["A5"] = "'Domain Match' shows whether the AI judged THIS PAPER (its own title/abstract) topically relevant to the research question; 'Other domain' rows are kept for full visibility but excluded from the Innovation Score. 'Stance' (matched papers only) shows how the paper actually references the idea — Completed (an existing study doing essentially the same thing), Supports, Contrasts, or Mentions."
     ws["A5"].font = meta_font
 
     # ---- Table header (row 7) ----
@@ -136,18 +149,14 @@ def build_citations_workbook(
         cell.border = border
         cell.alignment = Alignment(vertical="center", horizontal="center", wrap_text=True)
 
-    # ---- Data rows ----
-    row = header_row + 1
+    # ---- Build row info for every paper first, so it can be sorted before
+    # rendering: matched (relevant) papers first — grouped by stance — then
+    # a "LESS RELEVANT" section break, then the other-domain papers. Nothing
+    # is dropped, just reordered for a researcher to see what matters first.
+    row_infos = []
     for i, p in enumerate(papers, start=1):
-        title    = p.get("title", "N/A")
-        authors  = ", ".join(p.get("authors", [])) if p.get("authors") else "N/A"
-        journal  = p.get("journal", "N/A")
-        year     = p.get("year", "N/A")
-        doi      = p.get("doi", "N/A")
-        verified = "Yes" if p.get("verified") else "No"
-        method   = p.get("method", "N/A")
         # i is 1-based; the positional source list is 0-based
-        source   = source_by_index[i - 1] if (i - 1) < len(source_by_index) else "N/A"
+        source = source_by_index[i - 1] if (i - 1) < len(source_by_index) else "N/A"
 
         # Prefer the genuine per-paper relevance judgment (evidence_gatekeeper.py's
         # classify_paper_relevance — based on this paper's own title/abstract).
@@ -162,7 +171,48 @@ def build_citations_workbook(
         else:
             domain_match = "N/A"
 
-        values = [i, title, authors, journal, year, doi, source, domain_match, verified, method]
+        stance = p.get("stance", "") if domain_match == "Relevant" else ""
+
+        row_infos.append({
+            "paper": p,
+            "source": source,
+            "domain_match": domain_match,
+            "stance": stance,
+        })
+
+    # Matched first (relevant sorts before not-relevant/unknown), then by
+    # stance priority within the matched group. Python's sort is stable, so
+    # papers already tied on both keys keep their original search order.
+    row_infos.sort(key=lambda ri: (
+        0 if ri["domain_match"] == "Relevant" else 1,
+        _STANCE_ORDER.get(ri["stance"], 4),
+    ))
+
+    # ---- Data rows ----
+    row = header_row + 1
+    less_relevant_header_written = False
+    for i, ri in enumerate(row_infos, start=1):
+        p, source, domain_match, stance = ri["paper"], ri["source"], ri["domain_match"], ri["stance"]
+
+        # Section break: the first time we hit a non-"Relevant" row, insert a
+        # clearly labelled divider so the less-relevant papers are visibly
+        # separated, not silently mixed in.
+        if domain_match != "Relevant" and not less_relevant_header_written:
+            less_relevant_header_written = True
+            ws.cell(row=row, column=1, value="LESS RELEVANT").font = Font(bold=True, color="8C6D00")
+            ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=len(COLUMNS))
+            ws.cell(row=row, column=1).fill = PatternFill("solid", fgColor="FFF2CC")
+            row += 1
+
+        title    = p.get("title", "N/A")
+        authors  = ", ".join(p.get("authors", [])) if p.get("authors") else "N/A"
+        journal  = p.get("journal", "N/A")
+        year     = p.get("year", "N/A")
+        doi      = p.get("doi", "N/A")
+        verified = "Yes" if p.get("verified") else "No"
+        method   = p.get("method", "N/A")
+
+        values = [i, title, authors, journal, year, doi, source, domain_match, stance or "N/A", verified, method]
         for col_idx, val in enumerate(values, start=1):
             cell = ws.cell(row=row, column=col_idx, value=val)
             cell.border = border
@@ -176,7 +226,7 @@ def build_citations_workbook(
         row += 1
 
     # ---- Column widths ----
-    widths = [5, 50, 28, 28, 8, 26, 18, 14, 10, 18]
+    widths = [5, 50, 28, 28, 8, 26, 18, 14, 12, 10, 18]
     for col_idx, w in enumerate(widths, start=1):
         ws.column_dimensions[get_column_letter(col_idx)].width = w
 
@@ -238,6 +288,7 @@ if __name__ == "__main__":
                     "title": "Mediterranean diet and CVD outcomes",
                     "authors": ["Smith", "Jones"],
                     "journal": "Journal of Nutrition", "year": "2024",
+                    "domain_relevant": True, "stance": "Completed",
                 },
                 {
                     "verified": True, "method": "Title search",
@@ -245,6 +296,7 @@ if __name__ == "__main__":
                     "title": "Olive oil RCT on blood pressure",
                     "authors": ["Garcia"],
                     "journal": "Hypertension", "year": "2023",
+                    "domain_relevant": True, "stance": "Supports",
                 },
                 {
                     "verified": False, "method": "N/A",
@@ -252,6 +304,7 @@ if __name__ == "__main__":
                     "title": "A made-up unverifiable paper",
                     "authors": [],
                     "journal": "N/A", "year": "N/A",
+                    "domain_relevant": False, "stance": "",
                 },
             ],
         },

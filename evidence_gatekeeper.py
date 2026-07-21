@@ -241,59 +241,96 @@ Return ONLY valid JSON:
 # in a single batched call rather than one call per paper.)
 # ============================================================
 
+STANCE_CATEGORIES = ("Completed", "Supports", "Contrasts", "Mentions")
+
+
 def classify_paper_relevance(papers: List[Dict], summary: Dict) -> List[Dict]:
     """
-    Judges each paper's own topical relevance to the research question,
-    based on its title/abstract — not which database it was found in.
+    Judges each paper's own topical relevance AND stance toward the research
+    question, based on its title/abstract — not which database it was found
+    in. Grounded in the FULL gathered research context (title, description,
+    goal, keywords) rather than title/goal alone, so the judgment reflects
+    everything the researcher actually said, not a thin slice of it.
+
+    Stance (only meaningful when relevant=true) answers "how does this paper
+    actually reference the idea", not just "is it on-topic":
+      - Completed — an already-completed study doing essentially the same
+        thing (most relevant to the innovation score specifically)
+      - Supports  — findings back up the research idea/hypothesis
+      - Contrasts — findings contradict or complicate it
+      - Mentions  — references the topic but doesn't directly test it
 
     Returns a list index-aligned with `papers`, each item:
-        {"relevant": bool, "reason": "short phrase"}
-    On any failure (bad JSON, length mismatch, API error), every paper
-    falls back to {"relevant": None, "reason": "Classification failed"} —
-    callers should treat None as "unknown", not "irrelevant".
+        {"relevant": bool, "stance": "Completed"|"Supports"|"Contrasts"|"Mentions"|"", "reason": "short phrase"}
+    On any failure (bad JSON, length mismatch, API error), every paper falls
+    back to {"relevant": None, "stance": "", "reason": "Classification failed"}
+    — callers should treat None as "unknown", not "irrelevant".
     """
     if not papers:
         return []
 
-    title = summary.get("title", "N/A")
-    goal  = summary.get("goal", "N/A")
+    title       = summary.get("title", "N/A")
+    description = summary.get("description", "N/A")
+    goal        = summary.get("goal", "N/A")
+    keywords    = ", ".join(summary.get("keywords", []) or []) or "N/A"
 
     paper_list = "\n".join([
         f"{i}. {p.get('title', 'N/A')} — {(p.get('abstract') or 'N/A')[:200]}"
         for i, p in enumerate(papers, 1)
     ])
 
-    prompt = f"""You are Astra-Pub Evidence Gatekeeper, judging topical relevance.
+    prompt = f"""You are Astra-Pub Evidence Gatekeeper, judging topical relevance and stance.
 
-Research Title: {title}
-Research Goal: {goal}
+Research Title      : {title}
+Research Description: {description}
+Research Goal        : {goal}
+Research Keywords    : {keywords}
 
-For EACH numbered paper below, judge whether it is topically relevant to
-THIS SPECIFIC research question — based on its own title and abstract, not
-which database it happened to be found in. A paper can be relevant
-regardless of source database, and irrelevant regardless of source database.
+For EACH numbered paper below, using ONLY its own title and abstract as
+written (do not paraphrase or invent connections that aren't actually
+there), judge against the FULL research context above:
+
+1. relevant — is this paper topically relevant to THIS SPECIFIC research
+   question? Judge the paper's own content, not which database it was
+   found in. A paper can be relevant regardless of source database, and
+   irrelevant regardless of source database.
+2. stance — ONLY if relevant is true, classify how the paper actually
+   references the idea (pick exactly one): "Completed" (an already-
+   completed study doing essentially the same thing), "Supports" (findings
+   back up the research idea), "Contrasts" (findings contradict or
+   complicate it), or "Mentions" (references the topic but doesn't
+   directly test/support/contrast it). If relevant is false, stance must
+   be an empty string "".
 
 Papers:
 {paper_list}
 
 Return ONLY a valid JSON array with exactly {len(papers)} objects, one per
 paper in the same order, no other text:
-[{{"relevant": true, "reason": "one short phrase"}}, ...]
+[{{"relevant": true, "stance": "Supports", "reason": "one short phrase"}}, ...]
 """
     try:
-        raw = call_llm(prompt, max_tokens=min(4000, 200 + len(papers) * 40))
+        raw = call_llm(prompt, max_tokens=min(4000, 250 + len(papers) * 50))
         json_match = re.search(r'\[.*\]', raw, re.DOTALL)
         if json_match:
             results = json.loads(json_match.group())
             if len(results) == len(papers):
-                return [
-                    {"relevant": bool(r.get("relevant")), "reason": str(r.get("reason", ""))[:150]}
-                    for r in results
-                ]
+                out = []
+                for r in results:
+                    relevant = bool(r.get("relevant"))
+                    stance = str(r.get("stance", "") or "")
+                    if stance not in STANCE_CATEGORIES:
+                        stance = ""
+                    out.append({
+                        "relevant": relevant,
+                        "stance": stance if relevant else "",
+                        "reason": str(r.get("reason", ""))[:150],
+                    })
+                return out
     except Exception:
         pass
 
-    return [{"relevant": None, "reason": "Classification failed"} for _ in papers]
+    return [{"relevant": None, "stance": "", "reason": "Classification failed"} for _ in papers]
 
 
 # ============================================================
@@ -572,6 +609,7 @@ def run_evidence_gatekeeper(summary: Dict, audit: Dict) -> Dict:
         relevance.extend(classify_paper_relevance(papers[i:i + CHUNK_SIZE], summary))
     for vp, r in zip(verified_papers, relevance):
         vp["domain_relevant"]  = r["relevant"]
+        vp["stance"]           = r["stance"]
         vp["relevance_reason"] = r["reason"]
     relevant_count = sum(1 for r in relevance if r["relevant"] is True)
     print(f"  ✅ Relevant: {relevant_count}/{len(relevance)} papers")
