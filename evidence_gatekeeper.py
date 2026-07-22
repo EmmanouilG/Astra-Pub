@@ -628,18 +628,33 @@ def run_evidence_gatekeeper(summary: Dict, audit: Dict) -> Dict:
     # succeeded locally, pointing at the smaller container's resource
     # ceiling rather than a logic bug). 4 still gives a real speedup over
     # serial while keeping peak concurrent memory well below what 8 needed.
+    #
+    # Papers coming from run_innovation_audit's search step are already
+    # classified there (domain_relevant is not None) -- reused as-is here
+    # instead of paying for a second, possibly-inconsistent LLM pass over
+    # the same paper. Only papers still missing the field (older saved
+    # audits, or /gatekeeper/run called without going through that search
+    # path) get classified in this step, same as before this existed.
     print(f"\n🎯 Classifying topical relevance of {len(papers)} paper(s)...")
-    CHUNK_SIZE = 40
-    chunks = [papers[i:i + CHUNK_SIZE] for i in range(0, len(papers), CHUNK_SIZE)]
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        chunk_results = list(pool.map(lambda c: classify_paper_relevance(c, summary), chunks))
-    relevance = [r for chunk in chunk_results for r in chunk]
-    for vp, r in zip(verified_papers, relevance):
-        vp["domain_relevant"]  = r["relevant"]
-        vp["stance"]           = r["stance"]
-        vp["relevance_reason"] = r["reason"]
-    relevant_count = sum(1 for r in relevance if r["relevant"] is True)
-    print(f"  ✅ Relevant: {relevant_count}/{len(relevance)} papers")
+    to_classify = [p for p in papers if p.get("domain_relevant") is None]
+    if to_classify:
+        CHUNK_SIZE = 40
+        chunks = [to_classify[i:i + CHUNK_SIZE] for i in range(0, len(to_classify), CHUNK_SIZE)]
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            chunk_results = list(pool.map(lambda c: classify_paper_relevance(c, summary), chunks))
+        fresh_relevance = [r for chunk in chunk_results for r in chunk]
+        for p, r in zip(to_classify, fresh_relevance):
+            p["domain_relevant"]  = r["relevant"]
+            p["stance"]           = r["stance"]
+            p["relevance_reason"] = r["reason"]
+    print(f"  ℹ️  Already classified upstream: {len(papers) - len(to_classify)} | Classified now: {len(to_classify)}")
+
+    for vp, p in zip(verified_papers, papers):
+        vp["domain_relevant"]  = p.get("domain_relevant")
+        vp["stance"]           = p.get("stance", "")
+        vp["relevance_reason"] = p.get("relevance_reason", "")
+    relevant_count = sum(1 for p in papers if p.get("domain_relevant") is True)
+    print(f"  ✅ Relevant: {relevant_count}/{len(papers)} papers")
 
     # Step 2: Verify innovation fields
     print(f"\n💡 Verifying {len(fields)} innovation field(s)...")

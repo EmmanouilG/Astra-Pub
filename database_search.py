@@ -563,25 +563,35 @@ def search_databases(keywords, selected_databases, max_results_per_db=10):
                 cleaned = re.sub(r'\s+', ' ', cleaned).strip()
                 p[field] = html.unescape(cleaned)
 
-    # Deduplicate. DOI is the strong, authoritative signal — a real DOI
-    # uniquely identifies one paper, so two records with the SAME doi are
-    # always the same paper, and two records with DIFFERENT dois are always
-    # different papers, however similar their titles look (a title alone is
-    # not safe proof: unrelated papers can share generic or reused titles,
-    # e.g. a correction/erratum or a coincidentally similar study name).
-    # Title matching is only the fallback for records where at least one
-    # side has no DOI to check — the common case for arXiv/ERIC and some
-    # older records — normalized to strip trailing periods (not just
-    # whitespace) because sources disagree here: Europe PMC's own parser
-    # above does `.rstrip(".")` on titles, PubMed's doesn't, so the same
-    # paper from two databases produced "...vagus nerve." vs "...vagus
-    # nerve", which a plain .strip() doesn't catch (confirmed live: same
-    # DOI, same paper, counted twice in a real run before this fix).
-    #
-    # When a duplicate is confirmed, it's merged rather than silently
-    # dropped: the kept record's own `source` is untouched (other code
-    # keys off it, e.g. domain-relevance lookups), but the other source(s)
-    # it was also found in are recorded in `also_found_in` for display.
+    return dedupe_papers(all_papers), failed_databases
+
+
+def dedupe_papers(all_papers):
+    """Deduplicate a list of paper dicts. Standalone so callers who merge
+    results from more than one search pass (e.g. several keyword-angle
+    queries against the same databases) can dedupe the combined set the
+    same way search_databases() dedupes a single pass.
+
+    DOI is the strong, authoritative signal — a real DOI uniquely
+    identifies one paper, so two records with the SAME doi are always the
+    same paper, and two records with DIFFERENT dois are always different
+    papers, however similar their titles look (a title alone is not safe
+    proof: unrelated papers can share generic or reused titles, e.g. a
+    correction/erratum or a coincidentally similar study name). Title
+    matching is only the fallback for records where at least one side has
+    no DOI to check — the common case for arXiv/ERIC and some older
+    records — normalized to strip trailing periods (not just whitespace)
+    because sources disagree here: search_europe_pmc() above does
+    `.rstrip(".")` on titles, search_pubmed() doesn't, so the same paper
+    from two databases produced "...vagus nerve." vs "...vagus nerve",
+    which a plain .strip() doesn't catch (confirmed live: same DOI, same
+    paper, counted twice in a real run before this fix).
+
+    When a duplicate is confirmed, it's merged rather than silently
+    dropped: the kept record's own `source` is untouched (other code keys
+    off it, e.g. domain-relevance lookups), but the other source(s) it was
+    also found in are recorded in `also_found_in` for display.
+    """
     def _norm_doi(doi):
         d = (doi or "").strip().lower()
         if not d or d == "n/a":
@@ -631,4 +641,4 @@ def search_databases(keywords, selected_databases, max_results_per_db=10):
             seen_doi[doi_key] = idx
         seen_title.setdefault(title_key, []).append(idx)
 
-    return unique, failed_databases
+    return unique

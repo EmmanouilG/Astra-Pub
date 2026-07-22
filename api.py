@@ -223,8 +223,13 @@ async def audit_run(req: AuditRequest):
     loop = asyncio.get_event_loop()
     try:
         result = await asyncio.wait_for(
+            # 120s -> 180s: the search now runs several Claude-expanded
+            # keyword angles (parallelized) plus a relevance-classification
+            # pass over every result, not one raw query -- confirmed live,
+            # a 5-database run already used 93s of the old 120s budget
+            # before that work existed.
             loop.run_in_executor(executor, run_innovation_audit, req.summary, req.databases),
-            timeout=120.0
+            timeout=180.0
         )
         return result
     except asyncio.TimeoutError:

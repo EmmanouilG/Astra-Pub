@@ -3,8 +3,10 @@ import re
 import time
 import requests
 from typing import Dict, List
+from concurrent.futures import ThreadPoolExecutor
 from llm_client import call_llm
-from database_search import search_databases
+from database_search import search_databases, dedupe_papers
+from evidence_gatekeeper import classify_paper_relevance
 
 # ============================================================
 # ASTRA-PUB: INNOVATION AUDIT — Phase 2
@@ -345,6 +347,73 @@ Return ONLY valid JSON:
     }
 
 
+def _expand_search_angles(summary: Dict, max_angles: int = 4) -> List[List[str]]:
+    """Uses Claude to generate several distinct keyword-phrase angles for
+    the same research topic — different terminology, synonyms, and framings
+    a real paper on this topic might use — so the search isn't limited to
+    one fixed phrasing of the keywords the dialogue step extracted. The
+    original keywords are always included as the first angle; on any
+    failure, they're the only angle returned, so search still works exactly
+    as before this existed.
+    """
+    keywords = summary.get("keywords", []) or []
+    angles = [keywords] if keywords else []
+
+    prompt = f"""You are helping search academic databases as thoroughly as possible for an existing research idea.
+
+RESEARCH IDEA:
+Title      : {summary.get('title')}
+Description: {summary.get('description')}
+Goal       : {summary.get('goal')}
+Keywords   : {', '.join(keywords)}
+
+Generate up to {max_angles - 1} ADDITIONAL distinct search-keyword angles for this exact same research idea — different terminology, synonyms, abbreviations, or framings that a real paper on this topic might use in its own title/abstract. Do NOT invent a different topic; every angle must still be searching for the SAME idea above.
+
+Return ONLY valid JSON, a list of lists of short keyword phrases:
+[["phrase one", "phrase two"], ["alternate phrase", "another phrase"]]
+"""
+
+    try:
+        raw = call_llm(prompt, max_tokens=500)
+        cleaned = raw.strip()
+        if cleaned.startswith("```"):
+            cleaned = re.sub(r'^```[a-zA-Z]*\n?', '', cleaned)
+            cleaned = re.sub(r'\n?```$', '', cleaned.strip())
+        match = re.search(r'\[.*\]', cleaned, re.DOTALL)
+        if match:
+            extra_angles = json.loads(match.group())
+            for angle in extra_angles:
+                if isinstance(angle, list) and angle:
+                    angles.append([str(k) for k in angle])
+    except Exception as e:
+        print(f"  ⚠️  Search-angle expansion failed, using original keywords only: {e}")
+
+    return angles[:max_angles] if angles else [keywords]
+
+
+def _classify_and_annotate(papers: List[Dict], summary: Dict) -> None:
+    """Runs the Gatekeeper's own per-paper relevance/stance classifier over
+    `papers` and annotates each dict in place with domain_relevant/stance/
+    relevance_reason — computed once here, at search time, so the Databases
+    tab already shows matched-vs-less-relevant results instead of raw
+    unranked ones. The later Evidence Gatekeeper run reuses these fields
+    rather than reclassifying from scratch (see run_evidence_gatekeeper),
+    so this is the ONE place classification happens, not a duplicate pass.
+    Chunked + parallel, same pattern as run_evidence_gatekeeper.
+    """
+    if not papers:
+        return
+    CHUNK_SIZE = 40
+    chunks = [papers[i:i + CHUNK_SIZE] for i in range(0, len(papers), CHUNK_SIZE)]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        chunk_results = list(pool.map(lambda c: classify_paper_relevance(c, summary), chunks))
+    relevance = [r for chunk in chunk_results for r in chunk]
+    for p, r in zip(papers, relevance):
+        p["domain_relevant"]  = r["relevant"]
+        p["stance"]           = r["stance"]
+        p["relevance_reason"] = r["reason"]
+
+
 # ============================================================
 # MAIN FUNCTION — Full Innovation Audit
 # ============================================================
@@ -376,8 +445,48 @@ def run_innovation_audit(summary: Dict, selected_databases: List[str] = None) ->
 
     print(f"  Selected databases: {', '.join(selected_databases)}")
 
-    # Search ALL selected databases using the unified function
-    unique_papers, failed_databases = search_databases(keywords, selected_databases, max_results_per_db=100)
+    # Search with several distinct keyword-phrase angles for the same idea
+    # (not just the one fixed phrasing from Dialogue), so results aren't
+    # limited to whichever exact words the researcher happened to type.
+    # Every angle is searched across every selected database, in full — no
+    # early cutoff — then merged and deduplicated together.
+    angles = _expand_search_angles(summary)
+    print(f"  Search angles: {len(angles)} (expanded from keywords via Claude)")
+
+    # Angles run concurrently, not one-at-a-time -- each angle already loops
+    # every selected database serially inside search_databases(), so 4
+    # angles x several databases run sequentially could approach the
+    # request timeout on a broad database selection (confirmed live: 5
+    # databases took 93s of a 120s budget with angles run serially). Angles
+    # are fully independent (each just returns its own list), so this is
+    # safe to parallelize the same way CrossRef verification and Gatekeeper
+    # classification already are elsewhere in this codebase.
+    valid_angles = [a for a in angles if a]
+    all_papers = []
+    failed_candidates = set()
+    succeeded_dbs = set()
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        angle_results = list(pool.map(
+            lambda kw: search_databases(kw, selected_databases, max_results_per_db=100),
+            valid_angles
+        ))
+    for angle_papers, angle_failed in angle_results:
+        all_papers.extend(angle_papers)
+        failed_candidates.update(angle_failed)
+        for p in angle_papers:
+            db_id = SOURCE_LABEL_TO_DB_ID.get(p.get("source"))
+            if db_id:
+                succeeded_dbs.add(db_id)
+    # A database only counts as failed if EVERY angle's attempt against it
+    # failed -- with several angles now searched, one angle transiently
+    # failing while others succeed is not the same as the database being
+    # genuinely unreachable. Reporting it as failed when it actually
+    # contributed papers would make the UI's "score doesn't include
+    # whatever this might have found" banner actively wrong (confirmed
+    # live: pubmed flagged failed while showing 185 contributed papers).
+    failed_databases = sorted(failed_candidates - succeeded_dbs)
+
+    unique_papers = dedupe_papers(all_papers)
 
     # Print breakdown by source
     print(f"\n\U0001f4ca Total unique papers found: {len(unique_papers)}")
@@ -389,6 +498,15 @@ def run_innovation_audit(summary: Dict, selected_databases: List[str] = None) ->
         print(f"     - {src}: {count}")
     if failed_databases:
         print(f"  ⚠️  Failed (not just empty — the request itself failed): {', '.join(failed_databases)}")
+
+    # Classify every paper's own topical relevance/stance now, at search
+    # time, so results are already ranked (matched vs. less-relevant) by
+    # the time they reach the Databases tab — not raw and unranked. The
+    # later Evidence Gatekeeper run reuses these fields instead of
+    # reclassifying (see run_evidence_gatekeeper), so this is the one place
+    # this classification happens, not a duplicate LLM pass.
+    print(f"\n\U0001f3af Classifying topical relevance of {len(unique_papers)} paper(s)...")
+    _classify_and_annotate(unique_papers, summary)
 
     # Score using only papers from databases the dialogue LLM judged relevant
     # to this research's domain (summary["suggested_databases"]) — e.g. for a
