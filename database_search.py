@@ -563,20 +563,72 @@ def search_databases(keywords, selected_databases, max_results_per_db=10):
                 cleaned = re.sub(r'\s+', ' ', cleaned).strip()
                 p[field] = html.unescape(cleaned)
 
-    # Deduplicate by title. Comparison key strips trailing periods (not just
-    # whitespace) because sources disagree on this: Europe PMC's own parser
+    # Deduplicate. DOI is the strong, authoritative signal — a real DOI
+    # uniquely identifies one paper, so two records with the SAME doi are
+    # always the same paper, and two records with DIFFERENT dois are always
+    # different papers, however similar their titles look (a title alone is
+    # not safe proof: unrelated papers can share generic or reused titles,
+    # e.g. a correction/erratum or a coincidentally similar study name).
+    # Title matching is only the fallback for records where at least one
+    # side has no DOI to check — the common case for arXiv/ERIC and some
+    # older records — normalized to strip trailing periods (not just
+    # whitespace) because sources disagree here: Europe PMC's own parser
     # above does `.rstrip(".")` on titles, PubMed's doesn't, so the same
     # paper from two databases produced "...vagus nerve." vs "...vagus
-    # nerve" — a plain .strip() doesn't touch trailing punctuation, so both
-    # survived as "different" titles (confirmed live: same DOI, same paper,
-    # counted twice in a real run). Only the comparison key is normalized;
-    # the stored record keeps its original title text.
-    seen = set()
-    unique = []
+    # nerve", which a plain .strip() doesn't catch (confirmed live: same
+    # DOI, same paper, counted twice in a real run before this fix).
+    #
+    # When a duplicate is confirmed, it's merged rather than silently
+    # dropped: the kept record's own `source` is untouched (other code
+    # keys off it, e.g. domain-relevance lookups), but the other source(s)
+    # it was also found in are recorded in `also_found_in` for display.
+    def _norm_doi(doi):
+        d = (doi or "").strip().lower()
+        if not d or d == "n/a":
+            return None
+        for prefix in ("https://doi.org/", "http://doi.org/", "http://dx.doi.org/", "https://dx.doi.org/", "doi:"):
+            if d.startswith(prefix):
+                d = d[len(prefix):]
+        return d or None
+
+    def _norm_title(title):
+        return re.sub(r'[.\s]+$', '', (title or "").lower().strip()) or None
+
+    seen_doi   = {}   # normalized doi -> index into `unique`
+    seen_title = {}   # normalized title -> list of indices into `unique`
+    unique     = []
+
     for p in all_papers:
-        title = re.sub(r'[.\s]+$', '', p.get("title", "").lower().strip())
-        if title and title not in seen:
-            seen.add(title)
-            unique.append(p)
+        doi_key   = _norm_doi(p.get("doi"))
+        title_key = _norm_title(p.get("title"))
+        if not title_key:
+            continue
+
+        match_idx = None
+        if doi_key and doi_key in seen_doi:
+            match_idx = seen_doi[doi_key]
+        else:
+            for candidate_idx in seen_title.get(title_key, []):
+                candidate_doi = _norm_doi(unique[candidate_idx].get("doi"))
+                if doi_key and candidate_doi and doi_key != candidate_doi:
+                    continue  # both have dois and they disagree -> different papers
+                match_idx = candidate_idx
+                break
+
+        if match_idx is not None:
+            canonical = unique[match_idx]
+            src = p.get("source")
+            already = {canonical.get("source"), *canonical.get("also_found_in", [])}
+            if src and src not in already:
+                canonical.setdefault("also_found_in", []).append(src)
+            if doi_key:
+                seen_doi.setdefault(doi_key, match_idx)
+            continue
+
+        idx = len(unique)
+        unique.append(p)
+        if doi_key:
+            seen_doi[doi_key] = idx
+        seen_title.setdefault(title_key, []).append(idx)
 
     return unique, failed_databases

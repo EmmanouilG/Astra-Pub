@@ -101,9 +101,11 @@ def build_citations_workbook(
     # Build a positional list of source databases (index-aligned with papers).
     # Prefer explicitly passed raw_papers; otherwise read from the audit trail.
     if raw_papers:
-        source_by_index = [p.get("source", "N/A") for p in raw_papers]
+        source_by_index      = [p.get("source", "N/A") for p in raw_papers]
+        also_found_by_index  = [p.get("also_found_in", []) for p in raw_papers]
     else:
-        source_by_index = _source_list(audit_trail)
+        source_by_index      = _source_list(audit_trail)
+        also_found_by_index  = []
 
     wb = Workbook()
     ws = wb.active
@@ -134,7 +136,7 @@ def build_citations_workbook(
     ws["A3"] = f"Generated: {generated}    |    Verified: {verified_n}/{total_n} ({rate})"
     ws["A3"].font = meta_font
 
-    ws["A4"] = "Citations verified against CrossRef (DOI / title). 'Source Database' is where the record was found."
+    ws["A4"] = "Citations verified against CrossRef (DOI / title). 'Source Database' is where the record was found — a paper confirmed as the same record via a matching DOI across more than one database lists all of them, comma-separated."
     ws["A4"].font = meta_font
 
     ws["A5"] = "'Domain Match' shows whether the AI judged THIS PAPER (its own title/abstract) topically relevant to the research question; 'Other domain' rows are kept for full visibility but excluded from the Innovation Score. 'Stance' (matched papers only) shows how the paper actually references the idea — Completed (an existing study doing essentially the same thing), Supports, Contrasts, or Mentions."
@@ -157,6 +159,11 @@ def build_citations_workbook(
     for i, p in enumerate(papers, start=1):
         # i is 1-based; the positional source list is 0-based
         source = source_by_index[i - 1] if (i - 1) < len(source_by_index) else "N/A"
+        also_found = also_found_by_index[i - 1] if (i - 1) < len(also_found_by_index) else []
+        # Display only — a paper confirmed (by DOI) as the same record found
+        # via more than one database shows all of them here; `source` itself
+        # stays a single value since domain-relevance lookups below key off it.
+        source_display = ", ".join([source] + also_found) if also_found else source
 
         # Prefer the genuine per-paper relevance judgment (evidence_gatekeeper.py's
         # classify_paper_relevance — based on this paper's own title/abstract).
@@ -176,6 +183,7 @@ def build_citations_workbook(
         row_infos.append({
             "paper": p,
             "source": source,
+            "source_display": source_display,
             "domain_match": domain_match,
             "stance": stance,
         })
@@ -192,7 +200,7 @@ def build_citations_workbook(
     row = header_row + 1
     less_relevant_header_written = False
     for i, ri in enumerate(row_infos, start=1):
-        p, source, domain_match, stance = ri["paper"], ri["source"], ri["domain_match"], ri["stance"]
+        p, source_display, domain_match, stance = ri["paper"], ri["source_display"], ri["domain_match"], ri["stance"]
 
         # Section break: the first time we hit a non-"Relevant" row, insert a
         # clearly labelled divider so the less-relevant papers are visibly
@@ -212,7 +220,7 @@ def build_citations_workbook(
         verified = "Yes" if p.get("verified") else "No"
         method   = p.get("method", "N/A")
 
-        values = [i, title, authors, journal, year, doi, source, domain_match, stance or "N/A", verified, method]
+        values = [i, title, authors, journal, year, doi, source_display, domain_match, stance or "N/A", verified, method]
         for col_idx, val in enumerate(values, start=1):
             cell = ws.cell(row=row, column=col_idx, value=val)
             cell.border = border
