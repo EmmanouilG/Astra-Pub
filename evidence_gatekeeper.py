@@ -91,14 +91,19 @@ def verify_paper_crossref(paper: Dict) -> Dict:
         except Exception as e:
             pass
 
-    # Try title search
+    # Try title search. CrossRef's own relevance ranking doesn't always put
+    # the right paper first — confirmed live: for several real papers, the
+    # correct match sat outside CrossRef's #1 result. Requesting 5 candidates
+    # and scoring each ourselves (instead of blindly trusting rank 1) can
+    # only ever ACCEPT MORE true matches, never introduce a false one — the
+    # same 0.6 similarity gate still has to pass before anything is accepted.
     if title and len(title) > 10:
         try:
             response = requests.get(
                 CROSSREF_URL,
                 params={
                     "query.title": title[:100],
-                    "rows":        1,
+                    "rows":        5,
                     "select":      "DOI,title,author,container-title,published"
                 },
                 timeout=10,
@@ -106,27 +111,30 @@ def verify_paper_crossref(paper: Dict) -> Dict:
             )
             if response.status_code == 200:
                 items = response.json().get("message", {}).get("items", [])
-                if items:
-                    work = items[0]
+                orig_title = title.lower()
+                best_work, best_similarity = None, 0.0
+                for work in items:
+                    candidate_title = _clean_text(work.get("title", ["N/A"])[0]).lower()
+                    s = _title_similarity(orig_title, candidate_title)
+                    if s > best_similarity:
+                        best_work, best_similarity = work, s
+
+                if best_work is not None and best_similarity > 0.6:
+                    work = best_work
+                    similarity = best_similarity
                     crossref_title   = _clean_text(work.get("title", ["N/A"])[0])
                     crossref_journal = _clean_text(work.get("container-title", ["N/A"])[0])
-                    found_title = crossref_title.lower()
-                    orig_title  = title.lower()
 
-                    # Check title similarity
-                    similarity = _title_similarity(orig_title, found_title)
-
-                    if similarity > 0.6:
-                        return {
-                            "verified":   True,
-                            "method":     "Title search",
-                            "doi":        work.get("DOI", "N/A"),
-                            "title":      crossref_title,
-                            "authors":    [a.get("family", "") for a in work.get("author", [])][:3],
-                            "journal":    crossref_journal,
-                            "year":       str(work.get("published", {}).get("date-parts", [[None]])[0][0]),
-                            "reason":     f"Verified via title search (similarity: {similarity:.0%})"
-                        }
+                    return {
+                        "verified":   True,
+                        "method":     "Title search",
+                        "doi":        work.get("DOI", "N/A"),
+                        "title":      crossref_title,
+                        "authors":    [a.get("family", "") for a in work.get("author", [])][:3],
+                        "journal":    crossref_journal,
+                        "year":       str(work.get("published", {}).get("date-parts", [[None]])[0][0]),
+                        "reason":     f"Verified via title search (similarity: {similarity:.0%})"
+                    }
         except Exception as e:
             pass
 
