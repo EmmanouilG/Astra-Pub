@@ -177,7 +177,7 @@ def search_semantic_scholar(keywords, max_results=5):
     try:
         resp = requests.get(url, params={
             "query": query, "limit": max_results,
-            "fields": "title,abstract,year,authors,venue,externalIds"
+            "fields": "title,abstract,year,authors,venue,externalIds,tldr,openAccessPdf"
         }, headers=headers, timeout=10)
 
         if resp.status_code != 200:
@@ -194,12 +194,27 @@ def search_semantic_scholar(keywords, max_results=5):
             doi = ext_ids.get("DOI") or "N/A"
             journal = paper.get("venue") or "N/A"
 
+            # tldr: an AI-generated one-sentence summary, only present for
+            # papers Semantic Scholar has processed -- None otherwise, so
+            # this stays absent (not an empty string) rather than faking one.
+            tldr_obj = paper.get("tldr") or {}
+            tldr = tldr_obj.get("text") or None
+
+            # openAccessPdf.url: a legal, freely-downloadable PDF link when
+            # one exists in Semantic Scholar's own index -- empty/missing
+            # for the majority of papers (most aren't open access), so only
+            # set when there's an actual non-empty URL.
+            oa_pdf = paper.get("openAccessPdf") or {}
+            open_access_pdf_url = oa_pdf.get("url") or None
+
             papers.append({
                 "title": paper.get("title", "N/A"),
                 "abstract": (paper.get("abstract") or "")[:500],
                 "year": str(paper.get("year") or "N/A"),
                 "authors": authors, "journal": journal, "doi": doi,
-                "source": "Semantic Scholar"
+                "source": "Semantic Scholar",
+                "tldr": tldr,
+                "open_access_pdf_url": open_access_pdf_url,
             })
         print(f"  Semantic Scholar: Found {len(papers)} papers")
         return papers
