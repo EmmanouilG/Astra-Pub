@@ -563,11 +563,18 @@ def search_databases(keywords, selected_databases, max_results_per_db=10):
                 cleaned = re.sub(r'\s+', ' ', cleaned).strip()
                 p[field] = html.unescape(cleaned)
 
-    # Deduplicate by title
+    # Deduplicate by title. Comparison key strips trailing periods (not just
+    # whitespace) because sources disagree on this: Europe PMC's own parser
+    # above does `.rstrip(".")` on titles, PubMed's doesn't, so the same
+    # paper from two databases produced "...vagus nerve." vs "...vagus
+    # nerve" — a plain .strip() doesn't touch trailing punctuation, so both
+    # survived as "different" titles (confirmed live: same DOI, same paper,
+    # counted twice in a real run). Only the comparison key is normalized;
+    # the stored record keeps its original title text.
     seen = set()
     unique = []
     for p in all_papers:
-        title = p.get("title", "").lower().strip()
+        title = re.sub(r'[.\s]+$', '', p.get("title", "").lower().strip())
         if title and title not in seen:
             seen.add(title)
             unique.append(p)
