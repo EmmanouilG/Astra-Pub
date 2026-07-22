@@ -5,7 +5,7 @@ Evidence Gatekeeper audit trail (Objective 2 deliverable).
 
 Columns:
     #, Title, Authors, Journal, Year, DOI, Source Database,
-    Domain Match, Stance, Verified, Verification Method
+    Domain Match, Stance, Verified, Verification Method, PDF Link
 
 Rows are ordered Matched papers first (grouped by stance: Completed >
 Supports > Contrasts > Mentions, the Citation Stance Layer from the thesis
@@ -43,6 +43,7 @@ COLUMNS = [
     "Stance",
     "Verified",
     "Verification Method",
+    "PDF Link",
 ]
 
 # Sort order within the "matched" group — Completed (an existing study doing
@@ -103,9 +104,11 @@ def build_citations_workbook(
     if raw_papers:
         source_by_index      = [p.get("source", "N/A") for p in raw_papers]
         also_found_by_index  = [p.get("also_found_in", []) for p in raw_papers]
+        pdf_url_by_index     = [p.get("open_access_pdf_url") for p in raw_papers]
     else:
         source_by_index      = _source_list(audit_trail)
         also_found_by_index  = []
+        pdf_url_by_index     = []
 
     wb = Workbook()
     ws = wb.active
@@ -136,7 +139,7 @@ def build_citations_workbook(
     ws["A3"] = f"Generated: {generated}    |    Verified: {verified_n}/{total_n} ({rate})"
     ws["A3"].font = meta_font
 
-    ws["A4"] = "Citations verified against CrossRef (DOI / title). 'Source Database' is where the record was found — a paper confirmed as the same record via a matching DOI across more than one database lists all of them, comma-separated."
+    ws["A4"] = "Citations verified against CrossRef (DOI / title). 'Source Database' is where the record was found — a paper confirmed as the same record via a matching DOI across more than one database lists all of them, comma-separated. 'PDF Link', where present, is a legal open-access PDF resolved by Semantic Scholar (only available for papers found via that database) — never a stored copy, just a link to the paper's own legitimate host."
     ws["A4"].font = meta_font
 
     ws["A5"] = "'Domain Match' shows whether the AI judged THIS PAPER (its own title/abstract) topically relevant to the research question; 'Other domain' rows are kept for full visibility but excluded from the Innovation Score. 'Stance' (matched papers only) shows how the paper actually references the idea — Completed (an existing study doing essentially the same thing), Supports, Contrasts, or Mentions."
@@ -164,6 +167,7 @@ def build_citations_workbook(
         # via more than one database shows all of them here; `source` itself
         # stays a single value since domain-relevance lookups below key off it.
         source_display = ", ".join([source] + also_found) if also_found else source
+        pdf_url = pdf_url_by_index[i - 1] if (i - 1) < len(pdf_url_by_index) else None
 
         # Prefer the genuine per-paper relevance judgment (evidence_gatekeeper.py's
         # classify_paper_relevance — based on this paper's own title/abstract).
@@ -184,6 +188,7 @@ def build_citations_workbook(
             "paper": p,
             "source": source,
             "source_display": source_display,
+            "pdf_url": pdf_url,
             "domain_match": domain_match,
             "stance": stance,
         })
@@ -200,7 +205,7 @@ def build_citations_workbook(
     row = header_row + 1
     less_relevant_header_written = False
     for i, ri in enumerate(row_infos, start=1):
-        p, source_display, domain_match, stance = ri["paper"], ri["source_display"], ri["domain_match"], ri["stance"]
+        p, source_display, domain_match, stance, pdf_url = ri["paper"], ri["source_display"], ri["domain_match"], ri["stance"], ri["pdf_url"]
 
         # Section break: the first time we hit a non-"Relevant" row, insert a
         # clearly labelled divider so the less-relevant papers are visibly
@@ -220,11 +225,19 @@ def build_citations_workbook(
         verified = "Yes" if p.get("verified") else "No"
         method   = p.get("method", "N/A")
 
-        values = [i, title, authors, journal, year, doi, source_display, domain_match, stance or "N/A", verified, method]
+        values = [i, title, authors, journal, year, doi, source_display, domain_match, stance or "N/A", verified, method, "Open PDF" if pdf_url else "N/A"]
         for col_idx, val in enumerate(values, start=1):
             cell = ws.cell(row=row, column=col_idx, value=val)
             cell.border = border
             cell.alignment = wrap_top
+
+        # PDF Link column: a real clickable hyperlink to a legal
+        # open-access copy (Semantic Scholar's own resolved URL), not a
+        # stored file -- only set when one actually exists.
+        if pdf_url:
+            pdf_cell = ws.cell(row=row, column=len(COLUMNS))
+            pdf_cell.hyperlink = pdf_url
+            pdf_cell.font = Font(color="1155CC", underline="single")
 
         # Shade the whole row green/red by verification status
         fill = verified_fill if p.get("verified") else unverified_fill
@@ -234,7 +247,7 @@ def build_citations_workbook(
         row += 1
 
     # ---- Column widths ----
-    widths = [5, 50, 28, 28, 8, 26, 18, 14, 12, 10, 18]
+    widths = [5, 50, 28, 28, 8, 26, 18, 14, 12, 10, 18, 12]
     for col_idx, w in enumerate(widths, start=1):
         ws.column_dimensions[get_column_letter(col_idx)].width = w
 
@@ -282,7 +295,8 @@ if __name__ == "__main__":
         "_raw_papers": [
             {"title": "Mediterranean diet and CVD outcomes", "source": "PubMed"},
             {"title": "Olive oil RCT on blood pressure",      "source": "Scopus"},
-            {"title": "A made-up unverifiable paper",          "source": "Semantic Scholar"},
+            {"title": "A made-up unverifiable paper",          "source": "Semantic Scholar",
+             "open_access_pdf_url": "https://example.org/fake-paper.pdf"},
         ],
         "paper_verification": {
             "total_papers": 3,
@@ -320,6 +334,7 @@ if __name__ == "__main__":
 
     out = save_citations_excel(
         fake_audit_trail, "TEST_verified_citations.xlsx",
+        raw_papers=fake_audit_trail["_raw_papers"],
         suggested_databases=["pubmed", "scopus"],
     )
     print(f"OK: wrote {out}")
