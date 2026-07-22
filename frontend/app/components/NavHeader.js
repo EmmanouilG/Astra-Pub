@@ -3,21 +3,35 @@ import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { getResearch } from '../lib/researchStore'
 
-// Systematic Review nav — unchanged from the original, kept exactly as-is
-// so existing Systematic Review research is unaffected by the multi-type
-// nav below. Registration is hardcoded "PROSPERO" here because Systematic
+// Systematic Review nav — kept as close to the original as possible so
+// existing Systematic Review research is unaffected by the multi-type nav
+// below. Registration is hardcoded "PROSPERO" here because Systematic
 // Review is the one type where that's always correct (PROSPERO_REQUIRED_TYPES
-// in researchStore.js).
+// in researchStore.js). Phase numbers 1-9 below double as real playbook
+// step numbers (markStepComplete() call sites elsewhere use these same
+// values, e.g. registration/page.js:95 -> markStepComplete(id, 2)) — do not
+// renumber any of them, that would silently break their green-checkmark
+// progress tracking for in-progress research.
+//
+// "Databases" was missing entirely even though SR research does reach
+// /database-selector via audit/page.js's flow, same as every other type —
+// added here between Audit and Setup to match. Given phase 1-9 (and beyond,
+// via the real playbook's own step numbers up to 13) are all already
+// spoken for, phase: 100 is a deliberate sentinel that can never coincide
+// with a real step number, so this entry never shows a (misleading) green
+// checkmark — matching how GENERIC_PHASES' own Databases entry behaves for
+// every other research type (isCompleted is disabled there entirely).
 const SYSTEMATIC_REVIEW_PHASES = [
-  { path: '/chat',        label: 'Dialogue',    phase: 1 },
-  { path: '/registration', label: 'PROSPERO',  phase: 2 },
-  { path: '/audit',      label: 'Audit',       phase: 3 },
-  { path: '/select',     label: 'Setup',       phase: 4 },
-  { path: '/playbook',   label: 'Playbook',    phase: 5 },
-  { path: '/screening',  label: 'Screening',   phase: 6 },
-  { path: '/synthesizer',label: 'Synthesizer', phase: 7 },
-  { path: '/quality',    label: 'Quality',     phase: 8 },
-  { path: '/packager',   label: 'Packager',    phase: 9 },
+  { path: '/chat',              label: 'Dialogue',    phase: 1 },
+  { path: '/registration',      label: 'PROSPERO',    phase: 2 },
+  { path: '/audit',             label: 'Audit',       phase: 3 },
+  { path: '/database-selector', label: 'Databases',   phase: 100 },
+  { path: '/select',            label: 'Setup',       phase: 4 },
+  { path: '/playbook',          label: 'Playbook',    phase: 5 },
+  { path: '/screening',         label: 'Screening',   phase: 6 },
+  { path: '/synthesizer',       label: 'Synthesizer', phase: 7 },
+  { path: '/quality',           label: 'Quality',     phase: 8 },
+  { path: '/packager',          label: 'Packager',    phase: 9 },
 ]
 
 // Every other research type (RCT, Cohort Study, Meta-Analysis, Scoping
