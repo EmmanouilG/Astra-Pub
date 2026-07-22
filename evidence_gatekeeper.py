@@ -610,10 +610,20 @@ def run_evidence_gatekeeper(summary: Dict, audit: Dict) -> Dict:
     # request timeout outright (confirmed live: a 611-paper run timed out
     # with no result at all instead of a clean error). pool.map preserves
     # chunk order, so the flattened result still lines up with `papers`.
+    #
+    # max_workers=4, not 8: each chunk's prompt/response is far larger than
+    # a CrossRef lookup (a full batch of titles+abstracts vs. one metadata
+    # query), so 8 of these in flight at once — stacked right after the
+    # CrossRef pool above — spiked memory enough to crash the production
+    # container outright (confirmed live: instant "upstream error" at 8
+    # workers on the deployed instance, while the identical payload
+    # succeeded locally, pointing at the smaller container's resource
+    # ceiling rather than a logic bug). 4 still gives a real speedup over
+    # serial while keeping peak concurrent memory well below what 8 needed.
     print(f"\n🎯 Classifying topical relevance of {len(papers)} paper(s)...")
     CHUNK_SIZE = 40
     chunks = [papers[i:i + CHUNK_SIZE] for i in range(0, len(papers), CHUNK_SIZE)]
-    with ThreadPoolExecutor(max_workers=8) as pool:
+    with ThreadPoolExecutor(max_workers=4) as pool:
         chunk_results = list(pool.map(lambda c: classify_paper_relevance(c, summary), chunks))
     relevance = [r for chunk in chunk_results for r in chunk]
     for vp, r in zip(verified_papers, relevance):
