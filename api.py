@@ -34,6 +34,22 @@ from paper_export import papers_excel_bytes, ris_bytes
 # declared checklist standard".
 CHECKLIST_NAME_BY_TYPE = {v["id"]: v["checklist"] for v in RESEARCH_TYPES.values()}
 
+# Short standard label per research type — drives download filenames so a
+# CONSORT/STROBE/PRISMA-ScR package doesn't ship files literally named "PRISMA".
+# Meta-Analysis keeps "PRISMA" because its flow diagram is a PRISMA flow (the
+# combined PRISMA 2020 + MOOSE reporting checklist is titled inside the file).
+SHORT_LABEL_BY_TYPE = {
+    "SYSTEMATIC_REVIEW": "PRISMA",
+    "META_ANALYSIS":     "PRISMA",
+    "SCOPING_REVIEW":    "PRISMA-ScR",
+    "UMBRELLA_REVIEW":   "PRIOR",
+    "RCT":               "CONSORT",
+    "COHORT_STUDY":      "STROBE",
+}
+
+def _short_label(research_type: str) -> str:
+    return SHORT_LABEL_BY_TYPE.get(research_type, "PRISMA")
+
 # ============================================================
 # ASTRA-PUB: FastAPI wrapper — v2.0
 # All 7 objectives connected.
@@ -498,14 +514,14 @@ async def packager_cover_letter(req: PackagerRequest):
 @app.post("/packager/checklist")
 async def packager_checklist(req: PackagerRequest):
     pdf_bytes = await _checklist_pdf_bytes(req)
-    headers = {"Content-Disposition": 'attachment; filename="PRISMA_Checklist.pdf"'}
+    headers = {"Content-Disposition": f'attachment; filename="{_short_label(req.research_type)}_Checklist.pdf"'}
     return Response(content=pdf_bytes, media_type="application/pdf", headers=headers)
 
 
 @app.post("/packager/flow_diagram")
 async def packager_flow_diagram(req: PackagerRequest):
     png_bytes = await _flow_diagram_png_bytes(req)
-    headers = {"Content-Disposition": 'attachment; filename="PRISMA_Flow_Diagram.png"'}
+    headers = {"Content-Disposition": f'attachment; filename="{_short_label(req.research_type)}_Flow_Diagram.png"'}
     return Response(content=png_bytes, media_type="image/png", headers=headers)
 
 
@@ -553,10 +569,10 @@ async def packager_submission_zip(req: SubmissionZipRequest):
             zf.writestr("Cover_Letter.docx", await _cover_letter_docx_bytes(req))
             included += 1
         if "checklist" in req.files:
-            zf.writestr("PRISMA_Checklist.pdf", await _checklist_pdf_bytes(req))
+            zf.writestr(f"{_short_label(req.research_type)}_Checklist.pdf", await _checklist_pdf_bytes(req))
             included += 1
         if "flow_diagram" in req.files:
-            zf.writestr("PRISMA_Flow_Diagram.png", await _flow_diagram_png_bytes(req))
+            zf.writestr(f"{_short_label(req.research_type)}_Flow_Diagram.png", await _flow_diagram_png_bytes(req))
             included += 1
         if "search_strategy" in req.files and req.search:
             zf.writestr("Search_Strategy.docx", search_strategy_docx_bytes(req.search))

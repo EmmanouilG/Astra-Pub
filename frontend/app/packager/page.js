@@ -73,9 +73,13 @@ export default function Packager() {
   const isUmbrella = researchTypeKey === 'UMBRELLA_REVIEW'
   const isScoping = researchTypeKey === 'SCOPING_REVIEW'
   const isCohort = researchTypeKey === 'COHORT_STUDY'
-  const checklistName = isUmbrella ? 'PRIOR 2022' : isScoping ? 'PRISMA-ScR 2018' : isRCT ? 'CONSORT 2010' : isCohort ? 'STROBE 2007' : 'PRISMA 2020'
+  const isMeta = researchTypeKey === 'META_ANALYSIS'
+  const checklistName = isUmbrella ? 'PRIOR 2022' : isScoping ? 'PRISMA-ScR 2018' : isRCT ? 'CONSORT 2010' : isCohort ? 'STROBE 2007' : isMeta ? 'PRISMA 2020 + MOOSE' : 'PRISMA 2020'
+  // Flow diagram stays PRISMA for a Meta-Analysis, so the short label (used for
+  // the flow-diagram heading/filename) remains 'PRISMA'; the checklist total
+  // below is the combined PRISMA 27 + MOOSE 34 = 61.
   const checklistShortLabel = isUmbrella ? 'PRIOR' : isScoping ? 'PRISMA-ScR' : isRCT ? 'CONSORT' : isCohort ? 'STROBE' : 'PRISMA'
-  const checklistTotal = isRCT ? 25 : isScoping ? 22 : isCohort ? 22 : 27
+  const checklistTotal = isRCT ? 25 : isScoping ? 22 : isCohort ? 22 : isMeta ? 61 : 27
   const [coverLetter, setCoverLetter]     = useState('')
   const [targetJournal, setTargetJournal] = useState('')
   const [authorChecklist, setAuthorChecklist] = useState([])

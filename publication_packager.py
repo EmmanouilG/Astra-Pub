@@ -653,7 +653,7 @@ def generate_author_checklist(playbook: Dict, quality: Dict) -> str:
     checklist_items = [
         f"- [ ] Manuscript follows **{checklist}** reporting guidelines",
         f"- [ ] All {checklist} checklist items completed",
-        "- [ ] Flow diagram (PRISMA/CONSORT) generated and inserted",
+        f"- [ ] Flow diagram ({checklist}) generated and inserted",
         "- [ ] All references verified via CrossRef (Evidence Gatekeeper report)",
         "- [ ] Statistical analysis completed and results inserted",
         "- [ ] Tables formatted per target journal guidelines",

@@ -184,6 +184,58 @@ const STROBE_CHECKLIST_ITEMS = [
   { section: 'Other',            item: 22, label: 'Source of funding and role of funders described' },
 ]
 
+// MOOSE (Meta-analyses Of Observational Studies in Epidemiology) checklist —
+// 34 items across 6 reporting domains, transcribed verbatim from the official
+// Elsevier fillable MOOSE checklist (the publisher version editors/reviewers
+// use). Original standard: Stroup DF, Berlin JA, Morton SC, et al. Meta-analysis
+// of Observational Studies in Epidemiology (MOOSE): a proposal for reporting.
+// JAMA 2000;283(15):2008-2012. Numbered 28+ so a Meta-Analysis's combined
+// "PRISMA 2020 + MOOSE" checklist keeps every item key unique (PRISMA 1-27,
+// MOOSE 28-61). MOOSE is a *reporting* checklist for observational meta-analyses,
+// not an extraction schema — it lives in the reporting/packaging layer only.
+const MOOSE_CHECKLIST_ITEMS = [
+  { section: 'MOOSE — Background',      item: 28, label: 'Problem definition' },
+  { section: 'MOOSE — Background',      item: 29, label: 'Hypothesis statement' },
+  { section: 'MOOSE — Background',      item: 30, label: 'Description of study outcome(s)' },
+  { section: 'MOOSE — Background',      item: 31, label: 'Type of exposure or intervention used' },
+  { section: 'MOOSE — Background',      item: 32, label: 'Type of study design used' },
+  { section: 'MOOSE — Background',      item: 33, label: 'Study population' },
+  { section: 'MOOSE — Search Strategy', item: 34, label: 'Qualifications of searchers (e.g., librarians and investigators)' },
+  { section: 'MOOSE — Search Strategy', item: 35, label: 'Search strategy, including time period included in the synthesis and keywords' },
+  { section: 'MOOSE — Search Strategy', item: 36, label: 'Effort to include all available studies, including contact with authors' },
+  { section: 'MOOSE — Search Strategy', item: 37, label: 'Databases and registries searched' },
+  { section: 'MOOSE — Search Strategy', item: 38, label: 'Search software used, name and version, including special features used (e.g., explosion)' },
+  { section: 'MOOSE — Search Strategy', item: 39, label: 'Use of hand searching (e.g., reference lists of obtained articles)' },
+  { section: 'MOOSE — Search Strategy', item: 40, label: 'List of citations located and those excluded, including justification' },
+  { section: 'MOOSE — Search Strategy', item: 41, label: 'Method for addressing articles published in languages other than English' },
+  { section: 'MOOSE — Search Strategy', item: 42, label: 'Method of handling abstracts and unpublished studies' },
+  { section: 'MOOSE — Search Strategy', item: 43, label: 'Description of any contact with authors' },
+  { section: 'MOOSE — Methods',         item: 44, label: 'Description of relevance or appropriateness of studies assembled for assessing the hypothesis to be tested' },
+  { section: 'MOOSE — Methods',         item: 45, label: 'Rationale for the selection and coding of data (e.g., sound clinical principles or convenience)' },
+  { section: 'MOOSE — Methods',         item: 46, label: 'Documentation of how data were classified and coded (e.g., multiple raters, blinding, and interrater reliability)' },
+  { section: 'MOOSE — Methods',         item: 47, label: 'Assessment of confounding (e.g., comparability of cases and controls in studies where appropriate)' },
+  { section: 'MOOSE — Methods',         item: 48, label: 'Assessment of study quality, including blinding of quality assessors; stratification or regression on possible predictors of study results' },
+  { section: 'MOOSE — Methods',         item: 49, label: 'Assessment of heterogeneity' },
+  { section: 'MOOSE — Methods',         item: 50, label: 'Description of statistical methods (e.g., complete description of fixed or random effects models, justification of whether the chosen models account for predictors of study results, dose-response models, or cumulative meta-analysis) in sufficient detail to be replicated' },
+  { section: 'MOOSE — Methods',         item: 51, label: 'Provision of appropriate tables and graphics' },
+  { section: 'MOOSE — Results',         item: 52, label: 'Table giving descriptive information for each study included' },
+  { section: 'MOOSE — Results',         item: 53, label: 'Results of sensitivity testing (e.g., subgroup analysis)' },
+  { section: 'MOOSE — Results',         item: 54, label: 'Indication of statistical uncertainty of findings' },
+  { section: 'MOOSE — Discussion',      item: 55, label: 'Quantitative assessment of bias (e.g., publication bias)' },
+  { section: 'MOOSE — Discussion',      item: 56, label: 'Justification for exclusion (e.g., exclusion of non-English-language citations)' },
+  { section: 'MOOSE — Discussion',      item: 57, label: 'Assessment of quality of included studies' },
+  { section: 'MOOSE — Conclusions',     item: 58, label: 'Consideration of alternative explanations for observed results' },
+  { section: 'MOOSE — Conclusions',     item: 59, label: 'Generalization of the conclusions (i.e., appropriate for the data presented and within the domain of the literature review)' },
+  { section: 'MOOSE — Conclusions',     item: 60, label: 'Guidelines for future research' },
+  { section: 'MOOSE — Conclusions',     item: 61, label: 'Disclosure of funding source' },
+]
+
+// Meta-Analysis reports under BOTH PRISMA 2020 (the base reporting standard +
+// flow diagram) AND MOOSE (observational-meta-analysis specifics). The two are
+// presented as one section-grouped checklist so a researcher confirms all 61
+// items in one place; PRISMA groups render first, then the "MOOSE — ..." groups.
+const META_ANALYSIS_CHECKLIST_ITEMS = [...PRISMA_CHECKLIST_ITEMS, ...MOOSE_CHECKLIST_ITEMS]
+
 const MANUSCRIPT_SECTIONS = [
   { key: 'title',         label: 'Title',                    required: true },
   { key: 'abstract',      label: 'Abstract',                 required: true },
@@ -264,7 +316,11 @@ export default function ReportingPage() {
   const isUmbrella = research?.researchTypeKey === 'UMBRELLA_REVIEW'
   const isScoping = research?.researchTypeKey === 'SCOPING_REVIEW'
   const isCohort = research?.researchTypeKey === 'COHORT_STUDY'
-  const checklistName = isUmbrella ? 'PRIOR 2022' : isScoping ? 'PRISMA-ScR 2018' : isRCT ? 'CONSORT 2010' : isCohort ? 'STROBE 2007' : 'PRISMA 2020'
+  const isMeta = research?.researchTypeKey === 'META_ANALYSIS'
+  const checklistName = isUmbrella ? 'PRIOR 2022' : isScoping ? 'PRISMA-ScR 2018' : isRCT ? 'CONSORT 2010' : isCohort ? 'STROBE 2007' : isMeta ? 'PRISMA 2020 + MOOSE' : 'PRISMA 2020'
+  // Short label drives the FLOW-DIAGRAM heading/filename, which for a
+  // Meta-Analysis is still a PRISMA flow — so it stays 'PRISMA' even though the
+  // reporting checklist is the combined PRISMA 2020 + MOOSE set below.
   const checklistShortLabel = isUmbrella ? 'PRIOR' : isScoping ? 'PRISMA-ScR' : isRCT ? 'CONSORT' : isCohort ? 'STROBE' : 'PRISMA'
 
   // PRISMA flow diagram numbers (Systematic Review)
@@ -458,7 +514,7 @@ export default function ReportingPage() {
   // ── Counts ────────────────────────────────────────────────────
   const requiredSections    = MANUSCRIPT_SECTIONS.filter(s => s.required)
   const completedSections   = requiredSections.filter(s => sections[s.key]?.trim())
-  const checklistItems      = isRCT ? CONSORT_CHECKLIST_ITEMS : isUmbrella ? PRIOR_CHECKLIST_ITEMS : isScoping ? PRISMA_SCR_CHECKLIST_ITEMS : isCohort ? STROBE_CHECKLIST_ITEMS : PRISMA_CHECKLIST_ITEMS
+  const checklistItems      = isRCT ? CONSORT_CHECKLIST_ITEMS : isUmbrella ? PRIOR_CHECKLIST_ITEMS : isScoping ? PRISMA_SCR_CHECKLIST_ITEMS : isCohort ? STROBE_CHECKLIST_ITEMS : isMeta ? META_ANALYSIS_CHECKLIST_ITEMS : PRISMA_CHECKLIST_ITEMS
   const checklistTotal      = checklistItems.length
   const checkedPrismaCount  = Object.values(checkedItems).filter(Boolean).length
   const groupedChecklist    = checklistItems.reduce((acc, item) => {
@@ -516,9 +572,15 @@ export default function ReportingPage() {
     : isCohort
     ? cohortFlowConsistent && cohortEnrolledTotal > 0
     : flowConsistent && flow.included > 0
+  // Minimum checklist items before the researcher can proceed. The 20-item
+  // floor was calibrated for the 22-27 item single-standard checklists (all of
+  // which stay at 20 via the max). For the 61-item combined PRISMA 2020 + MOOSE
+  // list it would be far too lenient (20/61 = 33%), so scale to checklistTotal-7
+  // for large lists — keeps every existing type's threshold unchanged.
+  const minChecklistItems = Math.max(20, checklistTotal - 7)
   const hasMinData = flowOk &&
     completedSections.length >= 5 &&
-    checkedPrismaCount >= 20
+    checkedPrismaCount >= minChecklistItems
 
   const canReview = allChecked && hasMinData
 
@@ -1168,7 +1230,7 @@ Yours sincerely,
         {!hasMinData && (
           <p className="text-yellow-400 text-xs">
             ⚠ Complete a consistent {isRCT ? 'planned flow diagram (≥1 participant to be randomised)' : isCohort ? 'flow diagram (≥1 participant enrolled)' : 'flow diagram (≥1 study included)'},
-            at least 5 manuscript sections, and ≥20 {checklistShortLabel} checklist items, then confirm the checklist to continue.
+            at least 5 manuscript sections, and ≥{minChecklistItems} {checklistName} checklist items, then confirm the checklist to continue.
           </p>
         )}
 
