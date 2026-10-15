@@ -49,7 +49,11 @@ IMPORTANT:
   exact list of ids: "pubmed", "semantic_scholar", "scopus", "cochrane", "openalex",
   "europe_pmc", "eric", "arxiv". Guidance:
     - pubmed / cochrane / europe_pmc: clinical, biomedical, health, life sciences
-    - arxiv / openalex: computer science, AI/ML, engineering, physics, maths
+    - arxiv: computer science, AI/ML, engineering, physics, maths (preprints)
+    - openalex: broad multidisciplinary index (built from Crossref, PubMed and
+      other sources); for clinical topics it largely duplicates pubmed /
+      europe_pmc / scopus, so include it only when cross-disciplinary
+      coverage is genuinely needed
     - eric: genuinely about education/teaching/learners/curricula — NOT just any topic
       that happens to use the word "learning" (e.g. "deep learning" / "machine learning"
       are CS/AI, not education)

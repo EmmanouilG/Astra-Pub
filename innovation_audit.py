@@ -405,7 +405,15 @@ def _classify_and_annotate(papers: List[Dict], summary: Dict) -> None:
         return
     CHUNK_SIZE = 40
     chunks = [papers[i:i + CHUNK_SIZE] for i in range(0, len(papers), CHUNK_SIZE)]
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    # 4 -> 8 concurrent Claude calls. Measured in QA (2026-10-15): this step
+    # was 127.8 s of a 163.3 s audit (895 papers, 23 calls, 4 at a time),
+    # pushing the run close to the /audit/run limit. 8 concurrent calls is
+    # far inside Anthropic's published Sonnet 4.x limits even at the lowest
+    # tier (1,000 RPM / 400k OTPM). This step does not feed the innovation
+    # score (analyse_innovation never reads domain_relevant), so speed here
+    # cannot change the score; on a rate-limit the SDK retries, and a chunk
+    # that still fails falls back to "Classification failed" (unknown).
+    with ThreadPoolExecutor(max_workers=8) as pool:
         chunk_results = list(pool.map(lambda c: classify_paper_relevance(c, summary), chunks))
     relevance = [r for chunk in chunk_results for r in chunk]
     for p, r in zip(papers, relevance):
@@ -438,6 +446,11 @@ def run_innovation_audit(summary: Dict, selected_databases: List[str] = None) ->
 
     keywords = summary.get("keywords", [])
 
+    # Stage timings (logging only — no behaviour change). Printed at the end
+    # so the slowest stage of a run can be identified from the backend log.
+    _t_start = time.perf_counter()
+    _timings = {}
+
     # Use selected databases if provided, otherwise default to PubMed + Semantic Scholar
     if selected_databases is None:
         selected_databases = ["pubmed", "semantic_scholar"]
@@ -450,7 +463,9 @@ def run_innovation_audit(summary: Dict, selected_databases: List[str] = None) ->
     # limited to whichever exact words the researcher happened to type.
     # Every angle is searched across every selected database, in full — no
     # early cutoff — then merged and deduplicated together.
+    _t = time.perf_counter()
     angles = _expand_search_angles(summary)
+    _timings["Search-angle expansion (Claude)"] = time.perf_counter() - _t
     print(f"  Search angles: {len(angles)} (expanded from keywords via Claude)")
 
     # Angles run concurrently, not one-at-a-time -- each angle already loops
@@ -465,6 +480,7 @@ def run_innovation_audit(summary: Dict, selected_databases: List[str] = None) ->
     all_papers = []
     failed_candidates = set()
     succeeded_dbs = set()
+    _t = time.perf_counter()
     with ThreadPoolExecutor(max_workers=4) as pool:
         angle_results = list(pool.map(
             lambda kw: search_databases(kw, selected_databases, max_results_per_db=100),
@@ -487,6 +503,7 @@ def run_innovation_audit(summary: Dict, selected_databases: List[str] = None) ->
     failed_databases = sorted(failed_candidates - succeeded_dbs)
 
     unique_papers = dedupe_papers(all_papers)
+    _timings["Database search + dedupe"] = time.perf_counter() - _t
 
     # Print breakdown by source
     print(f"\n\U0001f4ca Total unique papers found: {len(unique_papers)}")
@@ -506,7 +523,10 @@ def run_innovation_audit(summary: Dict, selected_databases: List[str] = None) ->
     # reclassifying (see run_evidence_gatekeeper), so this is the one place
     # this classification happens, not a duplicate LLM pass.
     print(f"\n\U0001f3af Classifying topical relevance of {len(unique_papers)} paper(s)...")
+    _t = time.perf_counter()
     _classify_and_annotate(unique_papers, summary)
+    _n_chunks = (len(unique_papers) + 39) // 40
+    _timings[f"Relevance check ({len(unique_papers)} papers, {_n_chunks} Claude calls)"] = time.perf_counter() - _t
 
     # Score using only papers from databases the dialogue LLM judged relevant
     # to this research's domain (summary["suggested_databases"]) — e.g. for a
@@ -528,7 +548,9 @@ def run_innovation_audit(summary: Dict, selected_databases: List[str] = None) ->
     # Analyse with Claude — score, "what already exists", and innovation
     # fields are all reasoned from relevant-domain papers only.
     print("\n\U0001f50d Analysing innovation...")
+    _t = time.perf_counter()
     audit_result = analyse_innovation(summary, relevant_papers or unique_papers)
+    _timings["Score analysis (Claude)"] = time.perf_counter() - _t
 
     # _raw_papers feeds the Database Selector, Evidence Gatekeeper, and
     # Excel/RIS exports downstream — restore the FULL set (relevant + other)
@@ -555,6 +577,12 @@ def run_innovation_audit(summary: Dict, selected_databases: List[str] = None) ->
     for field in audit_result.get("innovation_fields", []):
         print(f"    \u2192 {field}")
     print(f"{'='*60}\n")
+
+    _timings["TOTAL"] = time.perf_counter() - _t_start
+    print("\u23f1  AUDIT TIMINGS")
+    for _label, _secs in _timings.items():
+        print(f"     - {_label}: {_secs:.1f}s")
+    print()
 
     return audit_result
 

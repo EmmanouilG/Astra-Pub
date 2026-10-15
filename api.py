@@ -244,8 +244,13 @@ async def audit_run(req: AuditRequest):
             # pass over every result, not one raw query -- confirmed live,
             # a 5-database run already used 93s of the old 120s budget
             # before that work existed.
+            # 180s -> 240s (QA 2026-10-15): a measured 5-database run took
+            # 163s of the old 180s budget. 240s keeps a safety margin while
+            # staying below Railway's edge cut-off for a request that sends
+            # no data for 5 minutes (docs.railway.com, public networking
+            # specs & limits).
             loop.run_in_executor(executor, run_innovation_audit, req.summary, req.databases),
-            timeout=180.0
+            timeout=240.0
         )
         return result
     except asyncio.TimeoutError:
