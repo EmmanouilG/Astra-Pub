@@ -227,6 +227,27 @@ def _rank_by_keyword_overlap(papers: List[Dict], summary: Dict) -> List[Dict]:
     return sorted(papers, key=score, reverse=True)
 
 
+_PAPER_REF_PATTERNS = [
+    re.compile(r"#\s*(\d{1,3})(?!\d)"),                 # "Paper #8", "#18, #32"
+    re.compile(r"\bPapers?\s+(\d{1,3})(?!\d)", re.I),     # "Paper 11"
+]
+
+
+def _referenced_sample_numbers(texts: List[str], sample_size: int) -> List[int]:
+    """Paper numbers (1-based, into the numbered sample the analysis prompt
+    was given) that the analysis text refers to, e.g. "Paper #8" or
+    "Papers #18, #32 and #38". Only numbers that exist in the sample are
+    kept, so a reference can never resolve to a paper that wasn't shown."""
+    found = set()
+    for text in texts:
+        for pattern in _PAPER_REF_PATTERNS:
+            for m in pattern.finditer(text or ""):
+                n = int(m.group(1))
+                if 1 <= n <= sample_size:
+                    found.add(n)
+    return sorted(found)
+
+
 def analyse_innovation(summary: Dict, papers: List[Dict]) -> Dict:
     """
     Uses Claude to analyse search results and calculate innovation score.
@@ -328,6 +349,32 @@ Return ONLY valid JSON:
             result = json.loads(json_match.group())
             result["papers_found"]  = len(papers)
             result["_raw_papers"]   = papers  # kept for Evidence Gatekeeper
+
+            # QA fix (G1, 2026-10-15): keep the exact numbered sample the
+            # analysis saw, so "Paper #N" in its text is traceable, and so
+            # the Evidence Gatekeeper can check grounding against the SAME
+            # papers (it previously checked the first 10 of a differently
+            # ordered list, which made every suggestion look ungrounded).
+            scored_sample = [
+                {
+                    "n":       i,
+                    "title":   p.get("title", "N/A"),
+                    "year":    p.get("year", "N/A"),
+                    "source":  p.get("source", "N/A"),
+                    "doi":     p.get("doi", "N/A"),
+                    "authors": p.get("authors", "N/A"),
+                    # Same 300-char snippet the analysis prompt showed (see
+                    # abstract_preview above), so the Gatekeeper judges each
+                    # claim with the same information the analysis had (G1d).
+                    "abstract_preview": (p.get("abstract") or "")[:300],
+                }
+                for i, p in enumerate(sample_papers, 1)
+            ]
+            result["_scored_sample"] = scored_sample
+            ref_texts = [result.get("existing_research", ""), result.get("assessment", "")]
+            ref_texts += [f for f in result.get("innovation_fields", []) if isinstance(f, str)]
+            ref_numbers = _referenced_sample_numbers(ref_texts, len(scored_sample))
+            result["referenced_papers"] = [scored_sample[n - 1] for n in ref_numbers]
             return result
         else:
             # No JSON found in the response — make this VISIBLE instead of silent
@@ -405,15 +452,19 @@ def _classify_and_annotate(papers: List[Dict], summary: Dict) -> None:
         return
     CHUNK_SIZE = 40
     chunks = [papers[i:i + CHUNK_SIZE] for i in range(0, len(papers), CHUNK_SIZE)]
-    # 4 -> 8 concurrent Claude calls. Measured in QA (2026-10-15): this step
+    # 4 -> 6 concurrent Claude calls. Measured in QA (2026-10-15): this step
     # was 127.8 s of a 163.3 s audit (895 papers, 23 calls, 4 at a time),
-    # pushing the run close to the /audit/run limit. 8 concurrent calls is
-    # far inside Anthropic's published Sonnet 4.x limits even at the lowest
-    # tier (1,000 RPM / 400k OTPM). This step does not feed the innovation
-    # score (analyse_innovation never reads domain_relevant), so speed here
-    # cannot change the score; on a rate-limit the SDK retries, and a chunk
-    # that still fails falls back to "Classification failed" (unknown).
-    with ThreadPoolExecutor(max_workers=8) as pool:
+    # pushing the run close to the /audit/run limit. 6 is well inside
+    # Anthropic's published Sonnet 4.x limits even at the lowest tier
+    # (1,000 RPM / 400k OTPM). Not 8: evidence_gatekeeper.py records that 8
+    # concurrent classification calls crashed the smaller production
+    # container on Railway ("upstream error") while working locally, so 6 is
+    # a deliberate compromise between speed and that memory ceiling. This
+    # step does not feed the innovation score (analyse_innovation never
+    # reads domain_relevant), so speed here cannot change the score; on a
+    # rate-limit the SDK retries, and a chunk that still fails falls back to
+    # "Classification failed" (unknown).
+    with ThreadPoolExecutor(max_workers=6) as pool:
         chunk_results = list(pool.map(lambda c: classify_paper_relevance(c, summary), chunks))
     relevance = [r for chunk in chunk_results for r in chunk]
     for p, r in zip(papers, relevance):

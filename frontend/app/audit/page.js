@@ -10,6 +10,42 @@ const DB_LABELS_VIEW = {
   eric: 'ERIC', arxiv: 'arXiv'
 }
 
+// Link for a paper's DOI field: bare "10.x" DOIs go through doi.org, full
+// URLs are used as-is, anything else (e.g. "N/A") gets no link.
+function doiHref(doi) {
+  if (!doi || doi === 'N/A') return null
+  const d = String(doi).trim()
+  if (/^https?:\/\//i.test(d)) return d
+  if (/^10\./.test(d)) return `https://doi.org/${d}`
+  return null
+}
+
+// QA fix (G1, 2026-10-15): the analysis text cites papers as "Paper #N",
+// numbered in the sample the AI was given. audit.referenced_papers resolves
+// each cited number to the real paper (title, year, source, DOI) so the
+// researcher can open and check the evidence. Older saved audits don't have
+// this field, so nothing is rendered for them.
+function ReferencedPapers({ papers }) {
+  if (!papers?.length) return null
+  return (
+    <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-2">
+      <h2 className="text-sm font-medium text-gray-400">Papers referenced above</h2>
+      <p className="text-xs text-gray-500">&ldquo;Paper #N&rdquo; in the text refers to these papers from the analysed sample.</p>
+      {papers.map(p => {
+        const href = doiHref(p.doi)
+        return (
+          <div key={p.n} className="text-xs text-gray-300 leading-relaxed">
+            <span className="text-gray-500 font-medium">#{p.n}</span> · {p.title} · {p.year} · {p.source}
+            {href && (
+              <> · <a href={href} target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:text-blue-300 underline">DOI</a></>
+            )}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
 // ── Read-only view — shown once methodology work has started ──
 function AuditView({ audit, onContinue }) {
   const scoreColor = audit?.innovation_score >= 70 ? 'text-green-400' :
@@ -63,6 +99,8 @@ function AuditView({ audit, onContinue }) {
             ))}
           </div>
         )}
+
+        <ReferencedPapers papers={audit?.referenced_papers} />
 
         <button onClick={onContinue}
           className="w-full bg-blue-600 hover:bg-blue-500 text-white font-medium py-3 rounded-xl text-sm transition">
@@ -657,6 +695,8 @@ export default function Audit() {
           </div>
         )}
 
+        <ReferencedPapers papers={audit?.referenced_papers} />
+
         {/* ============================================================ */}
         {/* Evidence Gatekeeper (Objective 2) — Zero-Hallucination check */}
         {/* ============================================================ */}
@@ -686,7 +726,7 @@ export default function Audit() {
 
           {gkLoading && (
             <p className="text-xs text-gray-500 text-center">
-              This checks each paper individually and may take up to a minute.
+              This checks each paper individually and may take 3–4 minutes.
             </p>
           )}
 
