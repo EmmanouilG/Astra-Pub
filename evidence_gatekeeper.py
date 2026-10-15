@@ -170,20 +170,44 @@ def _title_similarity(title1: str, title2: str) -> float:
 # STEP 2: VERIFY INNOVATION FIELDS AGAINST PAPERS
 # ============================================================
 
-def verify_innovation_fields(fields: List[str], papers: List[Dict]) -> List[Dict]:
+def verify_innovation_fields(fields: List[str], papers: List[Dict], scored_sample: List[Dict] = None) -> List[Dict]:
     """
     Verifies that each innovation field suggestion is grounded
     in the actual papers found — not hallucinated.
+
+    QA fix (G1, 2026-10-15): checks each suggestion against the SAME
+    numbered paper sample the Innovation Audit analysis was given
+    (audit["_scored_sample"]), so a suggestion citing "Paper #39" is judged
+    against paper #39. Previously it was checked against the first 10 papers
+    of the raw, differently-ordered search list, which made every suggestion
+    look ungrounded (0/4 in QA). Older saved audits without a saved sample
+    fall back to the first 40 raw papers, numbered the same way.
 
     Returns list of verified field dicts.
     """
     if not fields or not papers:
         return []
 
-    paper_titles = "\n".join([
-        f"- [{p.get('source', 'N/A')}] {p.get('year', 'N/A')}: {p.get('title', 'N/A')}"
-        for p in papers[:10]
-    ])
+    if scored_sample:
+        numbered = scored_sample
+    else:
+        numbered = [
+            {"n": i, "title": p.get("title", "N/A"), "year": p.get("year", "N/A"),
+             "source": p.get("source", "N/A"),
+             "abstract_preview": (p.get("abstract") or "")[:300]}
+            for i, p in enumerate(papers[:40], 1)
+        ]
+
+    # G1d (QA, 2026-10-15): include the same 300-char abstract snippet the
+    # analysis saw. With titles only, a claim that was supported by a
+    # paper's abstract (e.g. a trial measuring PGE2) was wrongly judged
+    # "likely hallucinated".
+    def _entry(p):
+        line = f"#{p.get('n')}. [{p.get('source', 'N/A')}] {p.get('year', 'N/A')}: {p.get('title', 'N/A')}"
+        snippet = (p.get("abstract_preview") or "").strip()
+        return f"{line}\n   {snippet}" if snippet else line
+
+    paper_titles = "\n\n".join(_entry(p) for p in numbered)
 
     verified_fields = []
 
@@ -196,12 +220,15 @@ An innovation suggestion was made to a researcher. Verify it is grounded in the 
 Innovation Suggestion:
 "{field}"
 
-Papers Found:
+Papers Found (numbered exactly as in the analysis that produced the
+suggestion — "Paper #N" in the suggestion refers to #N below; each paper
+shows its title and, where available, the same abstract excerpt the
+analysis was given — judge only against this information):
 {paper_titles}
 
 TASK:
 1. Is this suggestion based on evidence from the papers listed above?
-2. Which paper(s) support this suggestion?
+2. Which paper(s) support this suggestion? Use their exact titles.
 3. Is this a reasonable gap identified from the papers?
 
 Return ONLY valid JSON:
@@ -213,7 +240,10 @@ Return ONLY valid JSON:
 }}
 """
         try:
-            raw = call_llm(prompt, max_tokens=200)
+            # 200 -> 600: 200 could cut the JSON off mid-answer (several
+            # full titles in supporting_papers), which was then counted as
+            # "Verification failed" / ungrounded.
+            raw = call_llm(prompt, max_tokens=600)
             json_match = re.search(r'\{.*\}', raw, re.DOTALL)
             if json_match:
                 result = json.loads(json_match.group())
@@ -658,7 +688,7 @@ def run_evidence_gatekeeper(summary: Dict, audit: Dict) -> Dict:
 
     # Step 2: Verify innovation fields
     print(f"\n💡 Verifying {len(fields)} innovation field(s)...")
-    verified_fields = verify_innovation_fields(fields, papers)
+    verified_fields = verify_innovation_fields(fields, papers, audit.get("_scored_sample"))
     grounded_count  = sum(1 for f in verified_fields if f.get("grounded"))
     print(f"  ✅ Grounded: {grounded_count}/{len(verified_fields)} fields")
 

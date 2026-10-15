@@ -5,6 +5,7 @@ Unified search across PubMed, Semantic Scholar, Scopus, and Cochrane
 
 import os
 import time
+import threading
 import re
 import html
 import requests
@@ -28,6 +29,68 @@ def rate_limit():
     if elapsed < RATE_LIMIT:
         time.sleep(RATE_LIMIT - elapsed)
     _last_call_time = now
+
+
+# ============================================================
+# PER-API THROTTLING (QA fix, 2026-10-15)
+# The Innovation Audit searches 4 keyword angles in parallel, so several
+# threads hit the same API at the same moment. Live logs showed PubMed
+# "HTTP 429" + "not well-formed" and Semantic Scholar "HTTP 429" on 2 of 4
+# angles each. Published limits:
+#   - NCBI E-utilities: 3 requests/second without an API key, 10/s with one
+#     (https://www.ncbi.nlm.nih.gov/books/NBK25497/)
+#   - Semantic Scholar: 1 request/second with an API key
+#     (https://www.semanticscholar.org/product/api)
+# Each API gets its own thread-safe minimum spacing between requests, and a
+# 429 is retried once after the server's Retry-After (or 2 s).
+# ============================================================
+
+NCBI_API_KEY = os.environ.get("NCBI_API_KEY", "")
+
+
+class _Throttle:
+    """Thread-safe minimum interval between successive requests to one API.
+    Callers queue on the lock, so parallel threads take turns instead of
+    bursting past the provider's per-second limit."""
+
+    def __init__(self, min_interval):
+        self.min_interval = min_interval
+        self._lock = threading.Lock()
+        self._next_allowed = 0.0
+
+    def wait(self):
+        with self._lock:
+            now = time.monotonic()
+            if self._next_allowed > now:
+                time.sleep(self._next_allowed - now)
+                now = time.monotonic()
+            self._next_allowed = now + self.min_interval
+
+
+# PubMed: 0.4 s spacing = 2.5 req/s (< 3/s); 0.12 s = ~8 req/s (< 10/s) with a key.
+_PUBMED_THROTTLE = _Throttle(0.12 if NCBI_API_KEY else 0.4)
+# Semantic Scholar: 1.1 s spacing (< 1 req/s).
+_SEMANTIC_SCHOLAR_THROTTLE = _Throttle(1.1)
+
+
+def _throttled_get(throttle, url, attempts=2, **kwargs):
+    """requests.get() behind a per-API throttle, retrying once on HTTP 429.
+    Returns the final Response (callers keep their own status handling)."""
+    resp = None
+    for attempt in range(attempts):
+        throttle.wait()
+        resp = requests.get(url, **kwargs)
+        if resp.status_code != 429 or attempt == attempts - 1:
+            return resp
+        retry_after = resp.headers.get("Retry-After")
+        try:
+            delay = float(retry_after) if retry_after else 2.0
+        except ValueError:
+            delay = 2.0
+        delay = min(max(delay, 0.5), 10.0)
+        print(f"  Rate limited (HTTP 429) by {url.split('/')[2]} \u2014 retrying in {delay:.1f}s")
+        time.sleep(delay)
+    return resp
 
 
 def grouped_and_query(keywords, field_prefix=""):
@@ -81,9 +144,12 @@ def search_pubmed(keywords, max_results=10):
         for query in strategies:
             if not query:
                 continue
-            search_resp = requests.get(search_url, params={
+            search_params = {
                 "db": "pubmed", "term": query, "retmax": max_results, "retmode": "json"
-            }, timeout=10)
+            }
+            if NCBI_API_KEY:
+                search_params["api_key"] = NCBI_API_KEY
+            search_resp = _throttled_get(_PUBMED_THROTTLE, search_url, params=search_params, timeout=10)
 
             if search_resp.status_code != 200:
                 print(f"  PubMed: HTTP {search_resp.status_code}")
@@ -98,9 +164,15 @@ def search_pubmed(keywords, max_results=10):
             return []
 
         # Fetch details
-        fetch_resp = requests.get(fetch_url, params={
-            "db": "pubmed", "id": ",".join(ids), "retmode": "xml"
-        }, timeout=15)
+        fetch_params = {"db": "pubmed", "id": ",".join(ids), "retmode": "xml"}
+        if NCBI_API_KEY:
+            fetch_params["api_key"] = NCBI_API_KEY
+        fetch_resp = _throttled_get(_PUBMED_THROTTLE, fetch_url, params=fetch_params, timeout=15)
+        # Check the status before parsing: a 429/5xx body is not XML, and
+        # parsing it was the source of "not well-formed (invalid token)".
+        if fetch_resp.status_code != 200:
+            print(f"  PubMed efetch: HTTP {fetch_resp.status_code}")
+            return None
 
         papers = []
         root = ET.fromstring(fetch_resp.content)
@@ -175,7 +247,7 @@ def search_semantic_scholar(keywords, max_results=5):
         headers["x-api-key"] = SEMANTIC_SCHOLAR_API_KEY
 
     try:
-        resp = requests.get(url, params={
+        resp = _throttled_get(_SEMANTIC_SCHOLAR_THROTTLE, url, params={
             "query": query, "limit": max_results,
             "fields": "title,abstract,year,authors,venue,externalIds,tldr,openAccessPdf"
         }, headers=headers, timeout=10)
@@ -282,41 +354,79 @@ def search_scopus(keywords, max_results=10):
 
 
 def search_cochrane(keywords, max_results=10):
-    """Search Cochrane Library via RSS feeds (no API key required)"""
-    # Build query from keywords, then URL-encode so spaces and special
-    # characters are safe to place inside the URL query string.
-    query = " ".join(keywords)
-    encoded_query = quote_plus(query)
+    """Search Cochrane Reviews (Cochrane Database of Systematic Reviews, CDSR)
+    via the Europe PMC REST API, restricted to that journal.
 
-    # Cochrane RSS feed URL (free, no key)
-    url = f"https://www.cochranelibrary.com/rss/cochrane-reviews.xml?searchTerm={encoded_query}"
+    Replaces the previous Cochrane Library RSS feed
+    (cochranelibrary.com/rss/cochrane-reviews.xml?searchTerm=...), which
+    failed on every request in QA on 2026-10-15 ("mismatched tag" XML parse
+    error — the response was not a readable feed), so Cochrane contributed
+    0 papers to every search.
+
+    Verified live before this change: a Europe PMC query restricted to
+    JOURNAL:"Cochrane Database Syst Rev" returns only Cochrane reviews with
+    real Cochrane DOIs (10.1002/14651858.CDxxxxxx), and finds the reference
+    review used in QA (Hayden et al. 2021, CD009790.pub2). No API key needed,
+    and it does not count against NCBI's PubMed rate limit.
+
+    Scope note: this covers Cochrane REVIEWS (CDSR) only. CENTRAL (the
+    Cochrane trials register) has no public search API, so it is not
+    searched here.
+
+    Keyword combination mirrors search_pubmed(): the grouped query first,
+    then all keywords OR'd, then the first keyword alone — each phrase is
+    quoted so multi-word keywords are searched as phrases, and every
+    strategy is ANDed with the CDSR journal filter.
+    """
+    url = "https://www.ebi.ac.uk/europepmc/webservices/rest/search"
+    journal_filter = 'JOURNAL:"Cochrane Database Syst Rev"'
+
+    # Quote each keyword as a phrase; strip any embedded quotes so a keyword
+    # can never break the query syntax.
+    quoted = [f'"{kw.replace(chr(34), "").strip()}"' for kw in keywords if kw and kw.strip()]
+    if not quoted:
+        return []
+
+    strategies = [
+        grouped_and_query(quoted),
+        "(" + " OR ".join(quoted) + ")",
+        quoted[0],
+    ]
 
     try:
-        feed = feedparser.parse(url)
-
-        # feedparser swallows network/parse errors internally rather than
-        # raising — it sets bozo=1 and stashes the exception instead. If
-        # that happened and we got no entries either, treat it as a failed
-        # request rather than a genuine zero-result search.
-        if getattr(feed, "bozo", 0) and not feed.entries:
-            print(f"  Cochrane: feed error — {getattr(feed, 'bozo_exception', 'unknown')}")
-            return None
+        results = []
+        for strategy in strategies:
+            resp = requests.get(url, params={
+                "query":      f"{journal_filter} AND {strategy}",
+                "resultType": "core",
+                "pageSize":   max_results,
+                "format":     "json"
+            }, timeout=15)
+            if resp.status_code != 200:
+                print(f"  Cochrane (via Europe PMC): HTTP {resp.status_code}")
+                return None
+            results = resp.json().get("resultList", {}).get("result", [])
+            if results:
+                print(f"  Cochrane (via Europe PMC): matched with query '{strategy[:60]}'")
+                break
 
         papers = []
+        for item in results:
+            title    = (item.get("title") or "N/A").rstrip(".")
+            abstract = (item.get("abstractText") or "")[:500]
+            year     = str(item.get("pubYear") or "N/A")
+            doi      = item.get("doi") or "N/A"
 
-        for entry in feed.entries[:max_results]:
-            year    = entry.published[:4] if hasattr(entry, 'published') else "N/A"
-            title   = entry.get("title", "N/A")
-            abstract = entry.summary[:500] if hasattr(entry, 'summary') else ""
-            doi     = entry.get("link", "N/A")  # Cochrane link is the stable URL/DOI
-
-            # Authors from feedparser tags
-            raw_authors = entry.get("authors", [])
-            if raw_authors:
-                names = [a.get("name", "") for a in raw_authors[:5] if a.get("name")]
-                authors = ", ".join(names) + (" et al." if len(raw_authors) > 5 else "") if names else "N/A"
+            author_list = item.get("authorList", {}).get("author", [])
+            if author_list:
+                names = []
+                for a in author_list[:5]:
+                    full = a.get("fullName") or f"{a.get('lastName', '')} {a.get('firstName', '')}".strip()
+                    if full:
+                        names.append(full)
+                authors = ", ".join(names) + (" et al." if len(author_list) > 5 else "") if names else "N/A"
             else:
-                authors = "Cochrane Collaboration"
+                authors = "N/A"
 
             papers.append({
                 "title": title, "abstract": abstract, "year": year,

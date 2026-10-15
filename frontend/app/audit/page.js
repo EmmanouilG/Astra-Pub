@@ -10,6 +10,42 @@ const DB_LABELS_VIEW = {
   eric: 'ERIC', arxiv: 'arXiv'
 }
 
+// Link for a paper's DOI field: bare "10.x" DOIs go through doi.org, full
+// URLs are used as-is, anything else (e.g. "N/A") gets no link.
+function doiHref(doi) {
+  if (!doi || doi === 'N/A') return null
+  const d = String(doi).trim()
+  if (/^https?:\/\//i.test(d)) return d
+  if (/^10\./.test(d)) return `https://doi.org/${d}`
+  return null
+}
+
+// QA fix (G1, 2026-10-15): the analysis text cites papers as "Paper #N",
+// numbered in the sample the AI was given. audit.referenced_papers resolves
+// each cited number to the real paper (title, year, source, DOI) so the
+// researcher can open and check the evidence. Older saved audits don't have
+// this field, so nothing is rendered for them.
+function ReferencedPapers({ papers }) {
+  if (!papers?.length) return null
+  return (
+    <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-2">
+      <h2 className="text-sm font-medium text-gray-400">Papers referenced above</h2>
+      <p className="text-xs text-gray-500">&ldquo;Paper #N&rdquo; in the text refers to these papers from the analysed sample.</p>
+      {papers.map(p => {
+        const href = doiHref(p.doi)
+        return (
+          <div key={p.n} className="text-xs text-gray-300 leading-relaxed">
+            <span className="text-gray-500 font-medium">#{p.n}</span> · {p.title} · {p.year} · {p.source}
+            {href && (
+              <> · <a href={href} target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:text-blue-300 underline">DOI</a></>
+            )}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
 // ── Read-only view — shown once methodology work has started ──
 function AuditView({ audit, onContinue }) {
   const scoreColor = audit?.innovation_score >= 70 ? 'text-green-400' :
@@ -64,6 +100,8 @@ function AuditView({ audit, onContinue }) {
           </div>
         )}
 
+        <ReferencedPapers papers={audit?.referenced_papers} />
+
         <button onClick={onContinue}
           className="w-full bg-blue-600 hover:bg-blue-500 text-white font-medium py-3 rounded-xl text-sm transition">
           → View Databases &amp; Papers
@@ -78,6 +116,14 @@ export default function Audit() {
   const [audit, setAudit] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  // Audit-request failures (e.g. the backend's 504 "Audit timed out") get
+  // their own state so the error screen can offer a Retry that re-runs the
+  // audit, without changing how the existing `error` (refine-direction etc.)
+  // behaves.
+  const [auditError, setAuditError] = useState('')
+  // The databases actually being searched in the current run, so the
+  // loading screen lists the real set instead of a hard-coded list of all 8.
+  const [searchingDbs, setSearchingDbs] = useState([])
   const [selectedField, setSelectedField] = useState(null)
 
   // --- Evidence Gatekeeper (Objective 2) state ---
@@ -177,7 +223,11 @@ export default function Audit() {
       // while never actually having searched the new keyword at all.
       const keywordsMatch = r?.data?.audit?._keywords_used
         && JSON.stringify(r.data.audit._keywords_used) === JSON.stringify(s.keywords)
-      if (r?.data?.audit && keywordsMatch) {
+      // Also require a real numeric score: a failed run saved by an older
+      // version of this page (a 504 body such as {"detail": "Audit timed
+      // out"} has no innovation_score) must be re-run, not shown as "—%".
+      const auditIsValid = typeof r?.data?.audit?.innovation_score === 'number'
+      if (r?.data?.audit && keywordsMatch && auditIsValid) {
         setAudit(r.data.audit)
         // Restore a previously-saved gatekeeper result — or, if a run was
         // still in progress when the researcher last navigated away, pick
@@ -201,7 +251,22 @@ export default function Audit() {
   const runAudit = async (s) => {
     setLoading(true)
 
-    const selectedDatabases = JSON.parse(sessionStorage.getItem('selected_databases') || JSON.stringify(ALL_DB_IDS))
+    // Database choice for this run, in priority order:
+    //   1. the researcher's own selection (set on the Database Selector page);
+    //   2. the databases the dialogue AI judged relevant to this topic
+    //      (summary.suggested_databases) — the backend already scores ONLY
+    //      papers from these (innovation_audit.py), so searching the others
+    //      on the first run only added time (confirmed live: ERIC + arXiv +
+    //      OpenAlex were 693 of 1,498 papers and pushed the run past the
+    //      backend's 180 s limit);
+    //   3. all databases, only if there are no suggestions at all.
+    const storedSelection = sessionStorage.getItem('selected_databases')
+    const suggested = (s.suggested_databases || []).filter(id => ALL_DB_IDS.includes(id))
+    const selectedDatabases = storedSelection
+      ? JSON.parse(storedSelection)
+      : (suggested.length ? suggested : ALL_DB_IDS)
+    setSearchingDbs(selectedDatabases)
+    setAuditError('')
 
     try {
       const res = await fetch(`${API_BASE}/audit/run`, {
@@ -212,6 +277,19 @@ export default function Audit() {
           databases: selectedDatabases
         })
       })
+      // A non-2xx response (e.g. 504 "Audit timed out") is a failed run, not
+      // a result: show the real reason with a Retry, and never save it.
+      if (!res.ok) {
+        let detail = `HTTP ${res.status}`
+        try {
+          const body = await res.json()
+          if (body?.detail) detail = `${body.detail} (HTTP ${res.status})`
+        } catch {}
+        setAuditError(`The Innovation Audit could not complete: ${detail}.`)
+        setLoading(false)
+        return
+      }
+
       const data = await res.json()
 
       const failed = data.error || data.innovation_score === null || data.papers_found === 0
@@ -416,7 +494,7 @@ export default function Audit() {
   }
 
   const auditMessages = [
-    { main: 'Searching every available database...', sub: 'PubMed, Semantic Scholar, Scopus, Cochrane, OpenAlex, Europe PMC, ERIC, arXiv' },
+    { main: 'Searching selected databases...', sub: searchingDbs.map(id => DB_LABELS[id] || id).join(', ') },
     { main: 'Retrieving paper metadata...', sub: 'Fetching titles and abstracts' },
     { main: 'Removing duplicates...', sub: 'Deduplicating results across databases' },
     { main: 'Analysing papers with Claude...', sub: 'Evaluating existing research' },
@@ -448,6 +526,28 @@ export default function Audit() {
   if (error) return (
     <main className="min-h-screen bg-gray-950 text-white flex items-center justify-center">
       <p className="text-red-400">{error}</p>
+    </main>
+  )
+
+  if (auditError) return (
+    <main className="min-h-screen bg-gray-950 text-white flex flex-col items-center justify-center gap-4 px-4 text-center">
+      <p className="text-red-400">{auditError}</p>
+      <div className="flex gap-3">
+        <button
+          onClick={goBackToChat}
+          className="bg-gray-800 hover:bg-gray-700 text-white text-sm font-medium px-5 py-2.5 rounded-xl transition"
+        >
+          ← Back to Chat
+        </button>
+        {summary && (
+          <button
+            onClick={() => runAudit(summary)}
+            className="bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium px-5 py-2.5 rounded-xl transition"
+          >
+            Retry audit
+          </button>
+        )}
+      </div>
     </main>
   )
 
@@ -595,6 +695,8 @@ export default function Audit() {
           </div>
         )}
 
+        <ReferencedPapers papers={audit?.referenced_papers} />
+
         {/* ============================================================ */}
         {/* Evidence Gatekeeper (Objective 2) — Zero-Hallucination check */}
         {/* ============================================================ */}
@@ -624,7 +726,7 @@ export default function Audit() {
 
           {gkLoading && (
             <p className="text-xs text-gray-500 text-center">
-              This checks each paper individually and may take up to a minute.
+              This checks each paper individually and may take 3–4 minutes.
             </p>
           )}
 
