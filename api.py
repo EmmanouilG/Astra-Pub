@@ -719,6 +719,46 @@ Study types: [suggest based on review type]"""
 # ROUTE — Claude Step Review (proxy to avoid CORS)
 # ============================================================
 
+# ============================================================
+# QA fix R1 (2026-10-15): grounded PRISMA 2020 item numbers in reviews.
+# In QA, a Step 1 review cited PRISMA 2020 items with the wrong numbers
+# ("Item 6 = eligibility criteria" — it is Item 5; "Item 4 = rationale" —
+# it is Item 3; "Items 12 and 18 = outcomes" — outcomes are Item 10a).
+# Every playbook step's review goes through this endpoint, so when a prompt
+# is about PRISMA 2020 the official item list is attached and the reviewer
+# is told to cite item numbers only from it.
+# Source: Page MJ et al. The PRISMA 2020 statement. BMJ 2021;372:n71,
+# Table 1 (PMC8007028). Not attached to PRISMA-ScR prompts, whose checklist
+# is numbered differently.
+# ============================================================
+PRISMA_2020_ITEMS = """PRISMA 2020 checklist — official item numbers (Page et al., BMJ 2021;372:n71, Table 1):
+TITLE: 1 Title
+ABSTRACT: 2 Abstract
+INTRODUCTION: 3 Rationale; 4 Objectives
+METHODS: 5 Eligibility criteria; 6 Information sources; 7 Search strategy; 8 Selection process;
+  9 Data collection process; 10a Data items (outcomes); 10b Data items (other variables);
+  11 Study risk of bias assessment; 12 Effect measures; 13a-13f Synthesis methods;
+  14 Reporting bias assessment; 15 Certainty assessment
+RESULTS: 16a-16b Study selection; 17 Study characteristics; 18 Risk of bias in studies;
+  19 Results of individual studies; 20a-20d Results of syntheses; 21 Reporting biases;
+  22 Certainty of evidence
+DISCUSSION: 23a-23d Discussion
+OTHER INFORMATION: 24a-24c Registration and protocol; 25 Support; 26 Competing interests;
+  27 Availability of data, code, and other materials"""
+
+
+def _ground_review_prompt(prompt: str) -> str:
+    if "PRISMA 2020" in prompt and "PRISMA-ScR" not in prompt:
+        return (
+            f"{prompt}\n\n"
+            "REFERENCE — use ONLY these PRISMA 2020 item numbers if you cite PRISMA items. "
+            "Do not cite any PRISMA item number, or any Cochrane Handbook chapter/section "
+            "number, that you are not certain of; describe the requirement in words instead.\n"
+            f"{PRISMA_2020_ITEMS}"
+        )
+    return prompt
+
+
 @app.post("/review/step")
 def review_step(req: ReviewRequest):
     import anthropic
@@ -726,7 +766,7 @@ def review_step(req: ReviewRequest):
     message = client.messages.create(
         model="claude-sonnet-4-6",
         max_tokens=8000,
-        messages=[{"role": "user", "content": req.prompt}]
+        messages=[{"role": "user", "content": _ground_review_prompt(req.prompt)}]
     )
     feedback = message.content[0].text if message.content else "No response received."
     is_approved = "VERDICT: APPROVED" in feedback.upper()
