@@ -564,7 +564,11 @@ export default function Audit() {
   // Gatekeeper verification numbers (safe optional chaining)
   const pv = gatekeeper?.paper_verification
   const gkVerified = pv?.verified ?? 0
-  const gkTotal = pv?.total_papers ?? 0
+  // QA fix V1: off-topic papers are no longer sent to CrossRef, so the
+  // rate is over papers actually CHECKED. Older results (no `checked` key)
+  // fall back to the total, as before.
+  const gkTotal = pv?.checked ?? pv?.total_papers ?? 0
+  const gkNotChecked = pv?.not_checked ?? 0
   const gkUnverified = pv?.unverified ?? 0
   const gkRate = pv?.verification_rate ?? '—'
 
@@ -745,7 +749,7 @@ export default function Audit() {
                 <div className="grid grid-cols-3 gap-3 text-center">
                   <div className="bg-gray-900 rounded-lg py-3">
                     <div className="text-xl font-bold text-white">{gkTotal}</div>
-                    <div className="text-xs text-gray-500 mt-0.5">Total</div>
+                    <div className="text-xs text-gray-500 mt-0.5">Checked</div>
                   </div>
                   <div className="bg-green-950 rounded-lg py-3">
                     <div className="text-xl font-bold text-green-400">{gkVerified}</div>
@@ -761,6 +765,13 @@ export default function Audit() {
                   (often preprints, conference abstracts, or very recent records not yet indexed) and are flagged rather
                   than presented as confirmed.
                 </p>
+                {gkNotChecked > 0 && (
+                  <p className="text-gray-500 text-xs mt-2 leading-relaxed">
+                    {gkNotChecked} paper(s) classified as off-topic for this research question were not checked against
+                    CrossRef (listed as &ldquo;Not checked&rdquo; in the Excel). Every relevant paper, and every paper cited
+                    in the analysis above, was checked.
+                  </p>
+                )}
               </div>
 
               {/* Matched papers — same ordering as the Excel export, shown

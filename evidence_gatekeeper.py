@@ -1,6 +1,9 @@
 import html
 import json
+import os
 import re
+import threading
+import time
 import requests
 from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, List
@@ -31,6 +34,72 @@ def _clean_text(text: str) -> str:
 
 CROSSREF_URL = "https://api.crossref.org/works"
 
+# ============================================================
+# CROSSREF RATE LIMITING (QA fix V1, 2026-10-15)
+# Crossref's documented "polite" pool allows a rate of 10 requests and a
+# concurrency of 3 (https://www.crossref.org/documentation/retrieve-metadata/
+# rest-api/access-and-authentication/). The old code sent 8 requests at once
+# with no retry and treated ANY failure as "Could not verify". On the
+# deployed Railway backend that marked 771 of 1,195 real papers (693 with
+# valid DOIs, including the reference Cochrane review) as unverified, while
+# the same code verified 95.5% from a home PC. Requests now go through a
+# shared throttle (<= ~9/s, at most 3 in flight), 429/5xx responses are
+# retried after Retry-After, and status codes are counted and logged so the
+# cause of any failure is visible in the backend log.
+# ============================================================
+
+CROSSREF_MAILTO   = os.environ.get("CROSSREF_MAILTO", "research@astrapub.com")
+CROSSREF_HEADERS  = {"User-Agent": f"AstraPub/1.0 (mailto:{CROSSREF_MAILTO})"}
+CROSSREF_MAX_CONCURRENCY = 3        # Crossref polite-pool concurrency limit
+CROSSREF_MIN_INTERVAL    = 0.11     # seconds between request starts (~9/s < 10/s)
+
+_crossref_slots    = threading.BoundedSemaphore(CROSSREF_MAX_CONCURRENCY)
+_crossref_lock     = threading.Lock()
+_crossref_next_ok  = 0.0
+_crossref_stats    = {}
+_crossref_stats_lock = threading.Lock()
+
+
+def _crossref_count(key: str) -> None:
+    with _crossref_stats_lock:
+        _crossref_stats[key] = _crossref_stats.get(key, 0) + 1
+
+
+def _crossref_get(url: str, params: dict = None, timeout: int = 10, attempts: int = 3):
+    """GET a Crossref URL within the polite-pool limits. Retries 429 and 5xx
+    (honouring Retry-After) and network errors; does NOT retry 404 (a real
+    "not found"). Returns the final Response, or None if every attempt
+    raised a network error."""
+    global _crossref_next_ok
+    resp = None
+    for attempt in range(attempts):
+        with _crossref_lock:
+            now = time.monotonic()
+            if _crossref_next_ok > now:
+                time.sleep(_crossref_next_ok - now)
+                now = time.monotonic()
+            _crossref_next_ok = now + CROSSREF_MIN_INTERVAL
+        try:
+            with _crossref_slots:
+                resp = requests.get(url, params=params, timeout=timeout, headers=CROSSREF_HEADERS)
+        except requests.exceptions.RequestException as e:
+            _crossref_count(f"error:{type(e).__name__}")
+            if attempt < attempts - 1:
+                time.sleep(1.0 * (attempt + 1))
+                continue
+            return None
+        _crossref_count(str(resp.status_code))
+        if (resp.status_code == 429 or resp.status_code >= 500) and attempt < attempts - 1:
+            retry_after = resp.headers.get("Retry-After")
+            try:
+                delay = float(retry_after) if retry_after else 2.0 * (attempt + 1)
+            except ValueError:
+                delay = 2.0 * (attempt + 1)
+            time.sleep(min(max(delay, 0.5), 10.0))
+            continue
+        return resp
+    return resp
+
 
 # ============================================================
 # STEP 1: CROSSREF VERIFICATION
@@ -55,12 +124,8 @@ def verify_paper_crossref(paper: Dict) -> Dict:
     # Try DOI first
     if doi and doi.startswith("10."):
         try:
-            response = requests.get(
-                f"{CROSSREF_URL}/{doi}",
-                timeout=10,
-                headers={"User-Agent": "AstraPub/1.0 (mailto:research@astrapub.com)"}
-            )
-            if response.status_code == 200:
+            response = _crossref_get(f"{CROSSREF_URL}/{doi}", timeout=10)
+            if response is not None and response.status_code == 200:
                 work = response.json().get("message", {})
                 # CrossRef titles/journal names frequently carry raw
                 # publisher markup (e.g. "<scp>EHR</scp>") — clean before
@@ -99,7 +164,7 @@ def verify_paper_crossref(paper: Dict) -> Dict:
     # same 0.6 similarity gate still has to pass before anything is accepted.
     if title and len(title) > 10:
         try:
-            response = requests.get(
+            response = _crossref_get(
                 CROSSREF_URL,
                 params={
                     "query.title": title[:100],
@@ -107,9 +172,8 @@ def verify_paper_crossref(paper: Dict) -> Dict:
                     "select":      "DOI,title,author,container-title,published"
                 },
                 timeout=10,
-                headers={"User-Agent": "AstraPub/1.0 (mailto:research@astrapub.com)"}
             )
-            if response.status_code == 200:
+            if response is not None and response.status_code == 200:
                 items = response.json().get("message", {}).get("items", [])
                 orig_title = title.lower()
                 best_work, best_similarity = None, 0.0
@@ -386,9 +450,15 @@ def build_audit_trail(
     """
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
-    total_papers    = len(verified_papers)
-    verified_count  = sum(1 for p in verified_papers if p.get("verified"))
-    grounded_fields = sum(1 for f in verified_fields if f.get("grounded"))
+    # verified is True / False for papers checked against Crossref, and None
+    # for papers deliberately not checked (classified off-topic) - see V1 in
+    # run_evidence_gatekeeper. The rate is over CHECKED papers only.
+    total_papers     = len(verified_papers)
+    verified_count   = sum(1 for p in verified_papers if p.get("verified") is True)
+    unverified_count = sum(1 for p in verified_papers if p.get("verified") is False)
+    checked_count    = verified_count + unverified_count
+    not_checked      = total_papers - checked_count
+    grounded_fields  = sum(1 for f in verified_fields if f.get("grounded"))
 
     return {
         "generated_at":        now,
@@ -411,9 +481,11 @@ def build_audit_trail(
         },
         "paper_verification": {
             "total_papers":    total_papers,
+            "checked":         checked_count,
+            "not_checked":     not_checked,
             "verified":        verified_count,
-            "unverified":      total_papers - verified_count,
-            "verification_rate": f"{(verified_count/total_papers*100):.1f}%" if total_papers > 0 else "N/A",
+            "unverified":      unverified_count,
+            "verification_rate": f"{(verified_count/checked_count*100):.1f}%" if checked_count > 0 else "N/A",
             "papers":          verified_papers
         },
         "innovation_fields_verification": {
@@ -436,7 +508,7 @@ def _generate_quality_flags(
 
     # Check for unverified papers
     for p in verified_papers:
-        if not p.get("verified"):
+        if p.get("verified") is False:
             flags.append({
                 "severity": "WARNING",
                 "flag":     "UNVERIFIED_PAPER",
@@ -613,25 +685,11 @@ def run_evidence_gatekeeper(summary: Dict, audit: Dict) -> Dict:
     print(f"ASTRA-PUB: EVIDENCE GATEKEEPER — Objective 2")
     print(f"{'='*60}")
     print(f"  Zero-hallucination policy: ENFORCED")
-    print(f"  Verifying all papers via CrossRef...")
+    print(f"  Verifying relevant + cited papers via CrossRef...")
     print(f"{'='*60}\n")
 
     papers = audit.get("_raw_papers", [])
     fields = audit.get("innovation_fields", [])
-
-    # Step 1: Verify papers via CrossRef. Runs concurrently (bounded pool)
-    # instead of one-at-a-time with a sleep between each — at 50 papers per
-    # database across several databases, the old serial approach could take
-    # several minutes; CrossRef's polite pool comfortably supports far more
-    # than 8 requests in flight, so this stays well within their guidelines
-    # while finishing in a fraction of the time. executor.map preserves
-    # input order, so verified_papers still lines up with `papers`.
-    print(f"📋 Verifying {len(papers)} paper(s) via CrossRef (parallel)...")
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        verified_papers = list(pool.map(verify_paper_crossref, papers))
-
-    verified_count = sum(1 for p in verified_papers if p.get("verified"))
-    print(f"\n  ✅ Verified: {verified_count}/{len(verified_papers)} papers")
 
     # Step 1b: Judge each paper's own topical relevance — batched, but
     # chunked to a safe size per call. classify_paper_relevance's own
@@ -679,6 +737,59 @@ def run_evidence_gatekeeper(summary: Dict, audit: Dict) -> Dict:
             p["relevance_reason"] = r["reason"]
     print(f"  ℹ️  Already classified upstream: {len(papers) - len(to_classify)} | Classified now: {len(to_classify)}")
 
+    # Step 1: Verify papers via CrossRef (QA fix V1, 2026-10-15).
+    # Runs AFTER relevance classification so it can focus on the papers that
+    # matter: every paper classified relevant (or whose classification is
+    # unknown), plus every paper in the numbered sample the Innovation Audit
+    # analysis actually used and cited. Papers classified off-topic are not
+    # sent to Crossref; they are recorded as "Not checked" (verified=None),
+    # never as "unverified", so a real paper is never presented as possibly
+    # fabricated just because it was off-topic. Requests respect Crossref's
+    # polite-pool limits via _crossref_get (at most 3 in flight, ~9/s).
+    # pool.map preserves order, so verified_papers lines up with `papers`.
+    def _key(p):
+        doi = (p.get("doi") or "").strip().lower()
+        doi = re.sub(r'^https?://(dx\.)?doi\.org/', '', doi)
+        return ("doi", doi) if doi.startswith("10.") else ("title", (p.get("title") or "").strip().lower())
+
+    sample_keys = {_key(sp) for sp in (audit.get("_scored_sample") or [])}
+    to_check_idx = [i for i, p in enumerate(papers)
+                    if p.get("domain_relevant") is not False or _key(p) in sample_keys]
+
+    with _crossref_stats_lock:
+        _crossref_stats.clear()
+    print(f"\n📋 Verifying {len(to_check_idx)} of {len(papers)} paper(s) via CrossRef "
+          f"(relevant + cited; max {CROSSREF_MAX_CONCURRENCY} concurrent)...")
+    _t0 = time.perf_counter()
+    with ThreadPoolExecutor(max_workers=CROSSREF_MAX_CONCURRENCY) as pool:
+        checked_results = list(pool.map(verify_paper_crossref, [papers[i] for i in to_check_idx]))
+    _elapsed = time.perf_counter() - _t0
+
+    verified_papers = []
+    checked_by_idx = dict(zip(to_check_idx, checked_results))
+    for i, p in enumerate(papers):
+        if i in checked_by_idx:
+            verified_papers.append(checked_by_idx[i])
+        else:
+            original_authors = p.get("authors")
+            verified_papers.append({
+                "verified": None,
+                "method":   "Not checked",
+                "doi":      p.get("doi") or "N/A",
+                "title":    p.get("title", "N/A"),
+                "authors":  [original_authors] if original_authors not in (None, "N/A") else [],
+                "journal":  p.get("journal") or "N/A",
+                "year":     p.get("year", "N/A"),
+                "reason":   "Not checked against CrossRef: classified as off-topic for this research question"
+            })
+
+    verified_count = sum(1 for v in checked_results if v.get("verified"))
+    with _crossref_stats_lock:
+        stats = dict(sorted(_crossref_stats.items()))
+    print(f"  ✅ Verified: {verified_count}/{len(checked_results)} checked papers "
+          f"({len(papers) - len(checked_results)} off-topic not checked) in {_elapsed:.1f}s")
+    print(f"  ℹ️  CrossRef responses (status: count): {stats}")
+
     for vp, p in zip(verified_papers, papers):
         vp["domain_relevant"]  = p.get("domain_relevant")
         vp["stance"]           = p.get("stance", "")
@@ -711,7 +822,8 @@ def run_evidence_gatekeeper(summary: Dict, audit: Dict) -> Dict:
     print(f"\n{'='*60}")
     print(f"EVIDENCE GATEKEEPER COMPLETE")
     print(f"{'='*60}")
-    print(f"  Papers Verified    : {pv.get('verified')}/{pv.get('total_papers')} ({pv.get('verification_rate')})")
+    print(f"  Papers Verified    : {pv.get('verified')}/{pv.get('checked')} checked ({pv.get('verification_rate')}); "
+          f"{pv.get('not_checked')} off-topic not checked; {pv.get('total_papers')} total")
     print(f"  Fields Grounded    : {fv.get('grounded')}/{fv.get('total_fields')}")
     print(f"  Quality Flags      : {len(flags)}")
     print(f"  Innovation Score   : {audit.get('innovation_score')}%")

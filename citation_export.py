@@ -121,6 +121,7 @@ def build_citations_workbook(
     header_fill  = PatternFill("solid", fgColor="1F3864")
     verified_fill   = PatternFill("solid", fgColor="E2EFDA")  # light green
     unverified_fill = PatternFill("solid", fgColor="FCE4E4")  # light red
+    notchecked_fill = PatternFill("solid", fgColor="EDEDED")  # light grey (off-topic, not checked)
     thin = Side(style="thin", color="BFBFBF")
     border = Border(left=thin, right=thin, top=thin, bottom=thin)
     wrap_top = Alignment(vertical="top", wrap_text=True)
@@ -136,10 +137,18 @@ def build_citations_workbook(
     rate = pv.get("verification_rate", "N/A")
     verified_n = pv.get("verified", 0)
     total_n = pv.get("total_papers", len(papers))
-    ws["A3"] = f"Generated: {generated}    |    Verified: {verified_n}/{total_n} ({rate})"
+    # QA fix V1: off-topic papers are no longer sent to CrossRef ("Not
+    # checked"), so the rate is over CHECKED papers. Older audit trails
+    # without these keys fall back to the previous all-papers wording.
+    checked_n = pv.get("checked")
+    if checked_n is not None:
+        ws["A3"] = (f"Generated: {generated}    |    Verified: {verified_n}/{checked_n} checked ({rate})"
+                    f"    |    Not checked (off-topic): {pv.get('not_checked', 0)}    |    Total: {total_n}")
+    else:
+        ws["A3"] = f"Generated: {generated}    |    Verified: {verified_n}/{total_n} ({rate})"
     ws["A3"].font = meta_font
 
-    ws["A4"] = "Citations verified against CrossRef (DOI / title). 'Source Database' is where the record was found — a paper confirmed as the same record via a matching DOI across more than one database lists all of them, comma-separated. 'PDF Link', where present, is a legal open-access PDF resolved by Semantic Scholar (only available for papers found via that database) — never a stored copy, just a link to the paper's own legitimate host."
+    ws["A4"] = "Citations verified against CrossRef (DOI / title). Papers classified as off-topic for this research question are listed as 'Not checked' (grey) — they were not sent to CrossRef, which is not the same as being unverified. 'Source Database' is where the record was found — a paper confirmed as the same record via a matching DOI across more than one database lists all of them, comma-separated. 'PDF Link', where present, is a legal open-access PDF resolved by Semantic Scholar (only available for papers found via that database) — never a stored copy, just a link to the paper's own legitimate host."
     ws["A4"].font = meta_font
 
     ws["A5"] = "'Domain Match' shows whether the AI judged THIS PAPER (its own title/abstract) topically relevant to the research question; 'Other domain' rows are kept for full visibility but excluded from the Innovation Score. 'Stance' (matched papers only) shows how the paper actually references the idea — Completed (an existing study doing essentially the same thing), Supports, Contrasts, or Mentions."
@@ -222,7 +231,8 @@ def build_citations_workbook(
         journal  = p.get("journal", "N/A")
         year     = p.get("year", "N/A")
         doi      = p.get("doi", "N/A")
-        verified = "Yes" if p.get("verified") else "No"
+        v_state  = p.get("verified")
+        verified = "Yes" if v_state is True else ("Not checked" if v_state is None else "No")
         method   = p.get("method", "N/A")
 
         values = [i, title, authors, journal, year, doi, source_display, domain_match, stance or "N/A", verified, method, "Open PDF" if pdf_url else "N/A"]
@@ -240,7 +250,7 @@ def build_citations_workbook(
             pdf_cell.font = Font(color="1155CC", underline="single")
 
         # Shade the whole row green/red by verification status
-        fill = verified_fill if p.get("verified") else unverified_fill
+        fill = verified_fill if v_state is True else (notchecked_fill if v_state is None else unverified_fill)
         for col_idx in range(1, len(COLUMNS) + 1):
             ws.cell(row=row, column=col_idx).fill = fill
 
