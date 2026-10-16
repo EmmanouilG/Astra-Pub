@@ -6,6 +6,28 @@ import { getStepsForType } from '../lib/stepRegistry'
 import { parseLabeledSections } from '../lib/parseLabeledSections'
 import { API_BASE } from '../lib/apiBase'
 
+// QA fix (E1, 2026-10-15): facts about existing reviews (search dates,
+// databases, scope) must come from their PUBLISHED records, fetched by DOI
+// from Europe PMC during the Innovation Audit (audit.existing_reviews) --
+// never from the model's memory. The same block goes into the draft and the
+// review prompts, so the draft is written from it and the review checks it.
+const verifiedReviewsBlock = (a, mode) => {
+  const reviews = Array.isArray(a?.existing_reviews) ? a.existing_reviews : []
+  const records = reviews.length
+    ? reviews.map(r => [
+        `[Paper #${r.n}] ${r.title} (${r.year}). ${r.authors} ${r.journal}. DOI: ${r.doi}. Publication types: ${(r.pub_types || []).join(', ')}`,
+        r.objectives ? `Objectives: ${r.objectives}` : null,
+        r.search_methods ? `Search methods: ${r.search_methods}` : null,
+        r.selection_criteria ? `Selection criteria: ${r.selection_criteria}` : null,
+        r.abstract ? `Abstract: ${r.abstract}` : null,
+      ].filter(Boolean).join('\n')).join('\n\n')
+    : 'None available.'
+  const rules = mode === 'draft'
+    ? `RULES: Any statement about an existing review (its search dates, databases searched, scope, comparators or findings) must come ONLY from the records above, using their exact wording and dates. If a fact is not stated in these records, do not state it. If no records are available, do not state the search dates, databases or coverage of any existing review.`
+    : `ALSO CHECK: Compare every claim in the framework and Value Statement about an existing review (search dates, databases searched, scope, comparators, findings) against the records above. Report as an issue any claim that contradicts them or that they do not support, quoting the record. If no records are available, flag any specific search date or coverage claimed for an existing review as unverified. Still end with exactly one VERDICT line as instructed above.`
+  return `\n\nVERIFIED EXISTING REVIEWS (copied verbatim from their published records, retrieved from Europe PMC by DOI):\n${records}\n\n${rules}`
+}
+
 function EditableField({ label, value, onChange, hint, rows = 3 }) {
   return (
     <div className="space-y-1">
@@ -179,7 +201,7 @@ QUESTION: [One clear research question derived from PICO]
 VALUE: [2-3 sentences on what real-world value this research adds, what gap it fills, and who benefits]
 
 Be specific and operationalizable. Each element should be clear enough that a researcher could apply it to decide whether to include or exclude a study.`
-      const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) })
+      const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: prompt + verifiedReviewsBlock(a, 'draft') }) })
       const data = await res.json()
       parsePICOResponse(data.feedback)
     } catch {
@@ -219,6 +241,8 @@ Be specific and operationalizable. Each element should be clear enough that a re
     try {
       const summary = sessionStorage.getItem('final_summary')
       const s       = summary ? JSON.parse(summary) : {}
+      const auditRaw = sessionStorage.getItem('audit')
+      const a       = auditRaw ? JSON.parse(auditRaw) : {}
       const isRCT     = researchTypeKey === 'RCT'
       const isUmbrella = researchTypeKey === 'UMBRELLA_REVIEW'
       const isScoping = researchTypeKey === 'SCOPING_REVIEW'
@@ -362,7 +386,7 @@ For each issue found, state exactly what needs to be changed and why.
 End with exactly one of:
 VERDICT: APPROVED
 VERDICT: NEEDS WORK`
-      const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) })
+      const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: prompt + verifiedReviewsBlock(a, 'review') }) })
       const data = await res.json()
       const result = { stepNumber: 1, stepLabel: 'Define PICO', verdict: data.verdict, feedback: data.feedback, timestamp: Date.now() }
       setPicoReview(result)

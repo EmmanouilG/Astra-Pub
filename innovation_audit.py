@@ -474,6 +474,118 @@ def _classify_and_annotate(papers: List[Dict], summary: Dict) -> None:
 
 
 # ============================================================
+# QA fix (E1, 2026-10-15): VERIFIED EXISTING-REVIEW RECORDS
+# Downstream steps (PICO value statement, peer review) used to state facts
+# about existing reviews -- e.g. "searched up to 2021" -- from the model's
+# memory. Here, every paper the audit actually referenced is looked up by
+# DOI in Europe PMC; if its published record says it is a systematic
+# review / meta-analysis / review, its Objectives, Search methods and
+# Selection criteria are stored VERBATIM from the published abstract, so
+# later prompts can only state these facts from the source record.
+# ============================================================
+EUROPE_PMC_SEARCH_URL = "https://www.ebi.ac.uk/europepmc/webservices/rest/search"
+_REVIEW_PUB_TYPES = {"systematic review", "meta-analysis", "review"}
+_MAX_REVIEW_LOOKUPS = 8
+_ABSTRACT_FALLBACK_CHARS = 3000
+
+
+def _clean_html(text: str) -> str:
+    text = re.sub(r"<[^>]+>", " ", text or "")
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _split_abstract_sections(abstract_html: str) -> Dict[str, str]:
+    """Splits a structured abstract on its <h4>Heading</h4> markers into
+    {"heading lower-case": "verbatim text"}. Empty dict if unstructured."""
+    parts = re.split(r"<h4>(.*?)</h4>", abstract_html or "", flags=re.I | re.S)
+    sections = {}
+    # parts = [before, heading1, text1, heading2, text2, ...]
+    for i in range(1, len(parts) - 1, 2):
+        heading = _clean_html(parts[i]).lower()
+        if heading:
+            sections[heading] = _clean_html(parts[i + 1])
+    return sections
+
+
+def _abstract_with_inline_headings(abstract_html: str) -> str:
+    """Abstract as plain text with any <h4>Heading</h4> kept inline as
+    "Heading: ...", cut at a word boundary to _ABSTRACT_FALLBACK_CHARS."""
+    text = re.sub(r"<h4>(.*?)</h4>",
+                  lambda m: " " + _clean_html(m.group(1)).rstrip(":") + ": ",
+                  abstract_html or "", flags=re.I | re.S)
+    text = _clean_html(text)
+    if len(text) > _ABSTRACT_FALLBACK_CHARS:
+        text = text[:_ABSTRACT_FALLBACK_CHARS].rsplit(" ", 1)[0] + " ..."
+    return text
+
+
+def _fetch_europe_pmc_record(doi: str) -> Dict:
+    """One Europe PMC core record by exact DOI, or {} if not found/failed."""
+    try:
+        r = requests.get(
+            EUROPE_PMC_SEARCH_URL,
+            params={"query": f"DOI:{doi}", "resultType": "core", "format": "json", "pageSize": 1},
+            timeout=10,
+        )
+        if r.status_code != 200:
+            print(f"     ⚠️  Europe PMC HTTP {r.status_code} for DOI {doi}")
+            return {}
+        results = r.json().get("resultList", {}).get("result", [])
+        if not results:
+            return {}
+        rec = results[0]
+        # Only accept an exact DOI match -- never a near match.
+        if (rec.get("doi") or "").strip().lower() != doi.strip().lower():
+            return {}
+        return rec
+    except Exception as e:
+        print(f"     ⚠️  Europe PMC lookup failed for DOI {doi}: {e}")
+        return {}
+
+
+def fetch_existing_review_records(referenced_papers: List[Dict]) -> List[Dict]:
+    """For each referenced paper with a DOI, fetches its Europe PMC record and
+    keeps it only if the record's own publication types mark it as a review.
+    Never raises: any failure just means that review has no verified record."""
+    reviews = []
+    candidates = [p for p in (referenced_papers or [])
+                  if p.get("doi") and p.get("doi") != "N/A"][:_MAX_REVIEW_LOOKUPS]
+    for p in candidates:
+        doi = str(p["doi"]).replace("https://doi.org/", "").strip()
+        rec = _fetch_europe_pmc_record(doi)
+        if not rec:
+            continue
+        pub_types = [t for t in rec.get("pubTypeList", {}).get("pubType", []) if isinstance(t, str)]
+        if not any(t.lower() in _REVIEW_PUB_TYPES for t in pub_types):
+            continue
+        sections = _split_abstract_sections(rec.get("abstractText", ""))
+        entry = {
+            "n":          p.get("n"),
+            "title":      _clean_html(rec.get("title", "")),
+            "authors":    rec.get("authorString", ""),
+            "year":       rec.get("pubYear", ""),
+            "journal":    rec.get("journalInfo", {}).get("journal", {}).get("title", ""),
+            "doi":        rec.get("doi", doi),
+            "pmid":       rec.get("pmid", ""),
+            "pub_types":  pub_types,
+            "source":     "Europe PMC record (" + EUROPE_PMC_SEARCH_URL + ")",
+        }
+        if sections.get("search methods"):
+            # Cochrane-style structured abstract: keep the three sections
+            # that describe the review's scope and search, verbatim.
+            entry["objectives"]         = sections.get("objectives", "")
+            entry["search_methods"]     = sections.get("search methods", "")
+            entry["selection_criteria"] = sections.get("selection criteria", "")
+        else:
+            # E1b: any other format (other heading names, or no headings):
+            # keep the abstract itself, headings inline, so nothing is lost
+            # whatever the journal calls its sections.
+            entry["abstract"] = _abstract_with_inline_headings(rec.get("abstractText", ""))
+        reviews.append(entry)
+    return reviews
+
+
+# ============================================================
 # MAIN FUNCTION — Full Innovation Audit
 # ============================================================
 
@@ -602,6 +714,14 @@ def run_innovation_audit(summary: Dict, selected_databases: List[str] = None) ->
     _t = time.perf_counter()
     audit_result = analyse_innovation(summary, relevant_papers or unique_papers)
     _timings["Score analysis (Claude)"] = time.perf_counter() - _t
+
+    # E1: verified published records for existing reviews the analysis cited.
+    _t = time.perf_counter()
+    audit_result["existing_reviews"] = fetch_existing_review_records(
+        audit_result.get("referenced_papers", []))
+    _timings[f"Existing-review records (Europe PMC, {len(audit_result['existing_reviews'])} found)"] = time.perf_counter() - _t
+    for _rv in audit_result["existing_reviews"]:
+        print(f"  📗 Verified review record: {_rv['title'][:80]} ({_rv['year']}, DOI {_rv['doi']})")
 
     # _raw_papers feeds the Database Selector, Evidence Gatekeeper, and
     # Excel/RIS exports downstream — restore the FULL set (relevant + other)
