@@ -54,6 +54,35 @@ def _paper_text(paper: Dict, limit: int = _MAX_PER_PAPER) -> str:
     return text[:limit]
 
 
+def _norm_doi(d: str) -> str:
+    d = (d or "").strip().lower()
+    for pre in ("https://doi.org/", "http://doi.org/", "https://dx.doi.org/", "doi.org/", "doi:"):
+        if d.startswith(pre):
+            d = d[len(pre):]
+    return d.strip()
+
+
+def _norm_title(t: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", (t or "").lower()).strip()
+
+
+def _dedupe(papers: List[Dict]) -> List[Dict]:
+    """Drop duplicate papers so the PICO isn't skewed by the same work counted
+    twice — e.g. a paper the researcher downloaded AND already had in Zotero.
+    Matches on normalised DOI first, then normalised title."""
+    seen_doi, seen_title, out = set(), set(), []
+    for p in papers:
+        doi, title = _norm_doi(p.get("doi")), _norm_title(p.get("title"))
+        if (doi and doi in seen_doi) or (title and title in seen_title):
+            continue
+        if doi:
+            seen_doi.add(doi)
+        if title:
+            seen_title.add(title)
+        out.append(p)
+    return out
+
+
 def _parse_labeled(text: str) -> Dict[str, str]:
     """Pull P/I/C/O/QUESTION/VALUE lines from the model response."""
     labels = ["P", "I", "C", "O", "QUESTION", "VALUE"]
@@ -72,7 +101,10 @@ def _parse_labeled(text: str) -> Dict[str, str]:
 
 def induce_pico_from_papers(papers: List[Dict]) -> Dict:
     """Induce a grounded PICO from a list of papers (reader items)."""
-    papers = [p for p in papers if p.get("title")][:_MAX_PAPERS]
+    titled = [p for p in papers if p.get("title")]
+    deduped = _dedupe(titled)
+    duplicates_removed = len(titled) - len(deduped)
+    papers = deduped[:_MAX_PAPERS]
     if not papers:
         return {"error": "No usable papers in the collection.", "pico": {}, "provenance": []}
 
@@ -120,6 +152,7 @@ VALUE: [2-3 sentences: what review this curated set supports and its contributio
             for i, p in enumerate(papers, 1)
         ],
         "papers_with_text": n_text,
+        "duplicates_removed": duplicates_removed,
         "raw": raw,
     }
 

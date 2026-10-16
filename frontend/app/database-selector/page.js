@@ -22,7 +22,7 @@ const ALL_DATABASES = [
   { id: 'arxiv',            label: 'arXiv',                 description: 'CS, AI, physics, maths & biology preprints',  available: true  },
   // Key-gated: adapter built, dormant until an API key is set in .env.
   { id: 'lens',             label: 'Lens.org',              description: 'Scholarly works + patents — needs a Lens API token', available: false, reason: 'key' },
-  { id: 'web_of_science',   label: 'Web of Science',        description: 'Multidisciplinary citation index — needs a Clarivate key', available: false, reason: 'key' },
+  { id: 'web_of_science',   label: 'Web of Science',        description: 'Multidisciplinary citation index (Clarivate)',             available: true  },
   // No official API — can only be scraped, which breaks ToS and gets blocked.
   { id: 'google_scholar',   label: 'Google Scholar',        description: 'No public API — scraping violates Google ToS and is blocked. Covered instead by OpenAlex + Crossref + Semantic Scholar.', available: false, reason: 'no_api' },
   { id: 'google_scholar_profile', label: 'Google Scholar Profile', description: 'No public API — author profiles can only be scraped.', available: false, reason: 'no_api' },
