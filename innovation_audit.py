@@ -644,6 +644,15 @@ def fetch_existing_review_records(referenced_papers: List[Dict],
     # salient), then the rest of the relevance-ranked sample.
     seen, pool = set(), []
     for p in list(referenced_papers or []) + list(sample_papers or []):
+        # Only ground reviews the relevance step judged ON-TOPIC. Selecting by
+        # publication type alone let a same-drug review for a DIFFERENT
+        # indication slip in (e.g. "melatonin for IBS / epilepsy / anxiety" in a
+        # "melatonin for jet lag" audit) and be stored as an "existing review",
+        # polluting the draft/review grounding. The classifier already marks
+        # these domain_relevant=False — respect that (keep relevant and the
+        # not-yet-classified; drop only the explicit off-topic ones).
+        if p.get("domain_relevant") is False:
+            continue
         doi = str(p.get("doi") or "").replace("https://doi.org/", "").strip().lower()
         if not doi or doi == "n/a" or doi in seen:
             continue
