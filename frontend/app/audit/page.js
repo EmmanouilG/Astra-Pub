@@ -292,9 +292,26 @@ export default function Audit() {
 
       const data = await res.json()
 
-      const failed = data.error || data.innovation_score === null || data.papers_found === 0
+      // Two very different outcomes come back as HTTP 200, and they must NOT
+      // be treated the same (QA fix, 2026-10-16):
+      //   (a) the SEARCH found no papers -> a real keyword problem, so send
+      //       the researcher to the keyword-refine screen.
+      //   (b) the search worked but the AI ANALYSIS step failed (error set, or
+      //       innovation_score === null, while papers WERE found) -> e.g. an
+      //       API rate-limit, out-of-credits, or parse error. That is NOT a
+      //       keyword problem, so show the real reason with a Retry instead of
+      //       wrongly telling the user their keywords are "too specific".
+      const papersFound    = data.papers_found ?? 0
+      const analysisFailed = (data.error || data.innovation_score === null) && papersFound > 0
 
-      if (failed) {
+      if (analysisFailed) {
+        const reason = data.error_detail || data.error || 'the analysis step returned no score'
+        setAuditError(`The Innovation Audit searched successfully (${papersFound} papers) but the AI analysis could not complete: ${reason}. This is an AI-service issue, not a problem with your keywords — please retry.`)
+        setLoading(false)
+        return
+      }
+
+      if (papersFound === 0) {
         const originalDialogue = sessionStorage.getItem('dialogue')
         const parsedDialogue = originalDialogue ? JSON.parse(originalDialogue) : {}
         const originalKeywords = JSON.parse(sessionStorage.getItem('original_keywords') || '[]')
@@ -302,7 +319,7 @@ export default function Audit() {
           summary: s,
           original_keywords: originalKeywords,
           user_keywords: s.keywords,
-          papers_found: data.papers_found ?? 0,
+          papers_found: 0,
           original_dialogue: parsedDialogue?.messages || []
         }))
         router.push('/chat')

@@ -331,6 +331,7 @@ Return ONLY valid JSON:
 }}
 """
 
+    failure_reason = "the AI analysis step did not return a usable result"
     try:
         # max_tokens raised from 800 -> 2000: the previous limit truncated the
         # JSON response mid-string, so no closing brace was ever returned and
@@ -383,6 +384,19 @@ Return ONLY valid JSON:
         import traceback
         print(f"  \u26a0\ufe0f  Innovation analysis failed: {e}")
         traceback.print_exc()
+        # Surface a short, actionable reason to the UI instead of a generic
+        # "Claude analysis failed." A billing/rate-limit/auth error is NOT a
+        # keyword problem, and the frontend uses this to say so (QA, 2026-10-16).
+        _m = str(e).lower()
+        if "credit balance is too low" in _m or "plans & billing" in _m:
+            failure_reason = "the AI service (Anthropic API) is out of credits - add credits under Plans & Billing, then retry"
+        elif "429" in _m or ("rate" in _m and "limit" in _m):
+            failure_reason = "the AI service is rate-limiting requests - wait a moment and retry"
+        elif "authentication" in _m or "401" in _m or "invalid x-api-key" in _m:
+            failure_reason = "the AI service rejected the API key - check its configuration"
+        else:
+            _short = str(e).split("request_id")[0].strip().rstrip("-").strip()
+            failure_reason = (_short[:200] + "...") if len(_short) > 200 else _short
 
     return {
         "innovation_score":  None,
@@ -390,7 +404,8 @@ Return ONLY valid JSON:
         "innovation_fields": [],
         "papers_found":      len(papers),
         "_raw_papers":       papers,
-        "error":             "Claude analysis failed."
+        "error":             "Claude analysis failed.",
+        "error_detail":      failure_reason,
     }
 
 
