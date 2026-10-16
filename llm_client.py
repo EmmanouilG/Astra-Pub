@@ -1,3 +1,10 @@
+# Verify TLS against the OS certificate store (Windows/macOS/Linux), so HTTPS
+# keeps working when an antivirus / proxy / VPN re-signs certificates with a CA
+# that is trusted by the OS but absent from certifi's bundle (observed: AVG
+# Web/Mail Shield "SSL/TLS scanning"). Verification stays ON — nothing disabled.
+import truststore
+truststore.inject_into_ssl()
+
 import os
 from anthropic import Anthropic
 from dotenv import load_dotenv

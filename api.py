@@ -1,3 +1,9 @@
+# Trust the OS certificate store for TLS (see llm_client.py) before anything
+# opens an HTTPS connection, so the backend's LLM + database calls work behind
+# an antivirus/proxy that re-signs certificates.
+import truststore
+truststore.inject_into_ssl()
+
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import Response
 from fastapi.middleware.cors import CORSMiddleware
