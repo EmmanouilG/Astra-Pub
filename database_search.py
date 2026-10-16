@@ -18,6 +18,9 @@ load_dotenv()
 
 ELSEVIER_API_KEY = os.environ.get("ELSEVIER_API_KEY", "")
 SEMANTIC_SCHOLAR_API_KEY = os.environ.get("SEMANTIC_SCHOLAR_API_KEY", "")
+# Key-gated databases: adapters exist but stay dormant until a key is set in .env.
+LENS_API_TOKEN = os.environ.get("LENS_API_TOKEN", "")               # Lens.org scholarly API (approval/subscription)
+WEB_OF_SCIENCE_API_KEY = os.environ.get("WEB_OF_SCIENCE_API_KEY", "")  # Clarivate WoS Starter API (paid)
 RATE_LIMIT = 1.0  # 1 second between API calls
 
 _last_call_time = 0
@@ -638,6 +641,140 @@ def search_arxiv(keywords, max_results=10):
         return None
 
 
+def search_crossref(keywords, max_results=10):
+    """Search Crossref — 150M+ scholarly works, fully free, no API key required."""
+    query = " ".join(keywords)
+    url = "https://api.crossref.org/works"
+    try:
+        rate_limit()
+        resp = requests.get(url, params={
+            "query": query, "rows": max_results,
+            "select": "title,author,issued,DOI,abstract,container-title",
+        }, headers={"User-Agent": "AstraPub/2.0 (mailto:research@astrapub.ai)"}, timeout=15)
+        if resp.status_code != 200:
+            print(f"  Crossref: HTTP {resp.status_code}")
+            return None
+        papers = []
+        for it in resp.json().get("message", {}).get("items", []):
+            title = (it.get("title") or ["N/A"])[0]
+            doi   = it.get("DOI") or "N/A"
+            dp    = (it.get("issued", {}) or {}).get("date-parts") or [[None]]
+            year  = str(dp[0][0]) if dp and dp[0] and dp[0][0] else "N/A"
+
+            au = it.get("author") or []
+            names = [(" ".join(filter(None, [a.get("given", ""), a.get("family", "")])).strip() or a.get("name", ""))
+                     for a in au[:5]]
+            names = [n for n in names if n]
+            authors = (", ".join(names) + (" et al." if len(au) > 5 else "")) if names else "N/A"
+
+            journal = (it.get("container-title") or ["N/A"])[0]
+
+            # Crossref abstracts are JATS XML when present — strip tags to plain text.
+            abstract = it.get("abstract") or ""
+            if abstract:
+                abstract = html.unescape(re.sub(r"<[^>]+>", " ", abstract))
+                abstract = re.sub(r"\s+", " ", abstract).strip()[:500]
+
+            papers.append({
+                "title": title, "abstract": abstract, "year": year,
+                "authors": authors, "journal": journal, "doi": doi,
+                "source": "Crossref",
+            })
+        print(f"  Crossref: Found {len(papers)} papers")
+        return papers
+    except Exception as e:
+        print(f"  Crossref error: {e}")
+        return None
+
+
+def search_lens(keywords, max_results=10):
+    """Search Lens.org scholarly works. KEY-GATED: needs LENS_API_TOKEN (approval/
+    subscription — not free). Returns [] when unconfigured so it is not counted as
+    a failure. Field mapping follows the Lens Scholarly API and may need a small
+    tweak once a real token is available to test against."""
+    if not LENS_API_TOKEN:
+        print("  Lens.org: no LENS_API_TOKEN set — skipping (add a key to .env to enable).")
+        return []
+    url = "https://api.lens.org/scholarly/search"
+    headers = {"Authorization": f"Bearer {LENS_API_TOKEN}", "Content-Type": "application/json"}
+    body = {
+        "query": {"match": {"title": " ".join(keywords)}},
+        "size": min(max_results, 50),
+        "include": ["title", "abstract", "year_published", "authors", "external_ids", "source"],
+    }
+    try:
+        rate_limit()
+        resp = requests.post(url, headers=headers, json=body, timeout=20)
+        if resp.status_code != 200:
+            print(f"  Lens.org: HTTP {resp.status_code}")
+            return None
+        papers = []
+        for d in resp.json().get("data", []):
+            doi = "N/A"
+            for eid in d.get("external_ids", []) or []:
+                if (eid.get("type") or "").lower() == "doi":
+                    doi = eid.get("value") or "N/A"
+                    break
+            au = d.get("authors") or []
+            names = [" ".join(filter(None, [a.get("first_name", ""), a.get("last_name", "")])).strip() for a in au[:5]]
+            names = [n for n in names if n]
+            authors = (", ".join(names) + (" et al." if len(au) > 5 else "")) if names else "N/A"
+            papers.append({
+                "title": d.get("title") or "N/A",
+                "abstract": (d.get("abstract") or "")[:500],
+                "year": str(d.get("year_published") or "N/A"),
+                "authors": authors,
+                "journal": ((d.get("source") or {}).get("title") or "N/A"),
+                "doi": doi, "source": "Lens.org",
+            })
+        print(f"  Lens.org: Found {len(papers)} papers")
+        return papers
+    except Exception as e:
+        print(f"  Lens.org error: {e}")
+        return None
+
+
+def search_web_of_science(keywords, max_results=10):
+    """Search Web of Science via Clarivate's WoS Starter API. KEY-GATED: needs
+    WEB_OF_SCIENCE_API_KEY (paid). Returns [] when unconfigured. The Starter API
+    returns metadata only (no abstracts — that needs the Expanded API). Field
+    mapping may need a small tweak once a real key is available to test against."""
+    if not WEB_OF_SCIENCE_API_KEY:
+        print("  Web of Science: no WEB_OF_SCIENCE_API_KEY set — skipping (add a key to .env to enable).")
+        return []
+    url = "https://api.clarivate.com/apis/wos-starter/v1/documents"
+    query = " AND ".join(keywords[:3]) if keywords else ""
+    headers = {"X-ApiKey": WEB_OF_SCIENCE_API_KEY, "Accept": "application/json"}
+    params = {"q": f"TS=({query})", "limit": min(max_results, 50), "page": 1, "db": "WOS"}
+    try:
+        rate_limit()
+        resp = requests.get(url, headers=headers, params=params, timeout=20)
+        if resp.status_code != 200:
+            print(f"  Web of Science: HTTP {resp.status_code}")
+            return None
+        papers = []
+        for d in resp.json().get("hits", []):
+            src = d.get("source") or {}
+            authors_list = (d.get("names") or {}).get("authors") or []
+            names = [a.get("displayName") or a.get("wosStandard") or "" for a in authors_list[:5]]
+            names = [n for n in names if n]
+            authors = (", ".join(names) + (" et al." if len(authors_list) > 5 else "")) if names else "N/A"
+            papers.append({
+                "title": d.get("title") or "N/A",
+                "abstract": "",
+                "year": str(src.get("publishYear") or "N/A"),
+                "authors": authors,
+                "journal": src.get("sourceTitle") or "N/A",
+                "doi": (d.get("identifiers") or {}).get("doi") or "N/A",
+                "source": "Web of Science",
+            })
+        print(f"  Web of Science: Found {len(papers)} papers")
+        return papers
+    except Exception as e:
+        print(f"  Web of Science error: {e}")
+        return None
+
+
 SEARCH_FUNCTIONS = {
     "pubmed":           search_pubmed,
     "semantic_scholar": search_semantic_scholar,
@@ -647,6 +784,9 @@ SEARCH_FUNCTIONS = {
     "europe_pmc":       search_europe_pmc,
     "eric":             search_eric,
     "arxiv":            search_arxiv,
+    "crossref":         search_crossref,
+    "lens":             search_lens,              # key-gated (LENS_API_TOKEN)
+    "web_of_science":   search_web_of_science,    # key-gated (WEB_OF_SCIENCE_API_KEY)
 }
 
 

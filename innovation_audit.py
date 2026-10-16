@@ -31,7 +31,8 @@ SEMANTIC_SEARCH_URL = "https://api.semanticscholar.org/graph/v1/paper/search"
 SOURCE_LABEL_TO_DB_ID = {
     "PubMed": "pubmed", "Semantic Scholar": "semantic_scholar", "Scopus": "scopus",
     "Cochrane Library": "cochrane", "OpenAlex": "openalex", "Europe PMC": "europe_pmc",
-    "ERIC": "eric", "arXiv": "arxiv",
+    "ERIC": "eric", "arXiv": "arxiv", "Crossref": "crossref",
+    "Lens.org": "lens", "Web of Science": "web_of_science",
 }
 
 

@@ -5,18 +5,28 @@ import { getResearch, saveStepData } from '../lib/researchStore'
 import { API_BASE } from '../lib/apiBase'
 
 // List of all databases.
-// `available: true`  -> backend can actually search it (database_search.py)
-// `available: false` -> recognised academic database, but no search code yet
+// `available: true`           -> backend can actually search it now (database_search.py)
+// `available: false` + reason:
+//    'key'    -> adapter exists but needs an API key (set it in .env, then flip to true)
+//    'no_api' -> no official API exists; can't be searched programmatically (e.g. Google Scholar)
+//    (none)   -> recognised database, but no search code yet
 const ALL_DATABASES = [
   { id: 'pubmed',           label: 'PubMed',                description: 'Biomedical and life sciences literature',      available: true  },
   { id: 'semantic_scholar', label: 'Semantic Scholar',      description: 'AI-powered academic search engine',            available: true  },
   { id: 'scopus',           label: 'Scopus',                description: 'Elsevier citation database',                   available: true  },
   { id: 'cochrane',         label: 'Cochrane Library',      description: 'Systematic reviews and clinical trials',       available: true  },
   { id: 'openalex',         label: 'OpenAlex',              description: '250M+ works across all disciplines — open & free', available: true  },
+  { id: 'crossref',         label: 'Crossref',              description: '150M+ scholarly works via DOIs — open & free',  available: true  },
   { id: 'europe_pmc',       label: 'Europe PMC',            description: 'Biomedical & life sciences open access',       available: true  },
   { id: 'eric',             label: 'ERIC',                  description: 'Education research (US Dept of Education)',    available: true  },
   { id: 'arxiv',            label: 'arXiv',                 description: 'CS, AI, physics, maths & biology preprints',  available: true  },
-  { id: 'web_of_science',   label: 'Web of Science',        description: 'Multidisciplinary citation index',             available: false },
+  // Key-gated: adapter built, dormant until an API key is set in .env.
+  { id: 'lens',             label: 'Lens.org',              description: 'Scholarly works + patents — needs a Lens API token', available: false, reason: 'key' },
+  { id: 'web_of_science',   label: 'Web of Science',        description: 'Multidisciplinary citation index — needs a Clarivate key', available: false, reason: 'key' },
+  // No official API — can only be scraped, which breaks ToS and gets blocked.
+  { id: 'google_scholar',   label: 'Google Scholar',        description: 'No public API — scraping violates Google ToS and is blocked. Covered instead by OpenAlex + Crossref + Semantic Scholar.', available: false, reason: 'no_api' },
+  { id: 'google_scholar_profile', label: 'Google Scholar Profile', description: 'No public API — author profiles can only be scraped.', available: false, reason: 'no_api' },
+  { id: 'harzing',          label: 'Harzing / Publish or Perish', description: 'A desktop tool that scrapes Google Scholar — not a searchable API.', available: false, reason: 'no_api' },
   { id: 'ieee',             label: 'IEEE Xplore',           description: 'Engineering and computer science',             available: false },
   { id: 'acm',              label: 'ACM Digital Library',   description: 'Computing and information technology',         available: false },
   { id: 'embase',           label: 'Embase',                description: 'Biomedical and pharmacological literature',    available: false },
@@ -37,9 +47,12 @@ const SOURCE_LABEL_TO_ID = {
   'Scopus': 'scopus',
   'Cochrane Library': 'cochrane',
   'OpenAlex': 'openalex',
+  'Crossref': 'crossref',
   'Europe PMC': 'europe_pmc',
   'ERIC': 'eric',
   'arXiv': 'arxiv',
+  'Lens.org': 'lens',
+  'Web of Science': 'web_of_science',
 }
 
 // Suggest databases based on semantic keyword categories
@@ -105,9 +118,10 @@ function suggestDatabases(keywords) {
     suggested.add('openalex')
   }
 
-  // Multidisciplinary / general → OpenAlex always a good fallback
+  // Multidisciplinary / general → OpenAlex + Crossref are good free fallbacks
   if (suggested.size <= 1) {
     suggested.add('openalex')
+    suggested.add('crossref')
   }
 
   // Only return databases the backend can actually search
@@ -343,7 +357,7 @@ export default function DatabaseSelector() {
               <span className={`font-medium text-sm ${isAvailable ? 'text-white' : 'text-gray-500'}`}>{db.label}</span>
               {!isAvailable && (
                 <span className="text-gray-500 text-xs bg-gray-800 border border-gray-700 px-2 py-0.5 rounded-full">
-                  Not supported yet
+                  {db.reason === 'key' ? 'Needs API key' : db.reason === 'no_api' ? 'No API available' : 'Not supported yet'}
                 </span>
               )}
             </div>
