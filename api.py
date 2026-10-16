@@ -257,6 +257,45 @@ async def audit_run(req: AuditRequest):
         raise HTTPException(status_code=504, detail="Audit timed out")
 
 
+# ============================================================
+# ROUTES — Zotero -> PICO (induce the PICO from the researcher's own library)
+# ============================================================
+class ZoteroCollectionsRequest(BaseModel):
+    dir: Optional[str] = None
+
+
+class ZoteroInducePicoRequest(BaseModel):
+    dir: Optional[str] = None
+    collection_id: int
+
+
+@app.post("/zotero/collections")
+async def zotero_collections(req: ZoteroCollectionsRequest):
+    from zotero_reader import find_zotero_dir, list_collections
+    zdir = find_zotero_dir(req.dir)
+    if not zdir:
+        raise HTTPException(status_code=404, detail="No Zotero library found (looked for ~/Zotero/zotero.sqlite).")
+    return {"dir": zdir, "collections": list_collections(zdir)}
+
+
+@app.post("/zotero/induce_pico")
+async def zotero_induce_pico(req: ZoteroInducePicoRequest):
+    from zotero_reader import find_zotero_dir
+    from zotero_pico import induce_pico_from_collection
+    zdir = find_zotero_dir(req.dir)
+    if not zdir:
+        raise HTTPException(status_code=404, detail="No Zotero library found.")
+    loop = asyncio.get_event_loop()
+    try:
+        result = await asyncio.wait_for(
+            loop.run_in_executor(executor, induce_pico_from_collection, zdir, req.collection_id),
+            timeout=180.0,
+        )
+        return result
+    except asyncio.TimeoutError:
+        raise HTTPException(status_code=504, detail="Zotero PICO induction timed out")
+
+
 @app.post("/gatekeeper/run")
 async def gatekeeper_run(req: GatekeeperRequest):
     loop = asyncio.get_event_loop()

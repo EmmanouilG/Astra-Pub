@@ -1,0 +1,117 @@
+"""
+Zotero -> PICO induction (Phase 2 + 3).
+
+Given a Zotero collection the researcher curated, induce a PICO framework that
+those papers collectively address -- grounded ONLY in the papers, with every
+element traceable to specific papers (#N). The researcher then verifies/edits.
+
+Full text: Zotero writes an extracted-text cache next to each stored PDF
+(storage/<key>/.zotero-ft-cache); we use it when present, else the abstract.
+"""
+import os
+import re
+from typing import Dict, List
+
+from llm_client import call_llm
+from zotero_reader import read_collection
+
+_FT_CACHE = ".zotero-ft-cache"
+_PER_PAPER_TEXT_CHARS = 1500
+_MAX_PAPERS = 40
+
+
+def _fulltext_for(pdf_paths: List[str]) -> str:
+    """Zotero's cached extracted text for a paper's first stored PDF, or ''."""
+    for p in pdf_paths or []:
+        cache = os.path.join(os.path.dirname(p), _FT_CACHE)
+        if os.path.exists(cache):
+            try:
+                with open(cache, encoding="utf-8", errors="ignore") as fh:
+                    return re.sub(r"\s+", " ", fh.read()).strip()
+            except Exception:
+                pass
+    return ""
+
+
+def _paper_text(paper: Dict) -> str:
+    """Best available text for a paper: abstract, extended by cached full text."""
+    parts = []
+    if paper.get("abstract"):
+        parts.append("Abstract: " + paper["abstract"])
+    ft = _fulltext_for(paper.get("pdf_paths", []))
+    if ft and ft[:200] not in (paper.get("abstract") or ""):
+        parts.append("Full text (excerpt): " + ft)
+    text = " ".join(parts).strip()
+    return text[:_PER_PAPER_TEXT_CHARS]
+
+
+def _parse_labeled(text: str) -> Dict[str, str]:
+    """Pull P/I/C/O/QUESTION/VALUE lines from the model response."""
+    labels = ["P", "I", "C", "O", "QUESTION", "VALUE"]
+    out = {}
+    pattern = re.compile(r"^\s*(" + "|".join(labels) + r")\s*:\s*(.*)$", re.I)
+    current = None
+    for line in (text or "").splitlines():
+        m = pattern.match(line)
+        if m:
+            current = m.group(1).upper()
+            out[current] = m.group(2).strip()
+        elif current and line.strip():
+            out[current] += " " + line.strip()
+    return out
+
+
+def induce_pico_from_papers(papers: List[Dict]) -> Dict:
+    """Induce a grounded PICO from a list of papers (reader items)."""
+    papers = [p for p in papers if p.get("title")][:_MAX_PAPERS]
+    if not papers:
+        return {"error": "No usable papers in the collection.", "pico": {}, "provenance": []}
+
+    blocks = []
+    for i, p in enumerate(papers, 1):
+        au = ", ".join(p.get("authors", [])[:3]) + (" et al." if len(p.get("authors", [])) > 3 else "")
+        head = f"[#{i}] {au} ({p.get('year','')}). {p.get('title','')}. DOI: {p.get('doi','') or 'n/a'}"
+        blocks.append(head + "\n" + (_paper_text(p) or "(no abstract or full text available)"))
+    papers_text = "\n\n".join(blocks)
+
+    n_text = sum(1 for p in papers if _paper_text(p))
+    prompt = f"""You are a systematic review methodology expert. A researcher has curated the following papers in their reference library. Based ONLY on these papers, induce the PICO framework that this body of work collectively addresses -- the shared research question these papers point to.
+
+THE RESEARCHER'S CURATED PAPERS ({len(papers)} papers; {n_text} with abstract/full text):
+{papers_text}
+
+RULES:
+- Base every PICO element ONLY on the papers above. Do not use prior knowledge or invent elements the papers do not support.
+- Cite the supporting papers inline by number (e.g. "adults with Bell's palsy (#1, #3)") so each element is traceable.
+- If the papers diverge on an element, synthesise the common core and note the divergence briefly.
+- Papers with no abstract/full text contribute only their title; weight them accordingly.
+
+Respond in this EXACT format (each label on its own line):
+P: [Population the papers study, with #N citations]
+I: [Intervention/exposure the papers test]
+C: [Comparison used across the papers]
+O: [Outcomes the papers measure, primary and secondary]
+QUESTION: [one research question these papers collectively address]
+VALUE: [2-3 sentences: what review this curated set supports and its contribution]"""
+
+    raw = call_llm(prompt, max_tokens=1500)
+    parsed = _parse_labeled(raw)
+    return {
+        "pico": {
+            "P": parsed.get("P", ""), "I": parsed.get("I", ""),
+            "C": parsed.get("C", ""), "O": parsed.get("O", ""),
+            "question": parsed.get("QUESTION", ""), "value": parsed.get("VALUE", ""),
+        },
+        "provenance": [
+            {"n": i, "title": p.get("title", ""), "authors": p.get("authors", []),
+             "year": p.get("year", ""), "doi": p.get("doi", ""),
+             "has_text": bool(_paper_text(p))}
+            for i, p in enumerate(papers, 1)
+        ],
+        "papers_with_text": n_text,
+        "raw": raw,
+    }
+
+
+def induce_pico_from_collection(zdir: str, collection_id: int) -> Dict:
+    return induce_pico_from_papers(read_collection(zdir, collection_id))
