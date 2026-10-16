@@ -314,14 +314,15 @@ class ZoteroWebInducePicoRequest(BaseModel):
 
 @app.post("/zotero/web/collections")
 async def zotero_web_collections(req: ZoteroWebCollectionsRequest):
-    from zotero_web import resolve_key, list_collections, ZoteroAuthError
+    from zotero_web import resolve_key, list_collections, library_count, ZoteroAuthError
     loop = asyncio.get_event_loop()
     try:
         me = await loop.run_in_executor(executor, resolve_key, req.api_key)
         cols = await loop.run_in_executor(executor, list_collections, req.api_key, me["user_id"])
+        lib_n = await loop.run_in_executor(executor, library_count, req.api_key, me["user_id"])
     except ZoteroAuthError as e:
         raise HTTPException(status_code=401, detail=str(e))
-    return {"user": me.get("username", ""), "collections": cols}
+    return {"user": me.get("username", ""), "collections": cols, "library_count": lib_n}
 
 
 @app.post("/zotero/web/induce_pico")

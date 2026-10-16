@@ -61,6 +61,11 @@ export default function PicoPage() {
   // to induce the PICO from their Zotero collection or draft from the dialogue.
   // draftSource: null (still choosing) | 'zotero' | 'dialogue'.
   const [draftSource, setDraftSource] = useState(null)
+  const [zMode, setZMode]             = useState(null)   // null (pick) | 'web' | 'local'
+  const [zKey, setZKey]               = useState('')
+  const [zUser, setZUser]             = useState('')
+  const [zConnected, setZConnected]   = useState(false)
+  const [zLibCount, setZLibCount]     = useState(0)
   const [zDir, setZDir]               = useState('')
   const [zColls, setZColls]           = useState([])
   const [zSel, setZSel]               = useState(null)
@@ -458,16 +463,36 @@ VERDICT: NEEDS WORK`
     },
   }
 
-  const loadZoteroCollections = async () => {
-    setZBusy(true); setZErr('')
+  // Remember the Zotero connection on the research project (source + key + collection).
+  const saveZoteroConn = (patch) => {
+    const id = sessionStorage.getItem('active_research_id')
+    if (!id) return
+    const prev = getResearch(id)?.data?.zotero || {}
+    saveStepData(id, 'zotero', { ...prev, ...patch })
+  }
+
+  const loadZoteroCollections = async (mode = zMode, key = zKey) => {
+    setZBusy(true); setZErr(''); setZColls([]); setZConnected(false)
     try {
-      const res = await fetch(`${API_BASE}/zotero/collections`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) })
-      if (res.status === 404) { setZErr('No Zotero library found on this computer (looked for ~/Zotero). Open Zotero at least once, then retry.'); setZBusy(false); return }
+      const url  = mode === 'web' ? `${API_BASE}/zotero/web/collections` : `${API_BASE}/zotero/collections`
+      const body = mode === 'web' ? { api_key: key } : {}
+      const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      if (!res.ok) {
+        let d = `HTTP ${res.status}`; try { const b = await res.json(); if (b?.detail) d = b.detail } catch {}
+        if (mode === 'web' && res.status === 401) setZErr(`Zotero didn't accept that key: ${d}`)
+        else if (mode === 'local' && res.status === 404) setZErr('No Zotero library found on this computer (looked for ~/Zotero). Open Zotero once, or use the web option.')
+        else setZErr(`Could not load collections: ${d}`)
+        setZBusy(false); return
+      }
       const data = await res.json()
-      setZDir(data.dir || '')
+      setZDir(data.dir || ''); setZUser(data.user || ''); setZLibCount(data.library_count || 0)
       const cols = (data.collections || []).filter(c => c.item_count > 0)
-      setZColls(cols)
-      if (!cols.length) setZErr('No Zotero collections with papers found. Put your papers into a collection in Zotero, then retry.')
+      // Web: papers often sit in "My Library" with no collection — offer the whole library.
+      if (mode === 'web' && data.library_count > 0)
+        cols.unshift({ id: '__ALL__', name: 'Entire library (all papers)', item_count: data.library_count })
+      setZColls(cols); setZConnected(true)
+      saveZoteroConn(mode === 'web' ? { source: 'web', apiKey: key } : { source: 'local' })
+      if (!cols.length) setZErr('No papers found. Add papers to Zotero' + (mode === 'web' ? ' and let it sync, then reconnect.' : ', then retry.'))
     } catch { setZErr('Could not reach the Astra-Pub API (is the backend running on port 8000?).') }
     setZBusy(false)
   }
@@ -476,7 +501,9 @@ VERDICT: NEEDS WORK`
     if (zSel == null) return
     setZBusy(true); setZErr('')
     try {
-      const res = await fetch(`${API_BASE}/zotero/induce_pico`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ collection_id: zSel }) })
+      const url  = zMode === 'web' ? `${API_BASE}/zotero/web/induce_pico` : `${API_BASE}/zotero/induce_pico`
+      const body = zMode === 'web' ? { api_key: zKey, collection_key: zSel } : { collection_id: zSel }
+      const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       if (!res.ok) { let d = `HTTP ${res.status}`; try { const b = await res.json(); if (b?.detail) d = b.detail } catch {}; setZErr(`Could not induce a PICO: ${d}.`); setZBusy(false); return }
       const data = await res.json()
       if (data.error) { setZErr(data.error); setZBusy(false); return }
@@ -484,6 +511,8 @@ VERDICT: NEEDS WORK`
       const induced = { P: p.P || '', I: p.I || '', C: p.C || '', O: p.O || '', question: p.question || '', valueStatement: p.value || '' }
       setPico(induced)
       setZProvenance(data.provenance || [])
+      const col = zColls.find(c => c.id === zSel)
+      saveZoteroConn({ collectionId: zSel, collectionName: col?.name || '' })
       setPicoReview(null)
       persistPico(induced)
     } catch { setZErr('Could not reach the Astra-Pub API while inducing the PICO.') }
@@ -561,10 +590,10 @@ VERDICT: NEEDS WORK`
               <p className="text-gray-400 text-xs mt-1">Ground it in the papers you curated in Zotero, or draft from your dialogue &amp; innovation audit. You can review and edit it either way.</p>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <button onClick={() => { setDraftSource('zotero'); loadZoteroCollections() }}
+              <button onClick={() => { setDraftSource('zotero'); setZMode(null); setZErr('') }}
                 className="text-left border border-gray-700 hover:border-blue-500 rounded-xl p-4 transition">
                 <p className="text-white text-sm font-medium">📚 From my Zotero papers</p>
-                <p className="text-gray-500 text-xs mt-1">Reads a Zotero collection you choose and induces the PICO from those papers — grounded and traceable to each one.</p>
+                <p className="text-gray-500 text-xs mt-1">Reads your Zotero papers (web account or local) and induces the PICO from them — grounded and traceable to each one.</p>
               </button>
               <button onClick={() => { setDraftSource('dialogue'); draftPICO(researchTypeKey) }}
                 className="text-left border border-gray-700 hover:border-blue-500 rounded-xl p-4 transition">
@@ -576,18 +605,49 @@ VERDICT: NEEDS WORK`
         ) : showZoteroPicker ? (
           <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
             <div className="flex items-center justify-between">
-              <p className="text-white font-semibold text-sm">Draft PICO from a Zotero collection</p>
-              <button onClick={() => { setDraftSource(null); setZErr(''); setZSel(null) }} className="text-gray-500 hover:text-white text-xs transition">← change source</button>
+              <p className="text-white font-semibold text-sm">Draft PICO from your Zotero papers</p>
+              <button onClick={() => { setDraftSource(null); setZMode(null); setZConnected(false); setZErr(''); setZSel(null) }} className="text-gray-500 hover:text-white text-xs transition">← change source</button>
             </div>
-            {zDir && <p className="text-gray-600 text-xs">Library: {zDir}</p>}
             {zErr && <div className="bg-red-950 border border-red-800 rounded-xl px-3 py-2 text-red-400 text-xs">{zErr}</div>}
-            {zBusy ? (
+
+            {/* Pick where the library lives */}
+            {zMode === null ? (
+              <div className="space-y-3">
+                <p className="text-gray-400 text-xs">Where is your Zotero library?</p>
+                <button onClick={() => setZMode('web')}
+                  className="w-full text-left border border-gray-800 hover:border-blue-500 hover:bg-gray-800 rounded-xl px-4 py-3 transition">
+                  <span className="text-sm font-medium">My Zotero account (web)</span>
+                  <span className="block text-xs text-gray-500 mt-0.5">Reads your synced library — works from anywhere. Needs a Zotero API key.</span>
+                </button>
+                <button onClick={() => { setZMode('local'); loadZoteroCollections('local') }}
+                  className="w-full text-left border border-gray-800 hover:border-blue-500 hover:bg-gray-800 rounded-xl px-4 py-3 transition">
+                  <span className="text-sm font-medium">My computer (local folder)</span>
+                  <span className="block text-xs text-gray-500 mt-0.5">Reads ~/Zotero on this machine. Only when you run Astra-Pub locally.</span>
+                </button>
+              </div>
+            ) : zBusy ? (
               <div className="flex items-center gap-3 py-2">
                 <div className="w-4 h-4 border-2 border-blue-400 border-t-transparent rounded-full animate-spin" />
                 <p className="text-blue-400 text-sm">Reading your Zotero papers and inducing the PICO…</p>
               </div>
+            ) : (zMode === 'web' && !zConnected) ? (
+              <div className="space-y-3">
+                <p className="text-xs text-gray-500">
+                  Create a read-only key at{' '}
+                  <a href="https://www.zotero.org/settings/keys/new" target="_blank" rel="noreferrer" className="text-blue-400 underline">zotero.org/settings/keys</a>{' '}
+                  (allow library read access), then paste it. Make sure your papers are synced.
+                </p>
+                <input type="password" value={zKey} onChange={e => setZKey(e.target.value)} placeholder="Zotero API key"
+                  className="w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500" />
+                <button onClick={() => loadZoteroCollections('web', zKey)} disabled={!zKey.trim()}
+                  className="w-full bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white rounded-xl py-3 text-sm font-medium transition">
+                  Connect Zotero →
+                </button>
+              </div>
             ) : (
               <>
+                {zMode === 'local' && zDir && <p className="text-gray-600 text-xs">Library: {zDir}</p>}
+                {zMode === 'web' && zUser && <p className="text-gray-600 text-xs">Zotero account: {zUser}</p>}
                 <div className="space-y-1 max-h-60 overflow-y-auto">
                   {zColls.map(c => (
                     <label key={c.id} className={`flex items-center justify-between gap-3 px-3 py-2 rounded-xl cursor-pointer border ${zSel === c.id ? 'border-blue-500 bg-gray-800' : 'border-gray-800 hover:bg-gray-800/50'}`}>
@@ -602,10 +662,10 @@ VERDICT: NEEDS WORK`
                 {zColls.length > 0 && (
                   <button onClick={induceFromZotero} disabled={zSel == null}
                     className="w-full bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white rounded-xl py-3 text-sm font-medium transition">
-                    Induce PICO from this collection →
+                    Induce PICO from these papers →
                   </button>
                 )}
-                <button onClick={loadZoteroCollections} className="text-gray-500 hover:text-white text-xs transition">↻ reload collections</button>
+                <button onClick={() => loadZoteroCollections()} className="text-gray-500 hover:text-white text-xs transition">↻ reload</button>
               </>
             )}
           </div>

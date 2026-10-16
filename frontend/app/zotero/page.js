@@ -75,11 +75,15 @@ export default function ZoteroImportPage() {
       const data = await res.json()
       setDir(data.dir || ''); setUser(data.user || '')
       const cols = (data.collections || []).filter(c => c.item_count > 0)
+      // Web: papers often live in "My Library" (no collection). Offer the whole
+      // library so the user needn't reorganise Zotero to run a review.
+      if (src === 'web' && data.library_count > 0)
+        cols.unshift({ id: '__ALL__', name: 'Entire library (all papers)', item_count: data.library_count })
       setCollections(cols); setConnected(true)
       if (src === 'web') saveConn({ source: 'web', apiKey: key })
       else saveConn({ source: 'local' })
       if (!cols.length)
-        setError('No collections with papers found. Add papers to a collection in Zotero' +
+        setError('No papers found. Add papers to Zotero' +
                  (src === 'web' ? ' and let it sync, then reconnect.' : ', then reload.'))
     } catch {
       setError(src === 'web'

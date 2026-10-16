@@ -21,6 +21,7 @@ import httpx
 
 _BASE = "https://api.zotero.org"
 _HEADERS_VERSION = "3"
+WHOLE_LIBRARY = "__ALL__"   # sentinel collection_key: read every top-level item
 _PAGE = 100           # Zotero max page size
 _FT_MAX_PAPERS = 60   # cap full-text fetches per collection (1 extra call each)
 _TIMEOUT = 30.0
@@ -118,6 +119,19 @@ def list_collections(api_key: str, user_id: Optional[str] = None) -> List[Dict]:
     return cols
 
 
+def library_count(api_key: str, user_id: Optional[str] = None) -> int:
+    """Number of top-level items in the whole library (for the 'Entire library'
+    option when papers live in My Library rather than a collection)."""
+    if user_id is None:
+        user_id = resolve_key(api_key)["user_id"]
+    with httpx.Client() as client:
+        r = _get(client, f"{_BASE}/users/{user_id}/items/top", api_key, {"limit": 1})
+    try:
+        return int(r.headers.get("Total-Results", 0))
+    except ValueError:
+        return 0
+
+
 def _creators(data: Dict) -> List[str]:
     out = []
     for cr in data.get("creators", []) or []:
@@ -157,14 +171,18 @@ def read_collection(
         user_id = resolve_key(api_key)["user_id"]
 
     with httpx.Client() as client:
-        col_keys = (_subcollection_keys(client, api_key, user_id, collection_key)
-                    if include_subcollections else [collection_key])
-
-        # Pull every item (incl. attachments) across the target collections once,
-        # deduped by key, so we can map parent papers -> their PDF attachments.
+        # Pull every item (incl. attachments) once, deduped by key, so we can map
+        # parent papers -> their PDF attachments. Either the whole library, or the
+        # chosen collection (+ its subcollections).
         items_by_key: Dict[str, Dict] = {}
-        for ck in col_keys:
-            for it in _paginate(client, f"{_BASE}/users/{user_id}/collections/{ck}/items", api_key):
+        if collection_key == WHOLE_LIBRARY:
+            item_urls = [f"{_BASE}/users/{user_id}/items"]
+        else:
+            col_keys = (_subcollection_keys(client, api_key, user_id, collection_key)
+                        if include_subcollections else [collection_key])
+            item_urls = [f"{_BASE}/users/{user_id}/collections/{ck}/items" for ck in col_keys]
+        for url in item_urls:
+            for it in _paginate(client, url, api_key):
                 k = it.get("key")
                 if k and k not in items_by_key:
                     items_by_key[k] = it
