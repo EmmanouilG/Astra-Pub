@@ -747,16 +747,33 @@ OTHER INFORMATION: 24a-24c Registration and protocol; 25 Support; 26 Competing i
   27 Availability of data, code, and other materials"""
 
 
+# Anti-confabulation clause applied to EVERY step review (QA Finding #5,
+# 2026-10-16): the search-strategy review was caught inventing filter values
+# ("Date range: 2000-2024", study types) out of fields the prompt had marked
+# "Not specified", then grading them as present and justified. A verification
+# step must never fill in values the researcher did not actually supply.
+_ANTI_CONFABULATION = (
+    "GROUND RULE — assess ONLY what is actually present above. If any field, "
+    "value, filter, date, or detail is marked 'Not specified', 'Unknown', "
+    "'N/A', 'None', or is blank, treat it as NOT PROVIDED: say so explicitly "
+    "and, where the checklist requires that item, flag it as a deficiency to "
+    "fix. NEVER invent, assume, or fill in a plausible value the researcher did "
+    "not supply (such as a date range, language, study type, or justification), "
+    "and never grade an unsupplied value as 'present' or 'justified'."
+)
+
+
 def _ground_review_prompt(prompt: str) -> str:
+    grounded = f"{prompt}\n\n{_ANTI_CONFABULATION}"
     if "PRISMA 2020" in prompt and "PRISMA-ScR" not in prompt:
-        return (
-            f"{prompt}\n\n"
+        grounded += (
+            "\n\n"
             "REFERENCE — use ONLY these PRISMA 2020 item numbers if you cite PRISMA items. "
             "Do not cite any PRISMA item number, or any Cochrane Handbook chapter/section "
             "number, that you are not certain of; describe the requirement in words instead.\n"
             f"{PRISMA_2020_ITEMS}"
         )
-    return prompt
+    return grounded
 
 
 @app.post("/review/step")
