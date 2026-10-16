@@ -16,8 +16,13 @@ from llm_client import call_llm
 from zotero_reader import read_collection
 
 _FT_CACHE = ".zotero-ft-cache"
-_PER_PAPER_TEXT_CHARS = 1500
-_MAX_PAPERS = 40
+# "Read ALL the papers": instead of a hard per-paper cap, spread a fixed total
+# text budget across however many papers there are, so every paper contributes
+# (trimmed) rather than the first 40 only.
+_MAX_PAPERS = 200             # safety ceiling (very large collections)
+_TOTAL_TEXT_BUDGET = 120_000  # chars of paper text fed to the model, total
+_MIN_PER_PAPER = 400          # floor so each paper still says something
+_MAX_PER_PAPER = 2000         # cap so a few huge papers don't crowd out the rest
 
 
 def _fulltext_for(pdf_paths: List[str]) -> str:
@@ -33,16 +38,20 @@ def _fulltext_for(pdf_paths: List[str]) -> str:
     return ""
 
 
-def _paper_text(paper: Dict) -> str:
-    """Best available text for a paper: abstract, extended by cached full text."""
+def _paper_text(paper: Dict, limit: int = _MAX_PER_PAPER) -> str:
+    """Best available text for a paper: abstract, extended by full text.
+
+    Full text comes from the web reader's 'fulltext' field (Zotero Web API) when
+    present, else from Zotero's local .zotero-ft-cache (local reader). Trimmed to
+    `limit` chars so a shared total budget can be spread across all papers."""
     parts = []
     if paper.get("abstract"):
         parts.append("Abstract: " + paper["abstract"])
-    ft = _fulltext_for(paper.get("pdf_paths", []))
+    ft = (paper.get("fulltext") or "").strip() or _fulltext_for(paper.get("pdf_paths", []))
     if ft and ft[:200] not in (paper.get("abstract") or ""):
         parts.append("Full text (excerpt): " + ft)
     text = " ".join(parts).strip()
-    return text[:_PER_PAPER_TEXT_CHARS]
+    return text[:limit]
 
 
 def _parse_labeled(text: str) -> Dict[str, str]:
@@ -67,11 +76,13 @@ def induce_pico_from_papers(papers: List[Dict]) -> Dict:
     if not papers:
         return {"error": "No usable papers in the collection.", "pico": {}, "provenance": []}
 
+    # Spread the total text budget across all papers so each one contributes.
+    per_paper = max(_MIN_PER_PAPER, min(_MAX_PER_PAPER, _TOTAL_TEXT_BUDGET // max(1, len(papers))))
     blocks = []
     for i, p in enumerate(papers, 1):
         au = ", ".join(p.get("authors", [])[:3]) + (" et al." if len(p.get("authors", [])) > 3 else "")
         head = f"[#{i}] {au} ({p.get('year','')}). {p.get('title','')}. DOI: {p.get('doi','') or 'n/a'}"
-        blocks.append(head + "\n" + (_paper_text(p) or "(no abstract or full text available)"))
+        blocks.append(head + "\n" + (_paper_text(p, per_paper) or "(no abstract or full text available)"))
     papers_text = "\n\n".join(blocks)
 
     n_text = sum(1 for p in papers if _paper_text(p))
@@ -115,3 +126,9 @@ VALUE: [2-3 sentences: what review this curated set supports and its contributio
 
 def induce_pico_from_collection(zdir: str, collection_id: int) -> Dict:
     return induce_pico_from_papers(read_collection(zdir, collection_id))
+
+
+def induce_pico_from_web(api_key: str, collection_key: str) -> Dict:
+    """Induce a PICO from a collection in the user's *web* Zotero library."""
+    from zotero_web import read_collection as read_web_collection
+    return induce_pico_from_papers(read_web_collection(api_key, collection_key))

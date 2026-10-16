@@ -4,48 +4,87 @@ import { useRouter } from 'next/navigation'
 import { getResearch, saveStepData, markDependentsStale } from '../lib/researchStore'
 import { API_BASE } from '../lib/apiBase'
 
-// Phase 4 of the Zotero -> PICO integration: let the researcher import a Zotero
-// collection they curated and induce a PICO grounded in exactly those papers,
-// then hand it to the normal /pico step for review/edit. No login — the backend
-// reads the local Zotero library (see zotero_reader.py / zotero_pico.py).
+// Zotero -> PICO import. Two sources, same downstream:
+//   • local — the backend reads the user's local ~/Zotero (only when self-run on
+//     their PC). Full-text cache available -> best grounding.
+//   • web   — the backend reads the user's SYNCED library via api.zotero.org with
+//     their API key. Works hosted (Vercel/Railway) for anyone. Abstracts reliable;
+//     full PDFs only where the user's Zotero storage has them.
+// Either way the papers flow into the same PICO inducer; the user reviews/edits.
 export default function ZoteroImportPage() {
   const router = useRouter()
   const hasRun = useRef(false)
 
+  const [rid, setRid]                 = useState(null)
+  const [source, setSource]           = useState(null)   // null (picker) | 'local' | 'web'
+  const [apiKey, setApiKey]           = useState('')
+  const [connected, setConnected]     = useState(false)
   const [dir, setDir]                 = useState('')
+  const [user, setUser]               = useState('')
   const [collections, setCollections] = useState([])
   const [selected, setSelected]       = useState(null)
-  const [loadingCols, setLoadingCols] = useState(true)
+  const [loadingCols, setLoadingCols] = useState(false)
   const [inducing, setInducing]       = useState(false)
   const [error, setError]             = useState('')
   const [result, setResult]           = useState(null)   // {pico, provenance, papers_with_text}
+
+  // Persist the Zotero connection on the research project, so the link is
+  // remembered (and future "new paper added -> re-induce" can compare against it).
+  // The API key lives in the user's own browser (localStorage) alongside their project.
+  const saveConn = (patch) => {
+    if (!rid) return
+    const prev = getResearch(rid)?.data?.zotero || {}
+    saveStepData(rid, 'zotero', { ...prev, ...patch })
+  }
 
   useEffect(() => {
     if (hasRun.current) return
     hasRun.current = true
     const id = sessionStorage.getItem('active_research_id')
     if (!id) { router.push('/'); return }
-    loadCollections()
+    setRid(id)
+    // Resume a saved connection if one exists.
+    const saved = getResearch(id)?.data?.zotero
+    if (saved?.source === 'local') {
+      setSource('local'); loadCollections('local')
+    } else if (saved?.source === 'web' && saved?.apiKey) {
+      setSource('web'); setApiKey(saved.apiKey); loadCollections('web', saved.apiKey)
+    }
   }, [])
 
-  const loadCollections = async () => {
-    setLoadingCols(true); setError('')
+  const loadCollections = async (src = source, key = apiKey) => {
+    setLoadingCols(true); setError(''); setCollections([]); setConnected(false)
     try {
-      const res = await fetch(`${API_BASE}/zotero/collections`, {
+      const url  = src === 'web' ? `${API_BASE}/zotero/web/collections` : `${API_BASE}/zotero/collections`
+      const body = src === 'web' ? { api_key: key } : {}
+      const res = await fetch(url, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({})
+        body: JSON.stringify(body),
       })
-      if (res.status === 404) {
-        setError('No Zotero library found on this computer (looked for ~/Zotero). Open Zotero at least once, or set a custom data directory.')
+      if (!res.ok) {
+        let detail = `HTTP ${res.status}`
+        try { const b = await res.json(); if (b?.detail) detail = b.detail } catch {}
+        if (src === 'web' && res.status === 401)
+          setError(`Zotero didn't accept that key: ${detail}`)
+        else if (src === 'local' && res.status === 404)
+          setError('No Zotero library found on this computer (looked for ~/Zotero). Open Zotero once, or use the web option.')
+        else
+          setError(`Could not load collections: ${detail}`)
         setLoadingCols(false); return
       }
       const data = await res.json()
-      setDir(data.dir || '')
+      setDir(data.dir || ''); setUser(data.user || '')
       const cols = (data.collections || []).filter(c => c.item_count > 0)
-      setCollections(cols)
-      if (!cols.length) setError('Your Zotero library has no collections with papers yet. Add some papers into a collection in Zotero, then reload.')
+      setCollections(cols); setConnected(true)
+      if (src === 'web') saveConn({ source: 'web', apiKey: key })
+      else saveConn({ source: 'local' })
+      if (!cols.length)
+        setError('No collections with papers found. Add papers to a collection in Zotero' +
+                 (src === 'web' ? ' and let it sync, then reconnect.' : ', then reload.'))
     } catch {
-      setError('Could not reach the Astra-Pub API. Make sure the backend is running on port 8000.')
+      setError(src === 'web'
+        ? 'Could not reach the Astra-Pub API while contacting Zotero.'
+        : 'Could not reach the Astra-Pub API. Make sure the backend is running on port 8000.')
     }
     setLoadingCols(false)
   }
@@ -54,9 +93,11 @@ export default function ZoteroImportPage() {
     if (selected == null) return
     setInducing(true); setError(''); setResult(null)
     try {
-      const res = await fetch(`${API_BASE}/zotero/induce_pico`, {
+      const url  = source === 'web' ? `${API_BASE}/zotero/web/induce_pico` : `${API_BASE}/zotero/induce_pico`
+      const body = source === 'web' ? { api_key: apiKey, collection_key: selected } : { collection_id: selected }
+      const res = await fetch(url, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ collection_id: selected })
+        body: JSON.stringify(body),
       })
       if (!res.ok) {
         let detail = `HTTP ${res.status}`
@@ -65,6 +106,8 @@ export default function ZoteroImportPage() {
       }
       const data = await res.json()
       if (data.error) { setError(data.error); setInducing(false); return }
+      const col = collections.find(c => c.id === selected)
+      saveConn({ collectionId: selected, collectionName: col?.name || '' })
       setResult(data)
     } catch {
       setError('Could not reach the Astra-Pub API while inducing the PICO.')
@@ -75,20 +118,24 @@ export default function ZoteroImportPage() {
   const setField = (k, v) => setResult(r => ({ ...r, pico: { ...r.pico, [k]: v } }))
 
   const useThisPico = () => {
-    const id = sessionStorage.getItem('active_research_id')
-    if (!id || !result) return
+    if (!rid || !result) return
     const p = result.pico
-    saveStepData(id, 'pico', {
+    saveStepData(rid, 'pico', {
       P: p.P || '', I: p.I || '', C: p.C || '', O: p.O || '',
       question: p.question || '', valueStatement: p.value || '',
       source: 'zotero',
     })
-    markDependentsStale(id, 'pico')
+    markDependentsStale(rid, 'pico')
     const screening = sessionStorage.getItem('screening')
     const sc = screening ? JSON.parse(screening) : {}
     sc.framework_elements = { population: p.P, intervention: p.I, comparison: p.C, outcome: p.O, research_question: p.question }
     sessionStorage.setItem('screening', JSON.stringify(sc))
     router.push('/pico')
+  }
+
+  const changeSource = () => {
+    setSource(null); setConnected(false); setCollections([]); setSelected(null)
+    setError(''); setResult(null)
   }
 
   const field = (label, k, rows = 3) => (
@@ -101,23 +148,81 @@ export default function ZoteroImportPage() {
     </div>
   )
 
+  const total = result?.provenance?.length || 0
+  const withText = result?.papers_with_text || 0
+
   return (
     <main className="min-h-screen bg-gray-950 text-white px-4 py-10">
       <div className="max-w-3xl mx-auto space-y-6">
         <div>
           <h1 className="text-2xl font-bold">Import from Zotero</h1>
           <p className="text-gray-400 text-sm mt-1">
-            Induce your PICO from the papers you curated in Zotero. Astra-Pub reads your local library
-            (no login) and grounds every PICO element in your papers — you review and edit.
+            Astra-Pub reads every paper you curated in Zotero and drafts a PICO grounded only in
+            them (each element cited back to your papers) — you review and edit. Nothing is guessed
+            from outside your collection.
           </p>
-          {dir && <p className="text-gray-600 text-xs mt-1">Library: {dir}</p>}
+          {source === 'local' && dir && <p className="text-gray-600 text-xs mt-1">Local library: {dir}</p>}
+          {source === 'web' && user && <p className="text-gray-600 text-xs mt-1">Zotero account: {user}</p>}
         </div>
 
         {error && <div className="bg-red-950 border border-red-800 rounded-xl px-4 py-3 text-red-400 text-sm">{error}</div>}
 
-        {!result && (
+        {/* STEP 0 — choose where the library lives */}
+        {!result && source === null && (
           <div className="bg-gray-900 border border-gray-800 rounded-2xl p-5 space-y-3">
-            <p className="text-sm text-gray-300 font-medium">Choose the collection for this review</p>
+            <p className="text-sm text-gray-300 font-medium">Where is your Zotero library?</p>
+            <button
+              onClick={() => { setSource('web') }}
+              className="w-full text-left border border-gray-800 hover:border-blue-500 hover:bg-gray-800 rounded-xl px-4 py-3 transition"
+            >
+              <span className="text-sm font-medium">My Zotero account (web)</span>
+              <span className="block text-xs text-gray-500 mt-0.5">Reads your synced library — works from anywhere. Needs a Zotero API key.</span>
+            </button>
+            <button
+              onClick={() => { setSource('local'); loadCollections('local') }}
+              className="w-full text-left border border-gray-800 hover:border-blue-500 hover:bg-gray-800 rounded-xl px-4 py-3 transition"
+            >
+              <span className="text-sm font-medium">My computer (local folder)</span>
+              <span className="block text-xs text-gray-500 mt-0.5">Reads ~/Zotero on this machine. Only when you run Astra-Pub locally. Best full-text grounding.</span>
+            </button>
+          </div>
+        )}
+
+        {/* STEP 1 (web) — connect with an API key */}
+        {!result && source === 'web' && !connected && (
+          <div className="bg-gray-900 border border-gray-800 rounded-2xl p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <p className="text-sm text-gray-300 font-medium">Connect your Zotero account</p>
+              <button onClick={changeSource} className="text-xs text-gray-500 hover:text-gray-300">← change source</button>
+            </div>
+            <p className="text-xs text-gray-500">
+              Create a read-only key at{' '}
+              <a href="https://www.zotero.org/settings/keys/new" target="_blank" rel="noreferrer" className="text-blue-400 underline">
+                zotero.org/settings/keys
+              </a>{' '}
+              (allow library read access), then paste it here. Make sure your papers are synced.
+            </p>
+            <input
+              type="password" value={apiKey} onChange={e => setApiKey(e.target.value)}
+              placeholder="Zotero API key"
+              className="w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500"
+            />
+            <button
+              onClick={() => loadCollections('web', apiKey)} disabled={!apiKey.trim() || loadingCols}
+              className="w-full bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white rounded-xl py-3 text-sm font-medium transition"
+            >
+              {loadingCols ? 'Connecting…' : 'Connect Zotero →'}
+            </button>
+          </div>
+        )}
+
+        {/* STEP 2 — pick a collection (both sources) */}
+        {!result && ((source === 'local') || (source === 'web' && connected)) && (
+          <div className="bg-gray-900 border border-gray-800 rounded-2xl p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <p className="text-sm text-gray-300 font-medium">Choose the collection for this review</p>
+              <button onClick={changeSource} className="text-xs text-gray-500 hover:text-gray-300">← change source</button>
+            </div>
             {loadingCols ? (
               <p className="text-gray-500 text-sm">Reading your Zotero collections…</p>
             ) : (
@@ -146,8 +251,8 @@ export default function ZoteroImportPage() {
           <div className="space-y-5">
             <div className="bg-green-950 border border-green-800 rounded-2xl p-5 space-y-3">
               <p className="text-green-400 font-medium text-sm">
-                ✓ PICO induced from {result.provenance?.length || 0} papers
-                ({result.papers_with_text} with abstract/full text). Review and edit below.
+                ✓ PICO induced from {total} papers — {withText}/{total} had an abstract or full text
+                {source === 'web' && withText < total ? ' (web libraries often expose abstracts only)' : ''}. Review and edit below.
               </p>
               {field('P — Population', 'P')}
               {field('I — Intervention', 'I')}

@@ -302,6 +302,45 @@ async def zotero_induce_pico(req: ZoteroInducePicoRequest):
         raise HTTPException(status_code=504, detail="Zotero PICO induction timed out")
 
 
+# ---- Zotero WEB API (hosted: reads the user's synced library via api.zotero.org)
+class ZoteroWebCollectionsRequest(BaseModel):
+    api_key: str
+
+
+class ZoteroWebInducePicoRequest(BaseModel):
+    api_key: str
+    collection_key: str
+
+
+@app.post("/zotero/web/collections")
+async def zotero_web_collections(req: ZoteroWebCollectionsRequest):
+    from zotero_web import resolve_key, list_collections, ZoteroAuthError
+    loop = asyncio.get_event_loop()
+    try:
+        me = await loop.run_in_executor(executor, resolve_key, req.api_key)
+        cols = await loop.run_in_executor(executor, list_collections, req.api_key, me["user_id"])
+    except ZoteroAuthError as e:
+        raise HTTPException(status_code=401, detail=str(e))
+    return {"user": me.get("username", ""), "collections": cols}
+
+
+@app.post("/zotero/web/induce_pico")
+async def zotero_web_induce_pico(req: ZoteroWebInducePicoRequest):
+    from zotero_pico import induce_pico_from_web
+    from zotero_web import ZoteroAuthError
+    loop = asyncio.get_event_loop()
+    try:
+        result = await asyncio.wait_for(
+            loop.run_in_executor(executor, induce_pico_from_web, req.api_key, req.collection_key),
+            timeout=180.0,
+        )
+        return result
+    except ZoteroAuthError as e:
+        raise HTTPException(status_code=401, detail=str(e))
+    except asyncio.TimeoutError:
+        raise HTTPException(status_code=504, detail="Zotero PICO induction timed out")
+
+
 @app.post("/gatekeeper/run")
 async def gatekeeper_run(req: GatekeeperRequest):
     loop = asyncio.get_event_loop()
