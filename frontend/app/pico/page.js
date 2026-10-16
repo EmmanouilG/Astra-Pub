@@ -32,6 +32,31 @@ const verifiedReviewsBlock = (a, mode) => {
   return `\n\nVERIFIED EXISTING REVIEWS (copied verbatim from their published records, retrieved from Europe PMC by DOI):\n${records}\n\n${rules}`
 }
 
+// For a Zotero-induced PICO, the "#N" citations in the framework refer to the
+// papers in the researcher's chosen collection (the induction's provenance),
+// NOT the innovation audit's existing-review records. Grounding the review in
+// the audit records instead made the reviewer conflate two different #N
+// numberings — flagging real source papers as "unverified" and mis-identifying
+// others. Ground it in the SOURCE papers so the numbering matches.
+const verifiedSourcePapersBlock = (provenance) => {
+  const papers = Array.isArray(provenance) ? provenance : []
+  const records = papers.length
+    ? papers.map(p => {
+        const list = Array.isArray(p.authors) ? p.authors : []
+        const au = list.slice(0, 3).join(', ') + (list.length > 3 ? ' et al.' : '')
+        return `[Paper #${p.n}] ${au || 'Unknown'} (${p.year || 'n.d.'}). ${p.title}. DOI: ${p.doi || 'n/a'}. ${p.has_text ? '(abstract/full text available)' : '(title only — no abstract)'}`
+      }).join('\n')
+    : 'None available.'
+  return `\n\nSOURCE PAPERS — the papers this PICO was induced from. The framework's "#N" citations refer to THESE, by number, in this exact order:
+${records}
+
+RULES — provenance check against the source papers above:
+- A paper the framework cites as "#N" IS VERIFIED when a [Paper #N] above matches it by that number. Do NOT flag such a paper as "unverified" and do NOT map the framework's #N to any other list.
+- Judge whether each claim is actually supported by its cited paper. A paper marked "(title only)" can only support what its title states — flag any claim attributed to it that goes beyond the title.
+- Do NOT invent or assume facts about these papers beyond what is given here.
+Still end with exactly one VERDICT line as instructed above.`
+}
+
 function EditableField({ label, value, onChange, hint, rows = 3 }) {
   return (
     <div className="space-y-1">
@@ -91,6 +116,12 @@ export default function PicoPage() {
       setPico({ P: d.P || '', I: d.I || '', C: d.C || '', O: d.O || '', question: d.question || '', valueStatement: d.valueStatement || '' })
       if (d.complete) setPicoComplete(true)
       if (r.reviews?.[1]) setPicoReview(r.reviews[1])
+      // Restore Zotero provenance so a re-run review still grounds in the
+      // source papers (not the audit records) after a reload.
+      if (d.source === 'zotero' && Array.isArray(d.provenance) && d.provenance.length) {
+        setZProvenance(d.provenance)
+        setDraftSource('zotero')
+      }
       return
     }
     // For review types, let the researcher choose the PICO source (their Zotero
@@ -255,7 +286,10 @@ Be specific and operationalizable. Each element should be clear enough that a re
   const persistPico = (extra = {}) => {
     const id = sessionStorage.getItem('active_research_id')
     if (!id) return
-    saveStepData(id, 'pico', { ...pico, ...extra })
+    // Persist the Zotero provenance with the PICO so the review step can ground
+    // in the source papers even after a reload.
+    const zoteroExtra = zProvenance.length ? { source: 'zotero', provenance: zProvenance } : {}
+    saveStepData(id, 'pico', { ...pico, ...zoteroExtra, ...extra })
     markDependentsStale(id, 'pico')
     const screening = sessionStorage.getItem('screening')
     const sc = screening ? JSON.parse(screening) : {}
@@ -413,7 +447,14 @@ For each issue found, state exactly what needs to be changed and why.
 End with exactly one of:
 VERDICT: APPROVED
 VERDICT: NEEDS WORK`
-      const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: prompt + verifiedReviewsBlock(a, 'review') }) })
+      // A Zotero-induced PICO's "#N" citations refer to the collection's source
+      // papers, not the audit's existing-review records — ground the review in
+      // those so the numbering matches and real source papers aren't flagged
+      // "unverified".
+      const groundingBlock = zProvenance.length > 0
+        ? verifiedSourcePapersBlock(zProvenance)
+        : verifiedReviewsBlock(a, 'review')
+      const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: prompt + groundingBlock }) })
       const data = await res.json()
       const result = { stepNumber: 1, stepLabel: 'Define PICO', verdict: data.verdict, feedback: data.feedback, timestamp: Date.now() }
       setPicoReview(result)
