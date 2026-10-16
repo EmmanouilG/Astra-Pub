@@ -152,6 +152,9 @@ export default function DatabaseSelector() {
   // True when a durable "already chosen" record existed at load — drives a
   // small informational banner, not a gate (this page is always editable).
   const [hadPriorSelection, setHadPriorSelection] = useState(false)
+  // Papers are collapsed by default; a database expands on click to show them.
+  const [expandedDbs, setExpandedDbs]   = useState({})   // dbId -> expanded?
+  const [openOffTopic, setOpenOffTopic] = useState({})   // dbId -> off-topic dropdown open?
 
   // Fetch real papers for a database the first time it gets checked.
   // Results are cached in papersByDb, so unchecking/rechecking is instant.
@@ -189,9 +192,6 @@ export default function DatabaseSelector() {
     const llmSuggested = (s.suggested_databases || []).filter(id => AVAILABLE_IDS.includes(id))
     const suggestedDbIds = llmSuggested.length > 0 ? llmSuggested : suggestDatabases(s.keywords || [])
     setSuggestedIds(suggestedDbIds)
-    // If reopening a prior save, restore exactly what was chosen before
-    // instead of resetting to the default suggestion.
-    setSelectedDatabases(priorSelection?.selectedDatabases?.length ? priorSelection.selectedDatabases : suggestedDbIds)
     if (priorSelection?.selectedPapers?.length) {
       const restored = {}
       priorSelection.selectedPapers.forEach(p => { restored[paperKey(p)] = p })
@@ -223,11 +223,20 @@ export default function DatabaseSelector() {
         else if (!grouped[dbId]) grouped[dbId] = []
       })
       setPapersByDb(grouped)
+      // Auto-tick databases that returned at least one Claude-approved
+      // (on-topic) paper — the tick tells the researcher "this has papers."
+      // Papers with no relevance verdict yet count as approved. A prior
+      // saved choice still wins.
+      const autoSelected = Object.keys(grouped).filter(
+        id => Array.isArray(grouped[id]) && grouped[id].some(p => p.domain_relevant !== false)
+      )
+      setSelectedDatabases(priorSelection?.selectedDatabases?.length ? priorSelection.selectedDatabases : autoSelected)
     } else {
       // No cached audit results (e.g. an older/legacy path, or a fresh
       // session where sessionStorage.audit no longer exists) — fall back
       // to live-fetching, same as before.
       const targetDbIds = priorSelection?.selectedDatabases?.length ? priorSelection.selectedDatabases : suggestedDbIds
+      setSelectedDatabases(targetDbIds)
       targetDbIds.forEach(dbId => fetchPapersForDb(dbId, s.keywords || []))
     }
   }
@@ -323,23 +332,79 @@ export default function DatabaseSelector() {
     router.push('/chat')
   }
 
-  // Split databases into the two groups
-  const suggestedDatabases = ALL_DATABASES.filter(db => suggestedIds.includes(db.id))
-  const otherDatabases     = ALL_DATABASES.filter(db => !suggestedIds.includes(db.id))
+  // Primary group = available databases that actually returned papers (or were
+  // suggested for the keywords). Everything else — searched-but-empty, key-gated,
+  // no-API, unsupported — lives under "Show more databases".
+  const dbHasPapers = (db) => Array.isArray(papersByDb[db.id]) && papersByDb[db.id].length > 0
+  const inPrimary = (db) => db.available && (dbHasPapers(db) || suggestedIds.includes(db.id))
+  const primaryDatabases = ALL_DATABASES.filter(inPrimary)
+  const otherDatabases   = ALL_DATABASES.filter(db => !inPrimary(db))
   // Within "other", show available ones first, then unsupported
   const otherSorted = [...otherDatabases].sort((a, b) => (b.available ? 1 : 0) - (a.available ? 1 : 0))
 
-  // Reusable row renderer
+  // A database's papers, split by Claude's relevance verdict.
+  // domain_relevant === false  -> off-topic (tucked into a dropdown)
+  // true / undefined           -> approved / not-yet-classified (shown)
+  const approvedPapers = (list) => Array.isArray(list) ? list.filter(p => p.domain_relevant !== false) : []
+  const offTopicPapers = (list) => Array.isArray(list) ? list.filter(p => p.domain_relevant === false) : []
+  const hasAnyPapers   = (dbId) => Array.isArray(papersByDb[dbId]) && papersByDb[dbId].length > 0
+
+  // Expanding a database reveals its papers — fetching them first if needed
+  // (databases that weren't part of the audit have no cached results).
+  const toggleExpand = (dbId) => {
+    setExpandedDbs(prev => ({ ...prev, [dbId]: !prev[dbId] }))
+    if (!papersByDb[dbId]) fetchPapersForDb(dbId)
+  }
+
+  // One paper line (used for both approved and off-topic lists)
+  const PaperItem = (paper, i) => {
+    const key = paperKey(paper)
+    const checked = !!selectedPapers[key]
+    const offTopic = paper.domain_relevant === false
+    return (
+      <div
+        key={key + i}
+        onClick={(e) => { e.stopPropagation(); togglePaper(paper) }}
+        title={offTopic ? `Flagged as likely off-topic: ${paper.relevance_reason || ''}` : undefined}
+        className={`flex items-start gap-2 py-1.5 px-2 rounded-lg cursor-pointer transition ${
+          checked ? 'bg-blue-950/50' : 'hover:bg-gray-800/60'
+        } ${offTopic ? 'opacity-60' : ''}`}
+      >
+        <div className={`w-4 h-4 rounded border-2 flex items-center justify-center shrink-0 mt-0.5 ${
+          checked ? 'border-blue-500 bg-blue-500' : 'border-gray-600'
+        }`}>
+          {checked && <span className="text-white text-[10px]">✓</span>}
+        </div>
+        <div className="flex-1 min-w-0">
+          <p className={`text-xs leading-snug ${checked ? 'text-blue-200' : 'text-gray-300'}`}>
+            {offTopic && <span className="text-yellow-500 mr-1" title="Likely off-topic">⚠</span>}
+            {paper.title}
+          </p>
+          <p className="text-gray-600 text-[11px] mt-0.5">
+            {paper.year !== 'N/A' ? paper.year : ''} {paper.journal !== 'N/A' ? `· ${paper.journal}` : ''}
+          </p>
+        </div>
+      </div>
+    )
+  }
+
+  // Reusable row renderer.
+  // Checkbox = include/exclude in the review (auto-ticked when the database
+  // has approved papers, still clickable). Clicking the row BODY expands it.
   const DatabaseRow = (db) => {
-    const isSelected = selectedDatabases.includes(db.id)
+    const isSelected  = selectedDatabases.includes(db.id)
     const isAvailable = db.available
-    const dbLabel = db.label
+    const isExpanded  = !!expandedDbs[db.id]
+    const list        = papersByDb[db.id]
+    const loaded      = Array.isArray(list)
+    const relevant    = approvedPapers(list)
+    const offTopic    = offTopicPapers(list)
 
     return (
       <div key={db.id}>
         <div
-          onClick={() => isAvailable && toggleDatabase(db.id)}
-          className={`flex items-start gap-3 p-3 rounded-xl border transition ${
+          onClick={() => isAvailable && toggleExpand(db.id)}
+          className={`flex items-center gap-3 p-3 rounded-xl border transition ${
             !isAvailable
               ? 'border-gray-800 bg-gray-900/40 opacity-50 cursor-not-allowed'
               : isSelected
@@ -347,78 +412,68 @@ export default function DatabaseSelector() {
                 : 'border-gray-700 bg-gray-800 hover:border-gray-500 cursor-pointer'
           }`}
         >
-          <div className={`w-5 h-5 rounded border-2 flex items-center justify-center shrink-0 mt-0.5 ${
-            isSelected && isAvailable ? 'border-blue-500 bg-blue-500' : 'border-gray-500'
-          }`}>
+          {/* Checkbox toggles include/exclude — independent of expanding */}
+          <div
+            onClick={(e) => { e.stopPropagation(); if (isAvailable) toggleDatabase(db.id) }}
+            className={`w-5 h-5 rounded border-2 flex items-center justify-center shrink-0 ${
+              isSelected && isAvailable ? 'border-blue-500 bg-blue-500' : 'border-gray-500'
+            }`}
+          >
             {isSelected && isAvailable && <span className="text-white text-xs">✓</span>}
           </div>
-          <div className="flex-1">
-            <div className="flex items-center gap-2">
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
               <span className={`font-medium text-sm ${isAvailable ? 'text-white' : 'text-gray-500'}`}>{db.label}</span>
               {!isAvailable && (
                 <span className="text-gray-500 text-xs bg-gray-800 border border-gray-700 px-2 py-0.5 rounded-full">
                   {db.reason === 'key' ? 'Needs API key' : db.reason === 'no_api' ? 'No API available' : 'Not supported yet'}
                 </span>
               )}
+              {isAvailable && loaded && (
+                <span className={`text-xs ${relevant.length > 0 ? 'text-green-400' : 'text-gray-500'}`}>
+                  {relevant.length > 0
+                    ? `${relevant.length} paper${relevant.length !== 1 ? 's' : ''}`
+                    : (offTopic.length > 0 ? '0 relevant' : '0 papers')}
+                </span>
+              )}
             </div>
-            <p className="text-gray-500 text-xs mt-0.5">{db.description}</p>
+            {!isAvailable && <p className="text-gray-500 text-xs mt-0.5">{db.description}</p>}
           </div>
+          {isAvailable && <span className="text-gray-500 text-xs shrink-0">{isExpanded ? '▾' : '▸'}</span>}
         </div>
 
-        {/* Live paper preview — appears once this database is checked */}
-        {isSelected && isAvailable && (
+        {/* Papers — only when the row is expanded */}
+        {isAvailable && isExpanded && (
           <div className="ml-4 mt-2 mb-1 pl-3 border-l-2 border-gray-800 space-y-1.5">
-            {papersByDb[db.id] === 'loading' && (
+            {list === 'loading' && (
               <div className="flex items-center gap-2 py-2">
                 <div className="w-3.5 h-3.5 border-2 border-blue-400 border-t-transparent rounded-full animate-spin" />
-                <p className="text-gray-500 text-xs">Fetching papers from {dbLabel}...</p>
+                <p className="text-gray-500 text-xs">Fetching papers from {db.label}...</p>
               </div>
             )}
-            {papersByDb[db.id] === 'error' && (
+            {list === 'error' && (
               <div className="flex items-center justify-between py-1">
-                <p className="text-red-400 text-xs">Could not fetch papers from {dbLabel}.</p>
-                <button onClick={() => fetchPapersForDb(db.id)} className="text-blue-400 hover:text-blue-300 text-xs transition">Retry</button>
+                <p className="text-red-400 text-xs">Could not fetch papers from {db.label}.</p>
+                <button onClick={(e) => { e.stopPropagation(); fetchPapersForDb(db.id) }} className="text-blue-400 hover:text-blue-300 text-xs transition">Retry</button>
               </div>
             )}
-            {Array.isArray(papersByDb[db.id]) && papersByDb[db.id].length === 0 && (
-              <p className="text-gray-600 text-xs py-1 italic">No papers found in {dbLabel} for these keywords.</p>
+            {loaded && relevant.length === 0 && offTopic.length === 0 && (
+              <p className="text-gray-600 text-xs py-1 italic">No papers found in {db.label} for these keywords.</p>
             )}
-            {Array.isArray(papersByDb[db.id]) && papersByDb[db.id].map((paper, i) => {
-              const key = paperKey(paper)
-              const checked = !!selectedPapers[key]
-              // Only present once a Gatekeeper run has classified this exact
-              // paper (see audit/page.js's runGatekeeper, which merges
-              // domain_relevant back onto _raw_papers) — reuses that
-              // judgment instead of re-classifying here. A non-blocking
-              // signal only: the paper stays fully selectable either way.
-              const offTopic = paper.domain_relevant === false
-              return (
-                <div
-                  key={key + i}
-                  onClick={() => togglePaper(paper)}
-                  title={offTopic ? `Flagged as likely off-topic: ${paper.relevance_reason || ''}` : undefined}
-                  className={`flex items-start gap-2 py-1.5 px-2 rounded-lg cursor-pointer transition ${
-                    checked ? 'bg-blue-950/50' : 'hover:bg-gray-800/60'
-                  } ${offTopic ? 'opacity-60' : ''}`}
+            {loaded && relevant.map(PaperItem)}
+
+            {/* Off-topic papers — collapsed dropdown at the bottom */}
+            {loaded && offTopic.length > 0 && (
+              <div className="pt-1">
+                <button
+                  onClick={(e) => { e.stopPropagation(); setOpenOffTopic(prev => ({ ...prev, [db.id]: !prev[db.id] })) }}
+                  className="text-gray-500 hover:text-gray-300 text-xs transition"
                 >
-                  <div className={`w-4 h-4 rounded border-2 flex items-center justify-center shrink-0 mt-0.5 ${
-                    checked ? 'border-blue-500 bg-blue-500' : 'border-gray-600'
-                  }`}>
-                    {checked && <span className="text-white text-[10px]">✓</span>}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className={`text-xs leading-snug ${checked ? 'text-blue-200' : 'text-gray-300'}`}>
-                      {offTopic && <span className="text-yellow-500 mr-1" title="Likely off-topic">⚠</span>}
-                      {paper.title}
-                    </p>
-                    <p className="text-gray-600 text-[11px] mt-0.5">
-                      {paper.year !== 'N/A' ? paper.year : ''} {paper.journal !== 'N/A' ? `· ${paper.journal}` : ''}
-                      {offTopic && <span className="text-yellow-600 ml-1">· likely off-topic</span>}
-                    </p>
-                  </div>
-                </div>
-              )
-            })}
+                  {openOffTopic[db.id] ? '▾' : '▸'} {offTopic.length} off-topic paper{offTopic.length !== 1 ? 's' : ''} filtered out by Claude
+                </button>
+                {openOffTopic[db.id] && <div className="mt-1 space-y-1.5">{offTopic.map(PaperItem)}</div>}
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -464,14 +519,14 @@ export default function DatabaseSelector() {
         {/* Suggested databases (shown + pre-selected) */}
         <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-3">
           <div>
-            <p className="text-sm text-gray-300 font-medium mb-0.5">Suggested for your keywords</p>
-            <p className="text-gray-500 text-xs">These are selected by default. Untick any you don’t want to search.</p>
+            <p className="text-sm text-gray-300 font-medium mb-0.5">Databases with papers</p>
+            <p className="text-gray-500 text-xs">A tick means Claude found on-topic papers there. Click a database to view them. Untick any you want to exclude from the review.</p>
           </div>
 
-          {suggestedDatabases.length > 0 ? (
-            suggestedDatabases.map(DatabaseRow)
+          {primaryDatabases.length > 0 ? (
+            primaryDatabases.map(DatabaseRow)
           ) : (
-            <p className="text-gray-600 text-xs italic">No databases matched your keywords. Open “Show more databases” to choose manually.</p>
+            <p className="text-gray-600 text-xs italic">No papers found yet. Open “Show more databases” to pick one manually.</p>
           )}
 
           {/* Show more toggle */}
