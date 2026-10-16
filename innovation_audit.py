@@ -418,6 +418,10 @@ Return ONLY valid JSON:
                     "source":  p.get("source", "N/A"),
                     "doi":     p.get("doi", "N/A"),
                     "authors": p.get("authors", "N/A"),
+                    # Carry the relevance verdict through so downstream grounding
+                    # (fetch_existing_review_records) can exclude off-topic same-
+                    # drug reviews instead of scanning this rebuilt dict blind.
+                    "domain_relevant": p.get("domain_relevant"),
                     # Same 300-char snippet the analysis prompt showed (see
                     # abstract_preview above), so the Gatekeeper judges each
                     # claim with the same information the analysis had (G1d).
