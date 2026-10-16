@@ -407,32 +407,57 @@ there), judge against the FULL research context above:
 Papers:
 {paper_list}
 
-Return ONLY a valid JSON array with exactly {len(papers)} objects, one per
-paper in the same order, no other text:
-[{{"relevant": true, "stance": "Supports", "reason": "one short phrase"}}, ...]
+Return ONLY a valid JSON array, no other text. Each object MUST include "n" —
+the paper's number from the list above — so every verdict is tied to its exact
+paper. Include every number from 1 to {len(papers)} exactly once:
+[{{"n": 1, "relevant": true, "stance": "Supports", "reason": "one short phrase"}}, ...]
 """
+    fallback = [{"relevant": None, "stance": "", "reason": "Classification failed"} for _ in papers]
     try:
-        raw = call_llm(prompt, max_tokens=min(4000, 250 + len(papers) * 50))
+        raw = call_llm(prompt, max_tokens=min(4000, 300 + len(papers) * 55))
         json_match = re.search(r'\[.*\]', raw, re.DOTALL)
-        if json_match:
-            results = json.loads(json_match.group())
-            if len(results) == len(papers):
-                out = []
-                for r in results:
-                    relevant = bool(r.get("relevant"))
-                    stance = str(r.get("stance", "") or "")
-                    if stance not in STANCE_CATEGORIES:
-                        stance = ""
-                    out.append({
-                        "relevant": relevant,
-                        "stance": stance if relevant else "",
-                        "reason": str(r.get("reason", ""))[:150],
-                    })
-                return out
+        if not json_match:
+            return fallback
+        results = json.loads(json_match.group())
+
+        # Map each verdict to its paper by the explicit "n" it carries, NOT by
+        # array position. Claude can return the right COUNT but reorder/merge
+        # near-identical entries (e.g. two same-journal "Is/Are X effective?"
+        # Q&A articles), which a positional zip would silently misalign — an
+        # off-topic paper then inherits a neighbour's verdict. Binding by "n"
+        # (and marking any paper Claude didn't number as unknown) removes that
+        # whole failure mode.
+        by_n = {}
+        for r in results:
+            try:
+                idx = int(r.get("n"))
+            except (TypeError, ValueError):
+                continue
+            if 1 <= idx <= len(papers) and idx not in by_n:
+                by_n[idx] = r
+
+        out = []
+        for i in range(1, len(papers) + 1):
+            r = by_n.get(i)
+            if r is None:
+                # Claude didn't give a (unique, valid) verdict for this exact
+                # paper — leave it UNKNOWN rather than borrow another's.
+                out.append({"relevant": None, "stance": "", "reason": "Classification unavailable"})
+                continue
+            relevant = bool(r.get("relevant"))
+            stance = str(r.get("stance", "") or "")
+            if stance not in STANCE_CATEGORIES:
+                stance = ""
+            out.append({
+                "relevant": relevant,
+                "stance": stance if relevant else "",
+                "reason": str(r.get("reason", ""))[:150],
+            })
+        return out
     except Exception:
         pass
 
-    return [{"relevant": None, "stance": "", "reason": "Classification failed"} for _ in papers]
+    return fallback
 
 
 # ============================================================
