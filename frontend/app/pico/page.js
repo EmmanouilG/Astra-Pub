@@ -23,7 +23,11 @@ const verifiedReviewsBlock = (a, mode) => {
       ].filter(Boolean).join('\n')).join('\n\n')
     : 'None available.'
   const rules = mode === 'draft'
-    ? `RULES: Any statement about an existing review (its search dates, databases searched, scope, comparators or findings) must come ONLY from the records above, using their exact wording and dates. If a fact is not stated in these records, do not state it. If no records are available, do not state the search dates, databases or coverage of any existing review.`
+    ? `RULES — existing reviews and tool context (the Value Statement and every PICO element must obey these):
+- State a fact about any existing review (its search dates, databases, scope, comparators, findings, conclusions, or how many times / in what years it was updated) ONLY if that fact appears in the VERIFIED EXISTING REVIEWS records above, using their exact wording. The "Existing Research Summary" and "Innovation Score" given earlier are UNVERIFIED tool context — never copy review facts, version years, or update counts from them.
+- Cite an existing review ONLY for a claim its own record explicitly supports. Never attribute to a review a conclusion its record does not state, and do not omit a record's directly relevant contrary finding.
+- Do NOT write the Innovation Score, or any tool-generated novelty/innovation metric or percentage, into the Value Statement, the research question, or any PICO element. A methodological framework contains no tool scores.
+- If no records are available, do not state the dates, databases, coverage, findings, or versions of any existing review.`
     : `ALSO CHECK: Compare every claim in the framework and Value Statement about an existing review (search dates, databases searched, scope, comparators, findings) against the records above. Report as an issue any claim that contradicts them or that they do not support, quoting the record. If no records are available, flag any specific search date or coverage claimed for an existing review as unverified. Still end with exactly one VERDICT line as instructed above.`
   return `\n\nVERIFIED EXISTING REVIEWS (copied verbatim from their published records, retrieved from Europe PMC by DOI):\n${records}\n\n${rules}`
 }
