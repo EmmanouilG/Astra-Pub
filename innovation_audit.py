@@ -2,7 +2,7 @@ import json
 import re
 import time
 import requests
-from typing import Dict, List
+from typing import Dict, List, Optional
 from concurrent.futures import ThreadPoolExecutor
 from llm_client import call_llm
 from database_search import search_databases, dedupe_papers
@@ -317,6 +317,7 @@ RULES:
 - Base EVERYTHING on the papers provided. Do not use prior knowledge.
 - Be honest. If the topic is well-studied, say so clearly.
 - Innovation fields must be specific and actionable, not vague.
+- When you mention any specific paper listed above, cite it inline by its number as "#N" so every existing-work claim is traceable to a source paper.
 
 Return ONLY valid JSON:
 {{
@@ -500,7 +501,13 @@ def _classify_and_annotate(papers: List[Dict], summary: Dict) -> None:
 # ============================================================
 EUROPE_PMC_SEARCH_URL = "https://www.ebi.ac.uk/europepmc/webservices/rest/search"
 _REVIEW_PUB_TYPES = {"systematic review", "meta-analysis", "review"}
-_MAX_REVIEW_LOOKUPS = 8
+# E1b (2026-10-16): probe this many DOIs at Europe PMC (ordered so model-cited
+# papers and review-looking titles come first), and keep up to this many
+# verified review records. Scanning the whole analysed sample -- not only the
+# "#N"-cited papers -- is what guarantees the exact-topic existing review gets
+# grounded even when the model named it without a "#N" tag.
+_REVIEW_SCAN_BUDGET = 20
+_MAX_REVIEW_RECORDS = 10
 _ABSTRACT_FALLBACK_CHARS = 3000
 
 
@@ -558,14 +565,46 @@ def _fetch_europe_pmc_record(doi: str) -> Dict:
         return {}
 
 
-def fetch_existing_review_records(referenced_papers: List[Dict]) -> List[Dict]:
-    """For each referenced paper with a DOI, fetches its Europe PMC record and
-    keeps it only if the record's own publication types mark it as a review.
-    Never raises: any failure just means that review has no verified record."""
+def _looks_like_review(p: Dict) -> bool:
+    """Cheap pre-filter so the Europe PMC lookup budget is spent on the papers
+    most likely to be existing reviews first. The authoritative check is still
+    the record's own pub-types; this only orders the candidates."""
+    t = (p.get("title") or "").lower()
+    s = (p.get("source") or "").lower()
+    return ("cochrane" in s or "cochrane" in t or "review" in t
+            or "meta-analys" in t or "umbrella" in t)
+
+
+def fetch_existing_review_records(referenced_papers: List[Dict],
+                                  sample_papers: Optional[List[Dict]] = None) -> List[Dict]:
+    """Fetch verified Europe PMC records for the existing REVIEWS the audit
+    looked at, so downstream steps state existing-review facts ONLY from a
+    source record (zero-hallucination, Objective 2).
+
+    QA fix (E1b, 2026-10-16): previously this grounded ONLY papers the model
+    tagged with a "#N" citation (referenced_papers). A highly relevant existing
+    review the model named WITHOUT a "#N" -- e.g. the exact-topic Cochrane
+    review -- was never grounded, though it sat in the analysed sample. Now we
+    also scan the whole relevance-ranked sample, review-looking titles first, so
+    the key existing reviews are always grounded. Never raises."""
+    # Ordered, DOI-deduped candidate pool: model-cited papers first (most
+    # salient), then the rest of the relevance-ranked sample.
+    seen, pool = set(), []
+    for p in list(referenced_papers or []) + list(sample_papers or []):
+        doi = str(p.get("doi") or "").replace("https://doi.org/", "").strip().lower()
+        if not doi or doi == "n/a" or doi in seen:
+            continue
+        seen.add(doi)
+        pool.append(p)
+    # Review-looking titles first (stable sort preserves cited-first, then
+    # most-relevant order within each group), then cap the probe budget.
+    pool.sort(key=lambda p: not _looks_like_review(p))
+    candidates = pool[:_REVIEW_SCAN_BUDGET]
+
     reviews = []
-    candidates = [p for p in (referenced_papers or [])
-                  if p.get("doi") and p.get("doi") != "N/A"][:_MAX_REVIEW_LOOKUPS]
     for p in candidates:
+        if len(reviews) >= _MAX_REVIEW_RECORDS:
+            break
         doi = str(p["doi"]).replace("https://doi.org/", "").strip()
         rec = _fetch_europe_pmc_record(doi)
         if not rec:
@@ -733,7 +772,8 @@ def run_innovation_audit(summary: Dict, selected_databases: List[str] = None) ->
     # E1: verified published records for existing reviews the analysis cited.
     _t = time.perf_counter()
     audit_result["existing_reviews"] = fetch_existing_review_records(
-        audit_result.get("referenced_papers", []))
+        audit_result.get("referenced_papers", []),
+        audit_result.get("_scored_sample", []))
     _timings[f"Existing-review records (Europe PMC, {len(audit_result['existing_reviews'])} found)"] = time.perf_counter() - _t
     for _rv in audit_result["existing_reviews"]:
         print(f"  📗 Verified review record: {_rv['title'][:80]} ({_rv['year']}, DOI {_rv['doi']})")
