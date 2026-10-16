@@ -227,6 +227,55 @@ def _rank_by_keyword_overlap(papers: List[Dict], summary: Dict) -> List[Dict]:
     return sorted(papers, key=score, reverse=True)
 
 
+def _title_coverage(paper_title: str, research_tokens: set) -> float:
+    """Fraction of the research title's significant words that appear in a
+    paper's title -- a strong signal the paper is about the SAME topic."""
+    tw = {w.strip(".,:;()-") for w in (paper_title or "").lower().split()
+          if len(w.strip(".,:;()-")) > 3}
+    return (len(research_tokens & tw) / len(research_tokens)) if research_tokens else 0.0
+
+
+def _guarantee_topic_matches(sample: List[Dict], all_papers: List[Dict],
+                             summary: Dict, cap: int) -> List[Dict]:
+    """Guarantee the papers whose title closely matches the research title are
+    in the scored sample. _rank_by_keyword_overlap scores by raw term COUNT in
+    title+abstract, so an abstract-rich but tangential paper can outrank the
+    exact-topic existing review (e.g. a bare-title Cochrane review) and drop it
+    from the top-N sample -- which both inflates the innovation score (the
+    scorer never sees the duplicate review) and leaves the review ungrounded.
+    Forcing the close title matches -- existing reviews first -- fixes both
+    (QA 2026-10-16)."""
+    rt = {w.strip(".,:;()-") for w in (summary.get("title") or "").lower().split()
+          if len(w.strip(".,:;()-")) > 3}
+    if not rt:
+        return sample
+
+    def _key(p):
+        d = str(p.get("doi") or "").replace("https://doi.org/", "").strip().lower()
+        return d if d and d != "n/a" else (p.get("title") or "").lower().strip()
+
+    have = {_key(p) for p in sample}
+    seen_titles, forced = set(), []
+    # Highest title-coverage first; existing reviews win ties over primaries.
+    for p in sorted(all_papers,
+                    key=lambda q: (_title_coverage(q.get("title", ""), rt), _looks_like_review(q)),
+                    reverse=True):
+        if _title_coverage(p.get("title", ""), rt) < 0.75:
+            break
+        t = (p.get("title") or "").lower().strip()
+        if _key(p) in have or t in seen_titles:
+            continue
+        forced.append(p)
+        have.add(_key(p))
+        seen_titles.add(t)
+        if len(forced) >= 6:
+            break
+    if not forced:
+        return sample
+    # Guaranteed topic matches first, then the ranked sample, trimmed to the cap.
+    return forced + sample[:max(0, cap - len(forced))]
+
+
 _PAPER_REF_PATTERNS = [
     re.compile(r"#\s*(\d{1,3})(?!\d)"),                 # "Paper #8", "#18, #32"
     re.compile(r"\bPapers?\s+(\d{1,3})(?!\d)", re.I),     # "Paper 11"
@@ -281,7 +330,10 @@ def analyse_innovation(summary: Dict, papers: List[Dict]) -> Dict:
     # are what gets prioritised into the sample once there are more than
     # SAMPLE_SIZE papers to choose from.
     SAMPLE_SIZE = 40
-    sample_papers = papers if len(papers) <= SAMPLE_SIZE else _rank_by_keyword_overlap(papers, summary)[:SAMPLE_SIZE]
+    ranked = papers if len(papers) <= SAMPLE_SIZE else _rank_by_keyword_overlap(papers, summary)[:SAMPLE_SIZE]
+    # Guarantee the exact-topic existing reviews are in the sample the scorer
+    # sees (and that E1 can later ground), independent of term-count ranking.
+    sample_papers = _guarantee_topic_matches(ranked, papers, summary, SAMPLE_SIZE)
 
     paper_summaries = []
     for i, p in enumerate(sample_papers, 1):
