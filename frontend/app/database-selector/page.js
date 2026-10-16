@@ -128,8 +128,16 @@ function suggestDatabases(keywords) {
   return [...suggested].filter(id => AVAILABLE_IDS.includes(id))
 }
 
-// Unique key for a paper — used to track selection across re-renders
-const paperKey = (p) => `${p.source}::${p.title}`
+// Unique key for a paper — used to track selection across re-renders.
+// Must include the DOI: two records can share source+title (e.g. the Cochrane
+// review updates pub2/pub3/pub4/pub5 are all titled "Honey for acute cough in
+// children"), and keying on title alone made them toggle as a group — selecting
+// or unselecting one flipped them all. The DOI makes each individually
+// selectable; title+year is the fallback for records with no DOI.
+const paperKey = (p) => {
+  const doi = p.doi && p.doi !== 'N/A' ? p.doi : null
+  return `${p.source}::${doi || p.title}::${p.year || ''}`
+}
 
 export default function DatabaseSelector() {
   const [summary, setSummary] = useState(null)
