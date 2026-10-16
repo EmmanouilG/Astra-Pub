@@ -817,16 +817,15 @@ def run_innovation_audit(summary: Dict, selected_databases: List[str] = None) ->
     # would otherwise dilute the innovation score with off-topic papers.
     # Nothing is discarded: off-domain papers are kept in the result under
     # "other_domain_papers" for full visibility, just excluded from scoring.
-    suggested_dbs = summary.get("suggested_databases") or []
-    if suggested_dbs:
-        relevant_papers = [p for p in unique_papers
-                            if SOURCE_LABEL_TO_DB_ID.get(p.get("source")) in suggested_dbs]
-        other_papers = [p for p in unique_papers
-                         if SOURCE_LABEL_TO_DB_ID.get(p.get("source")) not in suggested_dbs]
-    else:
-        # No domain judgement available (e.g. older saved research) — don't
-        # filter anything rather than risk excluding everything.
-        relevant_papers, other_papers = unique_papers, []
+    # Score on papers the per-paper relevance classifier judged ON-TOPIC, not by
+    # source database. Now that the audit searches EVERY accessible database
+    # (Crossref, OpenAlex, Web of Science, …), a database-level scope would
+    # either drop on-topic papers from the new sources or readmit off-topic
+    # cross-disciplinary noise (e.g. arXiv/ERIC for a medical query). The
+    # classifier already settles topicality per paper — use that. None (not yet
+    # classified) is kept rather than risk discarding a real paper.
+    relevant_papers = [p for p in unique_papers if p.get("domain_relevant") is not False]
+    other_papers    = [p for p in unique_papers if p.get("domain_relevant") is False]
 
     # Analyse with Claude — score, "what already exists", and innovation
     # fields are all reasoned from relevant-domain papers only.

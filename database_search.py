@@ -789,6 +789,28 @@ SEARCH_FUNCTIONS = {
     "web_of_science":   search_web_of_science,    # key-gated (WEB_OF_SCIENCE_API_KEY)
 }
 
+# Databases that need a key to work — searchable only when their key is present.
+# Everything else in SEARCH_FUNCTIONS is free. (Semantic Scholar's key is
+# optional — it only raises the rate limit — so it is NOT gated here.)
+_KEY_GATED = {
+    "scopus":         lambda: bool(ELSEVIER_API_KEY),
+    "web_of_science": lambda: bool(WEB_OF_SCIENCE_API_KEY),
+    "lens":           lambda: bool(LENS_API_TOKEN),
+}
+
+
+def accessible_databases():
+    """Every database we can actually search right now: all free ones, plus any
+    key-gated one whose key is set. Used so the audit searches everything we
+    have access to instead of a fixed subset."""
+    return [db for db in SEARCH_FUNCTIONS if db not in _KEY_GATED or _KEY_GATED[db]()]
+
+
+def inaccessible_databases():
+    """Key-gated databases whose key is NOT set — i.e. the ones that need a key
+    before they can be searched (so the UI/logs can say which, and why)."""
+    return [db for db in _KEY_GATED if not _KEY_GATED[db]()]
+
 
 def search_databases(keywords, selected_databases, max_results_per_db=10):
     """Search multiple databases and return combined results.

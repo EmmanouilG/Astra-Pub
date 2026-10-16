@@ -242,6 +242,12 @@ def get_research_types():
 
 @app.post("/audit/run")
 async def audit_run(req: AuditRequest):
+    from database_search import accessible_databases
+    # Always audit across EVERY database we can access (free + any with a working
+    # key), not just the dialogue-suggested subset — the per-paper relevance
+    # classifier handles topical scoping. Key-gated databases without a key are
+    # simply absent from this list.
+    databases = accessible_databases()
     loop = asyncio.get_event_loop()
     try:
         result = await asyncio.wait_for(
@@ -255,7 +261,7 @@ async def audit_run(req: AuditRequest):
             # staying below Railway's edge cut-off for a request that sends
             # no data for 5 minutes (docs.railway.com, public networking
             # specs & limits).
-            loop.run_in_executor(executor, run_innovation_audit, req.summary, req.databases),
+            loop.run_in_executor(executor, run_innovation_audit, req.summary, databases),
             timeout=240.0
         )
         return result
