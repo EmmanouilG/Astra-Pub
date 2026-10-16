@@ -57,6 +57,17 @@ export default function PicoPage() {
   const [totalSteps, setTotalSteps]       = useState(13)
   const [researchTypeKey, setResearchTypeKey] = useState(null)
 
+  // Zotero-driven PICO drafting: for review types the researcher chooses whether
+  // to induce the PICO from their Zotero collection or draft from the dialogue.
+  // draftSource: null (still choosing) | 'zotero' | 'dialogue'.
+  const [draftSource, setDraftSource] = useState(null)
+  const [zDir, setZDir]               = useState('')
+  const [zColls, setZColls]           = useState([])
+  const [zSel, setZSel]               = useState(null)
+  const [zBusy, setZBusy]             = useState(false)
+  const [zErr, setZErr]               = useState('')
+  const [zProvenance, setZProvenance] = useState([])
+
   const router = useRouter()
   const hasRun = useRef(false)
 
@@ -77,7 +88,14 @@ export default function PicoPage() {
       if (r.reviews?.[1]) setPicoReview(r.reviews[1])
       return
     }
-    draftPICO(r.researchTypeKey)
+    // For review types, let the researcher choose the PICO source (their Zotero
+    // collection vs the dialogue) instead of auto-drafting. Other types draft now.
+    const reviewTypes = ['SYSTEMATIC_REVIEW', 'META_ANALYSIS', 'SCOPING_REVIEW', 'UMBRELLA_REVIEW']
+    if (reviewTypes.includes(r.researchTypeKey)) {
+      setPicoLoading(false)
+    } else {
+      draftPICO(r.researchTypeKey)
+    }
   }, [])
 
   // typeKey is passed explicitly rather than read from the researchTypeKey
@@ -440,6 +458,44 @@ VERDICT: NEEDS WORK`
     },
   }
 
+  const loadZoteroCollections = async () => {
+    setZBusy(true); setZErr('')
+    try {
+      const res = await fetch(`${API_BASE}/zotero/collections`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) })
+      if (res.status === 404) { setZErr('No Zotero library found on this computer (looked for ~/Zotero). Open Zotero at least once, then retry.'); setZBusy(false); return }
+      const data = await res.json()
+      setZDir(data.dir || '')
+      const cols = (data.collections || []).filter(c => c.item_count > 0)
+      setZColls(cols)
+      if (!cols.length) setZErr('No Zotero collections with papers found. Put your papers into a collection in Zotero, then retry.')
+    } catch { setZErr('Could not reach the Astra-Pub API (is the backend running on port 8000?).') }
+    setZBusy(false)
+  }
+
+  const induceFromZotero = async () => {
+    if (zSel == null) return
+    setZBusy(true); setZErr('')
+    try {
+      const res = await fetch(`${API_BASE}/zotero/induce_pico`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ collection_id: zSel }) })
+      if (!res.ok) { let d = `HTTP ${res.status}`; try { const b = await res.json(); if (b?.detail) d = b.detail } catch {}; setZErr(`Could not induce a PICO: ${d}.`); setZBusy(false); return }
+      const data = await res.json()
+      if (data.error) { setZErr(data.error); setZBusy(false); return }
+      const p = data.pico || {}
+      const induced = { P: p.P || '', I: p.I || '', C: p.C || '', O: p.O || '', question: p.question || '', valueStatement: p.value || '' }
+      setPico(induced)
+      setZProvenance(data.provenance || [])
+      setPicoReview(null)
+      persistPico(induced)
+    } catch { setZErr('Could not reach the Astra-Pub API while inducing the PICO.') }
+    setZBusy(false)
+  }
+
+  const reviewTypes = ['SYSTEMATIC_REVIEW', 'META_ANALYSIS', 'SCOPING_REVIEW', 'UMBRELLA_REVIEW']
+  const isReviewType = reviewTypes.includes(researchTypeKey)
+  const hasPicoContent = !!(pico.P || pico.I || pico.C || pico.O || pico.question || pico.valueStatement)
+  const showChooser = isReviewType && draftSource === null && !hasPicoContent && !picoComplete && !picoLoading
+  const showZoteroPicker = draftSource === 'zotero' && !hasPicoContent && !picoComplete
+
   return (
     <main className="min-h-screen bg-gray-950 text-white px-4 py-10">
       <div className="max-w-2xl mx-auto space-y-6">
@@ -498,6 +554,62 @@ VERDICT: NEEDS WORK`
           </div>
         )}
 
+        {showChooser ? (
+          <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
+            <div>
+              <p className="text-white font-semibold text-sm">How should Astra-Pub draft your {researchTypeKey === 'SCOPING_REVIEW' ? 'PCC' : 'PICO'}?</p>
+              <p className="text-gray-400 text-xs mt-1">Ground it in the papers you curated in Zotero, or draft from your dialogue &amp; innovation audit. You can review and edit it either way.</p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <button onClick={() => { setDraftSource('zotero'); loadZoteroCollections() }}
+                className="text-left border border-gray-700 hover:border-blue-500 rounded-xl p-4 transition">
+                <p className="text-white text-sm font-medium">📚 From my Zotero papers</p>
+                <p className="text-gray-500 text-xs mt-1">Reads a Zotero collection you choose and induces the PICO from those papers — grounded and traceable to each one.</p>
+              </button>
+              <button onClick={() => { setDraftSource('dialogue'); draftPICO(researchTypeKey) }}
+                className="text-left border border-gray-700 hover:border-blue-500 rounded-xl p-4 transition">
+                <p className="text-white text-sm font-medium">💬 From the dialogue &amp; audit</p>
+                <p className="text-gray-500 text-xs mt-1">Drafts the PICO from your research idea, keywords and innovation audit.</p>
+              </button>
+            </div>
+          </div>
+        ) : showZoteroPicker ? (
+          <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <p className="text-white font-semibold text-sm">Draft PICO from a Zotero collection</p>
+              <button onClick={() => { setDraftSource(null); setZErr(''); setZSel(null) }} className="text-gray-500 hover:text-white text-xs transition">← change source</button>
+            </div>
+            {zDir && <p className="text-gray-600 text-xs">Library: {zDir}</p>}
+            {zErr && <div className="bg-red-950 border border-red-800 rounded-xl px-3 py-2 text-red-400 text-xs">{zErr}</div>}
+            {zBusy ? (
+              <div className="flex items-center gap-3 py-2">
+                <div className="w-4 h-4 border-2 border-blue-400 border-t-transparent rounded-full animate-spin" />
+                <p className="text-blue-400 text-sm">Reading your Zotero papers and inducing the PICO…</p>
+              </div>
+            ) : (
+              <>
+                <div className="space-y-1 max-h-60 overflow-y-auto">
+                  {zColls.map(c => (
+                    <label key={c.id} className={`flex items-center justify-between gap-3 px-3 py-2 rounded-xl cursor-pointer border ${zSel === c.id ? 'border-blue-500 bg-gray-800' : 'border-gray-800 hover:bg-gray-800/50'}`}>
+                      <span className="flex items-center gap-2 text-sm">
+                        <input type="radio" name="zcol" checked={zSel === c.id} onChange={() => setZSel(c.id)} />
+                        {c.name}
+                      </span>
+                      <span className="text-gray-500 text-xs">{c.item_count} papers</span>
+                    </label>
+                  ))}
+                </div>
+                {zColls.length > 0 && (
+                  <button onClick={induceFromZotero} disabled={zSel == null}
+                    className="w-full bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white rounded-xl py-3 text-sm font-medium transition">
+                    Induce PICO from this collection →
+                  </button>
+                )}
+                <button onClick={loadZoteroCollections} className="text-gray-500 hover:text-white text-xs transition">↻ reload collections</button>
+              </>
+            )}
+          </div>
+        ) : (
         <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6">
           {picoLoading ? (
             <div className="flex items-center gap-3 py-4">
@@ -506,6 +618,11 @@ VERDICT: NEEDS WORK`
             </div>
           ) : (
             <div className="space-y-4">
+              {draftSource === 'zotero' && zProvenance.length > 0 && (
+                <div className="bg-green-950/40 border border-green-800 rounded-xl px-3 py-2 text-green-300 text-xs">
+                  ✓ PICO induced from {zProvenance.length} Zotero paper{zProvenance.length !== 1 ? 's' : ''} — every element is grounded in your collection. Review and edit below.
+                </div>
+              )}
               <EditableField label="P — Population" value={pico.P}
                 onChange={v => { setPico(prev => ({ ...prev, P: v })); setPicoReview(null) }}
                 hint={researchTypeKey === 'UMBRELLA_REVIEW'
@@ -602,6 +719,7 @@ VERDICT: NEEDS WORK`
             </div>
           )}
         </div>
+        )}
 
         <button onClick={goToPlaybook}
           className="w-full bg-gray-900 border border-gray-800 hover:border-gray-600 text-gray-400 hover:text-white text-sm font-medium py-3 rounded-2xl transition">
