@@ -349,6 +349,48 @@ async def zotero_web_induce_pico(req: ZoteroWebInducePicoRequest):
         raise HTTPException(status_code=504, detail="Zotero PICO induction timed out")
 
 
+# ---- Data-extraction auto-draft (Step 8): draft each cell from the paper's own
+# text, grounded. The researcher edits/approves; the Step-8 review checks it.
+class ExtractionAutofillRequest(BaseModel):
+    fields: List[str]
+    # Zotero source — same shape the PICO step uses (local dir+id OR web key+key).
+    source: str = "local"            # "local" | "web"
+    dir: str = ""                    # local library path (optional; auto-found)
+    collection_id: Optional[int] = None
+    api_key: str = ""                # web
+    collection_key: str = ""         # web
+
+
+@app.post("/extraction/autofill")
+async def extraction_autofill(req: ExtractionAutofillRequest):
+    from extraction_autofill import draft_from_local, draft_from_web
+    if not req.fields:
+        raise HTTPException(status_code=400, detail="No extraction fields given.")
+    loop = asyncio.get_event_loop()
+    try:
+        if req.source == "web":
+            if not req.api_key or not req.collection_key:
+                raise HTTPException(status_code=400, detail="Web source needs api_key and collection_key.")
+            studies = await asyncio.wait_for(
+                loop.run_in_executor(executor, draft_from_web, req.api_key, req.collection_key, req.fields),
+                timeout=300.0,
+            )
+        else:
+            from zotero_reader import find_zotero_dir
+            zdir = find_zotero_dir(req.dir)
+            if not zdir:
+                raise HTTPException(status_code=404, detail="No Zotero library found.")
+            if req.collection_id is None:
+                raise HTTPException(status_code=400, detail="Local source needs a collection_id.")
+            studies = await asyncio.wait_for(
+                loop.run_in_executor(executor, draft_from_local, zdir, req.collection_id, req.fields),
+                timeout=300.0,
+            )
+        return {"studies": studies}
+    except asyncio.TimeoutError:
+        raise HTTPException(status_code=504, detail="Extraction drafting timed out")
+
+
 @app.post("/gatekeeper/run")
 async def gatekeeper_run(req: GatekeeperRequest):
     loop = asyncio.get_event_loop()

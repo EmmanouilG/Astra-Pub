@@ -137,6 +137,11 @@ export default function ExtractionPage() {
   const [fields, setFields]       = useState(DEFAULT_EXTRACTION_FIELDS)
   const [studies, setStudies]     = useState([])
 
+  // AI draft-and-verify: draft each cell from the paper's own text (grounded),
+  // the researcher then edits/approves. Needs the Zotero source PICO connected.
+  const [drafting, setDrafting]   = useState(false)
+  const [draftErr, setDraftErr]   = useState('')
+
   // Extraction integrity (belongs to extraction step)
   const [limitations, setLimitations]             = useState([])
   const [conflictStatement, setConflictStatement] = useState('The authors declare no conflicts of interest.')
@@ -222,6 +227,58 @@ const [totalSteps, setTotalSteps]     = useState(13)
   const removeStudy = (id) => {
     setStudies(prev => prev.filter(s => s.id !== id))
     setReviewResult(null)
+  }
+
+  // Draft every row from the included papers' own text (abstract/full text).
+  // Grounded: each cell is what the source states, or "Not reported… requires
+  // full text" — never invented. The researcher edits/approves afterwards.
+  const newId = () => (typeof crypto !== 'undefined' && crypto.randomUUID)
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+
+  const draftWithAI = async () => {
+    setDraftErr('')
+    const z = research?.data?.zotero
+    if (!z?.source || z.collectionId == null || z.collectionId === '') {
+      setDraftErr('No Zotero collection connected. Connect one in the PICO step first — the AI drafts each row from those papers.')
+      return
+    }
+    if (studies.some(s => (s.citation || '').trim() || Object.values(s.values || {}).some(v => (v || '').trim()))) {
+      if (!window.confirm('Replace the current rows with AI-drafted rows from your Zotero collection? Your entries will be overwritten.')) return
+    }
+    setDrafting(true)
+    try {
+      const body = z.source === 'web'
+        ? { source: 'web', api_key: z.apiKey, collection_key: z.collectionId, fields }
+        : { source: 'local', collection_id: z.collectionId, fields }
+      const res = await fetch(`${API_BASE}/extraction/autofill`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      })
+      if (!res.ok) {
+        const d = await res.text()
+        setDraftErr(`Could not draft: ${d || res.status}`)
+        return
+      }
+      const data = await res.json()
+      const drafted = (data.studies || []).map(s => ({
+        id: newId(),
+        citation: s.citation || '',
+        access_status: '',
+        values: s.values || {},
+        doi: s.doi || '',
+        source: s.source || '',   // "full text" | "abstract" | "title only"
+      }))
+      if (drafted.length === 0) {
+        setDraftErr('No papers found in that collection to draft from.')
+        return
+      }
+      setStudies(drafted)
+      setReviewResult(null)
+    } catch (e) {
+      setDraftErr(`Could not reach the drafting service: ${e.message}`)
+    } finally {
+      setDrafting(false)
+    }
   }
 
   // ── Counts ──
@@ -525,6 +582,26 @@ VERDICT: NEEDS WORK`
               </p>
             </div>
 
+            {!isCohort && (
+              <div className="bg-indigo-950/60 border border-indigo-800 rounded-xl px-4 py-3 flex items-center justify-between gap-4 flex-wrap">
+                <p className="text-indigo-200 text-xs leading-relaxed max-w-xl">
+                  ✦ <span className="font-medium">Draft with AI</span> — Astra-Pub reads each included paper from your Zotero
+                  collection and drafts every cell <span className="font-medium">from that paper's own text</span>. Anything the
+                  source doesn't state is marked <span className="italic">"Not reported — requires full text"</span>, never invented.
+                  You then edit and approve each row.
+                </p>
+                <button onClick={draftWithAI} disabled={drafting}
+                  className="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-sm font-medium px-5 py-2.5 rounded-xl transition shrink-0">
+                  {drafting ? 'Drafting…' : studies.length === 0 ? '✦ Draft with AI' : '✦ Re-draft with AI'}
+                </button>
+              </div>
+            )}
+            {draftErr && (
+              <div className="bg-red-950 border border-red-800 rounded-xl px-4 py-3">
+                <p className="text-red-300 text-xs leading-relaxed">{draftErr}</p>
+              </div>
+            )}
+
             {studies.length === 0 && (
               <div className="bg-gray-900 border border-gray-800 rounded-2xl p-8 text-center">
                 <p className="text-gray-500 text-sm mb-3">{isScoping ? 'No sources added yet.' : isCohort ? 'No data sources added yet.' : 'No studies added yet.'}</p>
@@ -538,7 +615,18 @@ VERDICT: NEEDS WORK`
             {studies.map((study, idx) => (
               <div key={study.id} className="bg-gray-900 border border-gray-800 rounded-2xl p-5 space-y-3">
                 <div className="flex items-center justify-between gap-3">
-                  <span className="text-gray-500 text-xs font-medium shrink-0">{isCohort ? `Data Source ${idx + 1}` : `Study ${idx + 1}`}</span>
+                  <span className="text-gray-500 text-xs font-medium shrink-0 flex items-center gap-2">
+                    {isCohort ? `Data Source ${idx + 1}` : `Study ${idx + 1}`}
+                    {study.source && (
+                      <span className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${
+                        study.source === 'full text' ? 'bg-emerald-900 text-emerald-300'
+                        : study.source === 'abstract' ? 'bg-amber-900 text-amber-300'
+                        : 'bg-red-900 text-red-300'}`}
+                        title="What the AI draft was based on. Abstract-only and title-only rows must be confirmed against the full text.">
+                        AI draft · {study.source}
+                      </span>
+                    )}
+                  </span>
                   <button onClick={() => removeStudy(study.id)}
                     className="text-red-500 hover:text-red-300 text-xs shrink-0">Remove</button>
                 </div>
