@@ -341,9 +341,20 @@ const [totalSteps, setTotalSteps]     = useState(13)
     const id = sessionStorage.getItem('active_research_id')
     const r  = id ? getResearch(id) : null
 
-    const tablePreview = studies.map((s, i) =>
-      `  ${i + 1}. ${s.citation || 'Untitled'} | access: ${s.access_status || 'unknown'}`
-    ).join('\n')
+    // Include each study's EXTRACTED VALUES, not just the citation — otherwise the
+    // reviewer sees only field names + study names and (correctly) reports "every
+    // cell is empty", making it blind to the extraction content it is meant to
+    // verify. s.values is keyed by field name (see saveData / vFINAL export).
+    const tablePreview = studies.map((s, i) => {
+      const header = `  ${i + 1}. ${s.citation || 'Untitled'} | access: ${s.access_status || 'unknown'}`
+      const vals = fields.map(f => {
+        const v = (s.values?.[f] ?? '').toString().trim()
+        return v ? `       - ${f}: ${v.slice(0, 400)}` : null
+      }).filter(Boolean)
+      return vals.length
+        ? `${header}\n${vals.join('\n')}`
+        : `${header}\n       (no field values entered for this study)`
+    }).join('\n\n')
 
     const extractionStepNumber = getExtractionStepNumber(r?.researchTypeKey)
     const checklistName = getTypeMeta(r?.researchTypeKey)?.checklist || 'PRISMA 2020'
