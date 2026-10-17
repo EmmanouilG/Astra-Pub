@@ -22,19 +22,15 @@ _FT_CACHE = ".zotero-ft-cache"
 _MAX_PAPERS = 200             # safety ceiling (very large collections)
 _TOTAL_TEXT_BUDGET = 120_000  # chars of paper text fed to the model, total
 _MIN_PER_PAPER = 400          # floor so each paper still says something
-_MAX_PER_PAPER = 2000         # cap so a few huge papers don't crowd out the rest
-_REVIEW_EXCERPT = _MAX_PER_PAPER  # chars of each paper's text carried into
-                              # provenance so the step review can fact-check the
-                              # draft's per-paper claims (comparator, dose,
-                              # population), not just confirm the paper exists.
-                              # Matched to the induction's per-paper cap so the
-                              # reviewer sees the SAME text the drafter used — a
-                              # shorter window (was 900) cut some abstracts off
-                              # right before the comparator sentence, forcing the
-                              # reviewer to flag confirmable claims "unverifiable"
-                              # (e.g. Ozgoli's "control group received placebo"
-                              # sits just past char 900). The frontend renders
-                              # this excerpt as-is — it is the single cap site.
+_MAX_PER_PAPER = 4000         # cap so a few huge papers don't crowd out the rest.
+                              # 4000 fits a full structured/Cochrane abstract
+                              # (measured up to ~3400 chars); plain RCT abstracts
+                              # (~1000-1500) are unaffected. PICO lives in the
+                              # abstract, so reading the WHOLE abstract is what
+                              # matters for an accurate draft — not more of the
+                              # body. The step review fact-checks against the
+                              # SAME per_paper text the induction drafted from
+                              # (reviewer parity), so both see the full abstract.
 
 
 def _fulltext_for(pdf_paths: List[str]) -> str:
@@ -161,7 +157,14 @@ VALUE: [2-3 sentences: what review this curated set supports and its contributio
             {"n": i, "title": p.get("title", ""), "authors": p.get("authors", []),
              "year": p.get("year", ""), "doi": p.get("doi", ""),
              "has_text": bool(_paper_text(p)),
-             "excerpt": _paper_text(p, _REVIEW_EXCERPT)}
+             # The review fact-checks claims against this excerpt — the SAME
+             # per_paper budget the induction drafted from, so the reviewer has
+             # parity with the drafter and both see the full abstract.
+             "excerpt": _paper_text(p, per_paper),
+             # Honest signal: did this paper's abstract exceed the budget and get
+             # cut? If so, PICO details past the cutoff were unavailable to BOTH
+             # the drafter and the reviewer — surfaced to each, never hidden.
+             "truncated": len("Abstract: " + (p.get("abstract") or "")) > per_paper}
             for i, p in enumerate(papers, 1)
         ],
         "papers_with_text": n_text,

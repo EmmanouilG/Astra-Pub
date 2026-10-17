@@ -45,11 +45,14 @@ const verifiedSourcePapersBlock = (provenance) => {
         const list = Array.isArray(p.authors) ? p.authors : []
         const au = list.slice(0, 3).join(', ') + (list.length > 3 ? ' et al.' : '')
         const head = `[Paper #${p.n}] ${au || 'Unknown'} (${p.year || 'n.d.'}). ${p.title}. DOI: ${p.doi || 'n/a'}.`
-        // The backend bounds the excerpt (zotero_pico _REVIEW_EXCERPT) — render
-        // it as-is so there is ONE cap site; a second cap here would silently
-        // shrink what the reviewer sees and desync from the induction's text.
+        // The backend bounds the excerpt to the induction's own per_paper budget
+        // — render it as-is so there is ONE cap site; a second cap here would
+        // silently shrink what the reviewer sees and desync it from the drafter.
+        const trunc = p.truncated
+          ? `\n    ⚠ ABSTRACT TRUNCATED at ~${String(p.excerpt || '').length} chars — content beyond this point was NOT available to the drafter or this review.`
+          : ''
         const body = p.excerpt
-          ? `\n    SOURCE TEXT: ${String(p.excerpt)}`
+          ? `\n    SOURCE TEXT: ${String(p.excerpt)}${trunc}`
           : (p.has_text ? '  (source text not available to this review)' : '  (title only — no abstract)')
         return head + body
       }).join('\n')
@@ -61,6 +64,7 @@ RULES — verify the framework against the source papers above:
 - A paper the framework cites as "#N" IS VERIFIED when a [Paper #N] above matches it by that number. Do NOT flag such a paper as "unverified" and do NOT map the framework's #N to any other list.
 - CLAIM CHECK (most important): for every factual claim the framework attributes to a paper — comparator, intervention agent/dose/route/duration, population, outcome measure — check it against that paper's SOURCE TEXT. If the SOURCE TEXT states something DIFFERENT (e.g. the framework says the comparator is "vitamin B6" but the source text says the control group received "placebo"), flag it as a FACTUAL ERROR, name the paper, and quote the contradicting phrase from the SOURCE TEXT. Do not pass a claim as correct unless the source text supports it.
 - A paper marked "(title only)" can only support what its title states — flag any claim attributed to it that goes beyond the title.
+- A paper marked "ABSTRACT TRUNCATED" had text beyond the shown cutoff that was unavailable: treat any claim about it that the shown SOURCE TEXT does not cover as "not fully verifiable (abstract truncated)" — neither confirmed nor denied — and recommend checking that paper's full text.
 - Do NOT invent or assume facts about these papers beyond the SOURCE TEXT/title given here.
 Still end with exactly one VERDICT line as instructed above.`
 }
