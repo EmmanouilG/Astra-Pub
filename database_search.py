@@ -799,11 +799,30 @@ _KEY_GATED = {
 }
 
 
-def accessible_databases():
-    """Every database we can actually search right now: all free ones, plus any
-    key-gated one whose key is set. Used so the audit searches everything we
-    have access to instead of a fixed subset."""
-    return [db for db in SEARCH_FUNCTIONS if db not in _KEY_GATED or _KEY_GATED[db]()]
+# Domain-specific databases: searched ONLY when the dialogue suggested them for
+# the topic. Including them for every topic floods a medical/clinical audit with
+# off-topic results — e.g. a "melatonin for jet lag" run pulled 274 ERIC
+# (education) + 367 arXiv (physics/CS) papers, ballooning the relevance pass past
+# the request timeout. They stay available for the topics they fit (education,
+# CS/maths/physics), where the dialogue suggests them.
+_DOMAIN_SPECIFIC = {"eric", "arxiv"}
+
+
+def accessible_databases(suggested=None):
+    """Databases the audit should search: every free one plus any key-gated one
+    whose key is set — EXCEPT domain-specific sources (ERIC, arXiv), which are
+    included only when `suggested` (the dialogue's picks for this topic) lists
+    them. So general scholarly databases (Crossref, OpenAlex, Web of Science, …)
+    are always in, while cross-disciplinary noise is kept out of off-domain runs."""
+    suggested = set(suggested or [])
+    out = []
+    for db in SEARCH_FUNCTIONS:
+        if db in _KEY_GATED and not _KEY_GATED[db]():
+            continue
+        if db in _DOMAIN_SPECIFIC and db not in suggested:
+            continue
+        out.append(db)
+    return out
 
 
 def inaccessible_databases():

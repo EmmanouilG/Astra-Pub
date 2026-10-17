@@ -243,11 +243,11 @@ def get_research_types():
 @app.post("/audit/run")
 async def audit_run(req: AuditRequest):
     from database_search import accessible_databases
-    # Always audit across EVERY database we can access (free + any with a working
-    # key), not just the dialogue-suggested subset — the per-paper relevance
-    # classifier handles topical scoping. Key-gated databases without a key are
-    # simply absent from this list.
-    databases = accessible_databases()
+    # Audit across every accessible database (free + any with a working key), plus
+    # the domain-specific ones (ERIC/arXiv) only when the dialogue suggested them
+    # for this topic — so a medical run isn't flooded with education/physics
+    # results. Key-gated databases without a key are simply absent.
+    databases = accessible_databases(req.summary.get("suggested_databases"))
     loop = asyncio.get_event_loop()
     try:
         result = await asyncio.wait_for(
