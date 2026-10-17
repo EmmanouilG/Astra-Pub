@@ -23,6 +23,13 @@ _MAX_PAPERS = 200             # safety ceiling (very large collections)
 _TOTAL_TEXT_BUDGET = 120_000  # chars of paper text fed to the model, total
 _MIN_PER_PAPER = 400          # floor so each paper still says something
 _MAX_PER_PAPER = 2000         # cap so a few huge papers don't crowd out the rest
+_REVIEW_EXCERPT = 900         # chars of each paper's text carried into provenance
+                              # so the step review can fact-check the draft's
+                              # per-paper claims (comparator, dose, population),
+                              # not just confirm the paper exists. The abstract
+                              # (which _paper_text prefixes) almost always states
+                              # these, so a short excerpt is enough to catch a
+                              # claim the source contradicts.
 
 
 def _fulltext_for(pdf_paths: List[str]) -> str:
@@ -148,7 +155,8 @@ VALUE: [2-3 sentences: what review this curated set supports and its contributio
         "provenance": [
             {"n": i, "title": p.get("title", ""), "authors": p.get("authors", []),
              "year": p.get("year", ""), "doi": p.get("doi", ""),
-             "has_text": bool(_paper_text(p))}
+             "has_text": bool(_paper_text(p)),
+             "excerpt": _paper_text(p, _REVIEW_EXCERPT)}
             for i, p in enumerate(papers, 1)
         ],
         "papers_with_text": n_text,

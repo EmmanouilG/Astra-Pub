@@ -44,16 +44,21 @@ const verifiedSourcePapersBlock = (provenance) => {
     ? papers.map(p => {
         const list = Array.isArray(p.authors) ? p.authors : []
         const au = list.slice(0, 3).join(', ') + (list.length > 3 ? ' et al.' : '')
-        return `[Paper #${p.n}] ${au || 'Unknown'} (${p.year || 'n.d.'}). ${p.title}. DOI: ${p.doi || 'n/a'}. ${p.has_text ? '(abstract/full text available)' : '(title only — no abstract)'}`
+        const head = `[Paper #${p.n}] ${au || 'Unknown'} (${p.year || 'n.d.'}). ${p.title}. DOI: ${p.doi || 'n/a'}.`
+        const body = p.excerpt
+          ? `\n    SOURCE TEXT: ${String(p.excerpt).slice(0, 900)}`
+          : (p.has_text ? '  (source text not available to this review)' : '  (title only — no abstract)')
+        return head + body
       }).join('\n')
     : 'None available.'
-  return `\n\nSOURCE PAPERS — the papers this PICO was induced from. The framework's "#N" citations refer to THESE, by number, in this exact order:
+  return `\n\nSOURCE PAPERS — the papers this PICO was induced from, each with the SOURCE TEXT (abstract/excerpt) it was drawn from. The framework's "#N" citations refer to THESE, by number, in this exact order:
 ${records}
 
-RULES — provenance check against the source papers above:
+RULES — verify the framework against the source papers above:
 - A paper the framework cites as "#N" IS VERIFIED when a [Paper #N] above matches it by that number. Do NOT flag such a paper as "unverified" and do NOT map the framework's #N to any other list.
-- Judge whether each claim is actually supported by its cited paper. A paper marked "(title only)" can only support what its title states — flag any claim attributed to it that goes beyond the title.
-- Do NOT invent or assume facts about these papers beyond what is given here.
+- CLAIM CHECK (most important): for every factual claim the framework attributes to a paper — comparator, intervention agent/dose/route/duration, population, outcome measure — check it against that paper's SOURCE TEXT. If the SOURCE TEXT states something DIFFERENT (e.g. the framework says the comparator is "vitamin B6" but the source text says the control group received "placebo"), flag it as a FACTUAL ERROR, name the paper, and quote the contradicting phrase from the SOURCE TEXT. Do not pass a claim as correct unless the source text supports it.
+- A paper marked "(title only)" can only support what its title states — flag any claim attributed to it that goes beyond the title.
+- Do NOT invent or assume facts about these papers beyond the SOURCE TEXT/title given here.
 Still end with exactly one VERDICT line as instructed above.`
 }
 
