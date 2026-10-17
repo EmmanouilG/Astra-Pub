@@ -201,11 +201,32 @@ export default function QualityPage() {
       return
     }
 
-    // Suggest tool based on review type
+    // No saved RoB data yet: suggest a tool by review type.
     const reviewType = r.researchTypeKey
-    if (reviewType === 'UMBRELLA_REVIEW') setSelectedTool('amstar2')
-    else if (reviewType === 'QUALITATIVE_SYNTHESIS') setSelectedTool('casp')
-    else if (reviewType === 'META_ANALYSIS' || reviewType === 'SYSTEMATIC_REVIEW') setSelectedTool('rob2')
+    const suggestedTool =
+      reviewType === 'UMBRELLA_REVIEW'                                            ? 'amstar2'
+      : reviewType === 'QUALITATIVE_SYNTHESIS'                                    ? 'casp'
+      : (reviewType === 'META_ANALYSIS' || reviewType === 'SYSTEMATIC_REVIEW')    ? 'rob2'
+      : null
+    setSelectedTool(suggestedTool)
+
+    // Seed the study rows from the studies the researcher already included and
+    // extracted (Step 8), so RoB is assessed on the SAME set — no re-typing,
+    // and the RoB set can't silently diverge from the extracted set. Each row
+    // keeps its citation and gets the suggested tool; the researcher can switch
+    // the tool per study (e.g. ROBINS-I for a non-randomised study). Skipped
+    // for a Cohort Study, whose Step-8 rows are the researcher's OWN data
+    // sources, not included studies to appraise (suggestedTool is null there).
+    const extractionStudies = r.data?.extraction?.studies || []
+    if (suggestedTool && extractionStudies.length > 0) {
+      const mkId = () => (typeof crypto !== 'undefined' && crypto.randomUUID)
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+      const seeded = extractionStudies
+        .filter(s => (s.citation || '').trim())
+        .map(s => ({ id: mkId(), citation: s.citation.trim(), tool: suggestedTool, domains: {}, overallJudgement: '' }))
+      if (seeded.length > 0) setStudies(seeded)
+    }
   }, [])
 
   const toolDetails = QUALITY_TOOLS.find(t => t.id === selectedTool)
