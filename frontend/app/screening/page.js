@@ -215,11 +215,21 @@ export default function ScreeningPage() {
   const afterTitleAbstract = titleAbstractScreened - titleAbstractExcluded
   const afterFullText      = fullTextAssessed - fullTextExcluded
 
+  // PRISMA flow conservation (QA Finding, 2026-10-17): the old check used
+  // `fullTextAssessed <= titleAbstractScreened` — wrong baseline (should be the
+  // records REMAINING after title/abstract, not the total screened) and too
+  // loose (<= instead of ==), so a broken flow where records vanish between
+  // stages (e.g. 356 remaining, 0 assessed) passed as "consistent". Each stage
+  // must now account for the records the previous stage handed it. The model has
+  // no "reports not retrieved" bucket, so every remaining record is assessed —
+  // matching the field's own "Should equal N" hint.
   const flowConsistent =
+    titleAbstractExcluded <= titleAbstractScreened &&
     afterTitleAbstract >= 0 &&
-    fullTextAssessed <= titleAbstractScreened &&
+    fullTextAssessed === afterTitleAbstract &&
+    fullTextExcluded <= fullTextAssessed &&
     afterFullText >= 0 &&
-    finalIncluded <= fullTextAssessed
+    finalIncluded <= afterFullText
 
   // ── Save ──────────────────────────────────────────────────────
   const saveData = () => {
