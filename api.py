@@ -14,6 +14,7 @@ import asyncio
 import io
 import os
 import zipfile
+from datetime import date
 from concurrent.futures import ThreadPoolExecutor
 
 from dialogue import start_dialogue, continue_dialogue, get_last_message, refine_direction
@@ -854,8 +855,25 @@ _ANTI_CONFABULATION = (
 )
 
 
+# The reviewer model has no inherent knowledge of the current date and falls
+# back on its training-cutoff sense of "now" (QA Finding, 2026-10-17): the Step 4
+# review flagged a correct search date (2026-10-17, actually today) as a "future
+# date… cannot be verified", and advised "correcting" it to 2024/2025 — turning a
+# right value into a wrong one. Grounding every review in the real system date
+# fixes temporal judgements the same way verified records fix citation ones.
+_TODAY_GROUNDING = (
+    "CURRENT DATE — today is {today} (authoritative, from the system clock). "
+    "Use ONLY this as 'now' for every temporal judgement; do NOT rely on your own "
+    "sense of the current date. A search, execution, or registration date on or "
+    "before {today} is NOT a future date and must not be flagged as one, nor "
+    "treated as a typo; never advise 'correcting' a date that is consistent with "
+    "today. Only a date strictly after {today} is a future date."
+)
+
+
 def _ground_review_prompt(prompt: str) -> str:
-    grounded = f"{prompt}\n\n{_ANTI_CONFABULATION}"
+    today = date.today().isoformat()
+    grounded = f"{_TODAY_GROUNDING.format(today=today)}\n\n{prompt}\n\n{_ANTI_CONFABULATION}"
     if "PRISMA 2020" in prompt and "PRISMA-ScR" not in prompt:
         grounded += (
             "\n\n"
