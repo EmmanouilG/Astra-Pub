@@ -7,6 +7,7 @@ import { API_BASE } from '../lib/apiBase'
 const DB_LABELS_VIEW = {
   pubmed: 'PubMed', semantic_scholar: 'Semantic Scholar', scopus: 'Scopus',
   cochrane: 'Cochrane', openalex: 'OpenAlex', europe_pmc: 'Europe PMC',
+  crossref: 'Crossref', web_of_science: 'Web of Science',
   eric: 'ERIC', arxiv: 'arXiv'
 }
 
@@ -175,6 +176,7 @@ export default function Audit() {
   const DB_LABELS = {
     pubmed: 'PubMed', semantic_scholar: 'Semantic Scholar', scopus: 'Scopus',
     cochrane: 'Cochrane', openalex: 'OpenAlex', europe_pmc: 'Europe PMC',
+    crossref: 'Crossref', web_of_science: 'Web of Science',
     eric: 'ERIC', arxiv: 'arXiv'
   }
   // The backend's per-paper `source` field uses slightly different strings
@@ -184,6 +186,7 @@ export default function Audit() {
   const SOURCE_KEYS = {
     pubmed: 'PubMed', semantic_scholar: 'Semantic Scholar', scopus: 'Scopus',
     cochrane: 'Cochrane Library', openalex: 'OpenAlex', europe_pmc: 'Europe PMC',
+    crossref: 'Crossref', web_of_science: 'Web of Science',
     eric: 'ERIC', arxiv: 'arXiv'
   }
 
