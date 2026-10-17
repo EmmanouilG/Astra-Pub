@@ -45,8 +45,11 @@ const verifiedSourcePapersBlock = (provenance) => {
         const list = Array.isArray(p.authors) ? p.authors : []
         const au = list.slice(0, 3).join(', ') + (list.length > 3 ? ' et al.' : '')
         const head = `[Paper #${p.n}] ${au || 'Unknown'} (${p.year || 'n.d.'}). ${p.title}. DOI: ${p.doi || 'n/a'}.`
+        // The backend bounds the excerpt (zotero_pico _REVIEW_EXCERPT) — render
+        // it as-is so there is ONE cap site; a second cap here would silently
+        // shrink what the reviewer sees and desync from the induction's text.
         const body = p.excerpt
-          ? `\n    SOURCE TEXT: ${String(p.excerpt).slice(0, 900)}`
+          ? `\n    SOURCE TEXT: ${String(p.excerpt)}`
           : (p.has_text ? '  (source text not available to this review)' : '  (title only — no abstract)')
         return head + body
       }).join('\n')
