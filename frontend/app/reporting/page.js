@@ -461,11 +461,23 @@ export default function ReportingPage() {
   }, [])
 
   // ── Flow consistency (Systematic Review — PRISMA) ───────────────
+  // Each stage must CONSERVE exactly: a record is either carried forward or
+  // excluded with a reason, never created or lost. The per-field hints assert
+  // these equalities (screened == identified−duplicates, assessed ==
+  // screened−excludedAbstract, included == assessed−excludedFullText); the
+  // banner must enforce the SAME equalities, not merely included <= assessed.
+  // Otherwise a flow that silently loses studies between eligibility and
+  // inclusion (e.g. 5 assessed − 3 excluded yet 5 included) wrongly reads as
+  // "consistent" while the per-field hint says it is wrong.
   const afterDedup     = flow.identified - flow.duplicatesRemoved
   const afterAbstract  = flow.screened - flow.excludedAbstract
   const afterFullText  = flow.fullTextAssessed - flow.excludedFullText
-  const flowConsistent = afterDedup >= 0 && afterAbstract >= 0 && afterFullText >= 0 &&
-    flow.included <= flow.fullTextAssessed
+  const flowConsistent =
+    flow.duplicatesRemoved >= 0 && flow.excludedAbstract >= 0 && flow.excludedFullText >= 0 &&
+    flow.screened === afterDedup &&
+    flow.fullTextAssessed === afterAbstract &&
+    flow.included === afterFullText &&
+    flow.included >= 0
 
   // ── Flow consistency (RCT — CONSORT, planned/target numbers) ───
   const afterExclusion   = rctFlow.assessedEligibility - rctFlow.excludedPreRandomisation
