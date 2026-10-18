@@ -20,6 +20,24 @@ load_dotenv()
 
 client = Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY"))
 
+
+def extract_text(response) -> str:
+    """
+    Return the assistant's text from a Messages API response.
+
+    Joins every text block and skips any non-text block. Claude 5 models
+    (e.g. claude-sonnet-5-5) may emit a `thinking` block before the text,
+    so content[0] is NOT guaranteed to be the text block — assuming it is
+    raises AttributeError('ThinkingBlock' object has no attribute 'text').
+    Returns "" when the response carries no text block.
+    """
+    return "".join(
+        block.text
+        for block in (response.content or [])
+        if getattr(block, "type", None) == "text"
+    ).strip()
+
+
 def call_llm(prompt: str, max_tokens: int = 1000, system: str = None) -> str:
     """
     Calls Claude API with a user prompt.
@@ -38,7 +56,7 @@ def call_llm(prompt: str, max_tokens: int = 1000, system: str = None) -> str:
         kwargs["system"] = system
 
     response = client.messages.create(**kwargs)
-    return response.content[0].text.strip()
+    return extract_text(response)
 
 
 def call_llm_conversation(messages: list, max_tokens: int = 1000, system: str = None) -> str:
@@ -58,4 +76,4 @@ def call_llm_conversation(messages: list, max_tokens: int = 1000, system: str = 
         kwargs["system"] = system
 
     response = client.messages.create(**kwargs)
-    return response.content[0].text.strip()
+    return extract_text(response)

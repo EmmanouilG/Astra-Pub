@@ -17,6 +17,7 @@ import zipfile
 from datetime import date
 from concurrent.futures import ThreadPoolExecutor
 
+from llm_client import extract_text
 from dialogue import start_dialogue, continue_dialogue, get_last_message, refine_direction
 from router import load_playbook, FRAMEWORKS, RESEARCH_TYPES
 from innovation_audit import run_innovation_audit
@@ -820,7 +821,7 @@ Study types: [suggest based on review type]"""
         messages=[{"role": "user", "content": prompt}]
     )
 
-    text = message.content[0].text if message.content else ""
+    text = extract_text(message)
 
     all_labels = db_labels + ["FILTERS"]
 
@@ -945,7 +946,7 @@ def review_step(req: ReviewRequest):
         max_tokens=8000,
         messages=[{"role": "user", "content": _ground_review_prompt(req.prompt)}]
     )
-    feedback = message.content[0].text if message.content else "No response received."
+    feedback = extract_text(message) or "No response received."
     is_approved = "VERDICT: APPROVED" in feedback.upper()
     return {
         "feedback": feedback,
