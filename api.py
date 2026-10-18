@@ -797,9 +797,9 @@ Keywords provided: {', '.join(keywords) if keywords else 'None'}
 Generate a search string for EACH of the following databases. Each string must:
 1. Use that database's controlled vocabulary/thesaurus (MeSH, Emtree, CINAHL Headings, etc.) where the database has one — see the per-database syntax notes below
 2. Combine controlled vocabulary AND free-text synonyms with OR
-3. Use AND between PICO concept blocks
+3. Use AND between concept blocks, keeping the number of blocks MINIMAL for sensitivity (recall)
 4. Use the correct field tags for that specific database (they differ — do not reuse PubMed syntax for other databases)
-5. Be structured as: [Population block] AND [Intervention block] AND [Outcome block]
+5. Be structured for SENSITIVITY, as recommended for systematic-review searches: combine the Intervention block AND the Population block, plus AT MOST ONE core Condition block when the condition is central and distinct from the intervention (e.g. honey AND cough AND children). Do NOT add a separate Outcome block or a Comparator block — including outcome or comparator terms measurably reduces recall (a PIC search retrieves about 85% of relevant studies versus about 69% for a full PICO search) and risks missing eligible trials; outcomes and comparators are screened for later, not searched for. Prefer recall over precision at this stage.
 
 Databases and their required syntax:
 
