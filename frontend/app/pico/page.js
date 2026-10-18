@@ -446,15 +446,17 @@ O (Outcome): ${pico.O}
 Research Question: ${pico.question}
 Research Value Statement: ${pico.valueStatement}
 
-Verify each element against PRISMA 2020 criteria:
-1. P — Is the population specific and operationalizable?
-2. I — Is the intervention/exposure clearly defined and measurable?
-3. C — Is the comparison clearly defined?
-4. O — Is the outcome specific, clinical, and measurable? Are primary and secondary outcomes distinguished?
-5. Research Question — Does it clearly derive from PICO? Is it answerable by a systematic review?
-6. Value Statement — Does it clearly articulate the real-world contribution and gap filled?
+SCOPE — assess the PICO / objectives ONLY (PRISMA 2020 Item 4, the question framework). The following belong to LATER pipeline steps, so do NOT require them here and do NOT withhold approval for their absence (note in at most one line that they are specified later, if relevant): a priori inclusion/exclusion eligibility criteria, including study-design and illness-duration thresholds (Item 5 — search/screening steps); outcome measurement instruments, scale ranges, and minimal clinically important differences (Items 10a & 12 — extraction step); and the synthesis approach such as pairwise vs network meta-analysis (Item 13 — synthesizer step). Judge the PICO on whether its elements are correct, specific enough to frame the review, grounded in the source text, and complete (benefits AND harms) — NOT on full protocol readiness.
 
-For each issue found, state exactly what needs to be changed and why.
+Verify each element:
+1. P — Is the population specific enough to frame the review (who; condition/setting)? Do NOT demand a precise a priori eligibility criterion — that is set later.
+2. I — Is the intervention/exposure clearly defined?
+3. C — Is/are the comparator(s) clearly defined and correctly attributed to the right source studies?
+4. O — Are the outcomes specific and clinically meaningful, with primary and secondary distinguished, AND do they include important harms / adverse events? (Cochrane MECIR requires considering harms, not only benefits — flag their absence, but do NOT demand scale ranges or MCIDs here.)
+5. Research Question — Does it derive from the PICO and is it answerable by a systematic review?
+6. Value Statement — Does it state the real-world contribution and gap WITHOUT pre-empting the review's findings, and are all claims about the source studies or existing reviews grounded in the text above?
+
+For each issue found, state exactly what needs to be changed and why. A PICO whose elements are correct, grounded, and cover both benefits and harms should be APPROVED even when downstream protocol detail (eligibility, measurement instruments, synthesis method) is not yet specified.
 
 End with exactly one of:
 VERDICT: APPROVED
