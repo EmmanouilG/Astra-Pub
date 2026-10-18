@@ -147,7 +147,12 @@ export default function Synthesizer() {
     const base   = data.base_plan     || {}
     const custom = data.customisation || {}
     setPrimaryMethod(custom.primary_method_confirmed || base.primary_method || '')
-    setRationale(base.rationale || '')
+    // The synthesizer computes the method rationale into customisation
+    // (primary_method_rationale); a researcher edit is later persisted into
+    // base_plan.rationale by buildCurrentData. Read the saved edit first, then
+    // fall back to the computed rationale — otherwise a fresh run always showed
+    // "Not defined" even though a rationale was produced.
+    setRationale(base.rationale || custom.primary_method_rationale || '')
     setKeyTests(base.key_tests || [])
     setRCode(data.r_code_template || '')
     setReportingChecklist(data.reporting_checklist || [])
