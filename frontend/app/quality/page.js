@@ -186,11 +186,16 @@ export default function QualityPage() {
     const steps = getStepsForType(r.researchTypeKey)
     if (steps.length) setTotalSteps(steps.length)
 
+    // Restore any saved RoB data first.
+    let restoredStudies = []
+    let hadSavedQuality = false
     if (r.data?.quality) {
+      hadSavedQuality = true
       const d = r.data.quality
       setSelectedTool(d.tool || null)
       setCustomTool(d.customTool || '')
-      setStudies(d.studies || [])
+      restoredStudies = Array.isArray(d.studies) ? d.studies : []
+      setStudies(restoredStudies)
       setSummary(d.summary || '')
       setOverallJudgement(d.overallJudgement || '')
       setHighRiskHandling(d.highRiskHandling || '')
@@ -198,34 +203,44 @@ export default function QualityPage() {
       if (d.checks) setChecks(d.checks)
       const qStep = getQualityStepNumber(r.researchTypeKey)
       if (r.reviews?.[qStep]) setReviewResult(r.reviews[qStep])
-      return
     }
 
-    // No saved RoB data yet: suggest a tool by review type.
+    // The correct default tool for this review type's dominant design.
     const reviewType = r.researchTypeKey
     const suggestedTool =
       reviewType === 'UMBRELLA_REVIEW'                                            ? 'amstar2'
       : reviewType === 'QUALITATIVE_SYNTHESIS'                                    ? 'casp'
       : (reviewType === 'META_ANALYSIS' || reviewType === 'SYSTEMATIC_REVIEW')    ? 'rob2'
       : null
-    setSelectedTool(suggestedTool)
 
-    // Seed the study rows from the studies the researcher already included and
-    // extracted (Step 8), so RoB is assessed on the SAME set — no re-typing,
-    // and the RoB set can't silently diverge from the extracted set. Each row
-    // keeps its citation and gets the suggested tool; the researcher can switch
-    // the tool per study (e.g. ROBINS-I for a non-randomised study). Skipped
-    // for a Cohort Study, whose Step-8 rows are the researcher's OWN data
-    // sources, not included studies to appraise (suggestedTool is null there).
-    const extractionStudies = r.data?.extraction?.studies || []
-    if (suggestedTool && extractionStudies.length > 0) {
+    // Seed the RoB rows from the included+extracted studies (Step 8) whenever the
+    // RoB step has NO studies of its own yet. This covers both a fresh visit AND a
+    // project where a tool was picked earlier (which auto-saved quality data with an
+    // empty study list) — so re-opening Step 9 still inherits the extracted set
+    // instead of stranding the researcher at Studies (0). Keeps the RoB set aligned
+    // with the extracted set and spares re-typing. Skipped for a Cohort Study, whose
+    // Step-8 rows are the researcher's OWN data sources, not included studies to
+    // appraise (suggestedTool is null there).
+    if (restoredStudies.length === 0 && suggestedTool && reviewType !== 'COHORT_STUDY') {
+      const extractionStudies = r.data?.extraction?.studies || []
       const mkId = () => (typeof crypto !== 'undefined' && crypto.randomUUID)
         ? crypto.randomUUID()
         : `${Date.now()}-${Math.random().toString(36).slice(2)}`
       const seeded = extractionStudies
         .filter(s => (s.citation || '').trim())
         .map(s => ({ id: mkId(), citation: s.citation.trim(), tool: suggestedTool, domains: {}, overallJudgement: '' }))
-      if (seeded.length > 0) setStudies(seeded)
+      if (seeded.length > 0) {
+        setStudies(seeded)
+        // Seeding (re)initialises the assessment from the extracted set, so apply
+        // the review type's correct default tool (e.g. flips a stray ROBINS-I back
+        // to RoB 2 for an RCT review). A real in-progress assessment is never
+        // reseeded — restoredStudies.length > 0 skips this branch entirely.
+        setSelectedTool(suggestedTool)
+      } else if (!hadSavedQuality) {
+        setSelectedTool(suggestedTool)
+      }
+    } else if (!hadSavedQuality) {
+      setSelectedTool(suggestedTool)
     }
   }, [])
 
