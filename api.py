@@ -17,7 +17,7 @@ import zipfile
 from datetime import date
 from concurrent.futures import ThreadPoolExecutor
 
-from llm_client import extract_text
+from llm_client import extract_text, NO_THINKING
 from dialogue import start_dialogue, continue_dialogue, get_last_message, refine_direction
 from router import load_playbook, FRAMEWORKS, RESEARCH_TYPES
 from innovation_audit import run_innovation_audit
@@ -818,6 +818,7 @@ Study types: [suggest based on review type]"""
     message = client.messages.create(
         model="claude-sonnet-5-5",
         max_tokens=4000,
+        thinking=NO_THINKING,
         messages=[{"role": "user", "content": prompt}]
     )
 
@@ -944,6 +945,7 @@ def review_step(req: ReviewRequest):
     message = client.messages.create(
         model="claude-sonnet-5-5",
         max_tokens=8000,
+        thinking=NO_THINKING,
         messages=[{"role": "user", "content": _ground_review_prompt(req.prompt)}]
     )
     feedback = extract_text(message) or "No response received."

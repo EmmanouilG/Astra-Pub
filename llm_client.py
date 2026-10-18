@@ -20,6 +20,14 @@ load_dotenv()
 
 client = Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY"))
 
+# claude-sonnet-5-5 thinks before responding by default; that reasoning is
+# emitted as `thinking` blocks AND consumes the max_tokens budget, which can
+# truncate the actual answer on calls with a tight budget. These calls need a
+# structured text answer, not visible reasoning, so turn pre-response thinking
+# off. ("between_tools" = the model does not think before responding; this is
+# how this model's thinking is disabled — {"type": "disabled"} is rejected.)
+NO_THINKING = {"type": "between_tools"}
+
 
 def extract_text(response) -> str:
     """
@@ -49,7 +57,8 @@ def call_llm(prompt: str, max_tokens: int = 1000, system: str = None) -> str:
     kwargs = {
         "model":      "claude-sonnet-5-5",
         "max_tokens": max_tokens,
-        "messages":   messages
+        "messages":   messages,
+        "thinking":   NO_THINKING
     }
 
     if system:
@@ -69,7 +78,8 @@ def call_llm_conversation(messages: list, max_tokens: int = 1000, system: str = 
     kwargs = {
         "model":      "claude-sonnet-5-5",
         "max_tokens": max_tokens,
-        "messages":   messages
+        "messages":   messages,
+        "thinking":   NO_THINKING
     }
 
     if system:
