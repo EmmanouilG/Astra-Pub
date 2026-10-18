@@ -55,9 +55,20 @@ const DEDUP_METHODS = [
   { id: 'other',     label: 'Other',                         desc: 'Specify in notes below' },
 ]
 
+// PRISMA 2020 reports records found in trial/study REGISTERS separately from
+// bibliographic DATABASES (the flow diagram has distinct "Databases" and
+// "Registers" identification lines). These are the common registers.
+const REGISTER_SOURCES = [
+  { id: 'clinicaltrials', label: 'ClinicalTrials.gov' },
+  { id: 'ictrp',          label: 'WHO ICTRP' },
+  { id: 'isrctn',         label: 'ISRCTN' },
+  { id: 'euctr',          label: 'EU Clinical Trials Register' },
+]
+
 export default function LiteraturePage() {
   const [research, setResearch]         = useState(null)
   const [dbCounts, setDbCounts]         = useState({})   // per-database record counts
+  const [registerCounts, setRegisterCounts] = useState({})  // per-register record counts (PRISMA 2020)
   const [totalIdentified, setTotalIdentified] = useState(0)
   const [duplicatesRemoved, setDuplicatesRemoved] = useState(0)
   const [dedupMethod, setDedupMethod]   = useState('')
@@ -99,6 +110,7 @@ export default function LiteraturePage() {
     if (r.data?.literature) {
       const d = r.data.literature
       setDbCounts(d.dbCounts || {})
+      setRegisterCounts(d.registerCounts || {})
       setTotalIdentified(d.totalIdentified || 0)
       setDuplicatesRemoved(d.duplicatesRemoved || 0)
       setDedupMethod(d.dedupMethod || '')
@@ -120,14 +132,21 @@ export default function LiteraturePage() {
     }
   }, [])
 
-  // Auto-calculate total from per-db counts
+  // Auto-calculate total from per-db + per-register counts (PRISMA 2020:
+  // databases and registers are identified separately but combine into the
+  // total records identified that is then deduplicated and screened).
+  const databasesTotal = Object.values(dbCounts).reduce((a, b) => a + (b || 0), 0)
+  const registersTotal = Object.values(registerCounts).reduce((a, b) => a + (b || 0), 0)
   useEffect(() => {
-    const sum = Object.values(dbCounts).reduce((a, b) => a + (b || 0), 0)
-    setTotalIdentified(sum)
-  }, [dbCounts])
+    setTotalIdentified(databasesTotal + registersTotal)
+  }, [databasesTotal, registersTotal])
 
   const updateDbCount = (dbId, value) => {
     setDbCounts(prev => ({ ...prev, [dbId]: value }))
+    setReviewResult(null)
+  }
+  const updateRegisterCount = (regId, value) => {
+    setRegisterCounts(prev => ({ ...prev, [regId]: value }))
     setReviewResult(null)
   }
 
@@ -152,6 +171,9 @@ export default function LiteraturePage() {
     if (!id) return
     const data = {
       dbCounts,
+      registerCounts,
+      databasesTotal,
+      registersTotal,
       totalIdentified,
       duplicatesRemoved,
       afterDedup,
@@ -191,6 +213,10 @@ export default function LiteraturePage() {
     const dbSummary = Object.entries(dbCounts)
       .map(([db, count]) => `  ${getDatabaseLabel(db)}: ${count} records`)
       .join('\n')
+    const regSummary = REGISTER_SOURCES
+      .filter(reg => (registerCounts[reg.id] || 0) > 0)
+      .map(reg => `  ${reg.label}: ${registerCounts[reg.id]} records`)
+      .join('\n')
 
     const checklistName = getTypeMeta(r?.researchTypeKey)?.checklist || 'PRISMA 2020'
     const prompt = `You are a strict systematic review methodology expert following ${checklistName}.
@@ -199,10 +225,13 @@ Reviewing Step 4 (Literature Search & Deduplication).
 Research Title : ${r?.title || 'Unknown'}
 Review Type    : ${getTypeMeta(r?.researchTypeKey)?.label || 'Unknown'}
 
-Search Results per Database:
+Records identified from DATABASES (subtotal ${databasesTotal}):
 ${dbSummary}
 
-Total records identified : ${totalIdentified}
+Records identified from REGISTERS (subtotal ${registersTotal}) — ${checklistName} reports registers (e.g. ClinicalTrials.gov, WHO ICTRP) separately from databases:
+${regSummary || '  (none searched)'}
+
+Total records identified (databases + registers): ${totalIdentified}
 Duplicates removed       : ${duplicatesRemoved}
 Records after deduplication: ${afterDedup}
 Deduplication method     : ${DEDUP_METHODS.find(m => m.id === dedupMethod)?.label || dedupMethod}
@@ -212,8 +241,8 @@ Search dates: ${searchDates.from || 'not recorded'} to ${searchDates.to || 'not 
 Additional sources: ${additionalSources || 'None'}
 
 Check per ${checklistName}:
-1. Are records identified per database recorded separately? (${checklistName} requirement)
-2. Is the total count mathematically consistent (sum of per-db counts)?
+1. Are records identified per database AND per register recorded separately? (${checklistName} reports Databases and Registers as distinct identification sources in the flow diagram.)
+2. Is the total count mathematically consistent (sum of per-database + per-register counts)?
 3. Is the deduplication method clearly described and appropriate?
 4. Are the search execution dates recorded? (required for reproducibility)
 5. Are the numbers plausible for a ${getTypeMeta(r?.researchTypeKey)?.label}?
@@ -318,7 +347,33 @@ VERDICT: NEEDS WORK`
             )}
           </div>
           <div className="pt-2 border-t border-gray-700 flex items-center justify-between">
-            <span className="text-sm font-medium text-white">Total identified</span>
+            <span className="text-sm font-medium text-white">Databases subtotal</span>
+            <span className="text-lg font-bold text-blue-300">{databasesTotal}</span>
+          </div>
+        </div>
+
+        {/* Records per register (PRISMA 2020 — reported separately from databases) */}
+        <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
+          <div>
+            <h2 className="text-sm font-medium text-white mb-1">Records Identified from Registers</h2>
+            <p className="text-gray-500 text-xs">Trial/study registers (e.g. ClinicalTrials.gov, WHO ICTRP). PRISMA 2020 reports these separately from databases — leave 0 for any register you did not search.</p>
+          </div>
+          <div>
+            {REGISTER_SOURCES.map(reg => (
+              <DatabaseRow
+                key={reg.id}
+                label={reg.label}
+                count={registerCounts[reg.id] || 0}
+                onChange={v => updateRegisterCount(reg.id, v)}
+              />
+            ))}
+          </div>
+          <div className="pt-2 border-t border-gray-700 flex items-center justify-between">
+            <span className="text-sm font-medium text-white">Registers subtotal</span>
+            <span className="text-lg font-bold text-blue-300">{registersTotal}</span>
+          </div>
+          <div className="pt-2 border-t border-gray-700 flex items-center justify-between">
+            <span className="text-sm font-medium text-white">Total identified (databases + registers)</span>
             <span className="text-xl font-bold text-blue-400">{totalIdentified}</span>
           </div>
         </div>
