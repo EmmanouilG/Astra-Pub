@@ -316,9 +316,11 @@ Filters:
 - Language: ${filters.language || 'Not specified'}
 - Study types: ${filters.studyTypes || 'Not specified'}
 
+SEARCH SENSITIVITY (systematic-review practice) — the search is built for RECALL on the Population and Intervention concepts, plus AT MOST one core Condition block; it is NOT built on Comparator or Outcome terms. Including comparator or outcome terms reduces recall (a PIC search retrieves about 85% of relevant studies versus about 69% for a full PICO search), so eligible studies are screened for their comparator and outcomes LATER, not searched for. Therefore do NOT treat the ABSENCE of comparator terms (e.g. placebo, no treatment, named drugs) or outcome terms from the search strings as a deficiency — their absence is correct and expected. Instead flag the OPPOSITE: a search that forces a separate Outcome or Comparator block (extra AND-blocks beyond Population / Intervention / condition) is an over-restriction that loses sensitivity.
+
 Check per ${checklistLabel}:
 1. Are at least ${minDatabases} databases covered? (${checklistLabel} minimum for this research type)
-2. Are keywords comprehensive and aligned with the PICO?
+2. Do the keywords and search concepts cover the Population and the Intervention (plus the core condition) with adequate controlled vocabulary and free-text synonyms? (Do NOT require comparator or outcome terms — see the sensitivity note above.)
 3. Do search strings use controlled vocabulary (MeSH/thesaurus) AND free text synonyms?
 4. Do search strings use Boolean operators (AND/OR/NOT) correctly?
 5. Are the selected databases appropriate for the domain (${r?.data?.setup?.domainLabel})?
