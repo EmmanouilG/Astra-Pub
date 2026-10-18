@@ -82,6 +82,8 @@ RULES:
 - Keep it factual — this is a DRAFT for the researcher to complete
 - Mark placeholders with [PLACEHOLDER] where data is not yet available
 - Do NOT fabricate results or statistics
+- The review's results do NOT yet exist. Keep the entire Results section as [PLACEHOLDER], and do not presume or imply a direction of findings anywhere.
+- Conclusions must be CONDITIONAL (e.g., "If ginger is found more effective than placebo, then ...") and must never assert that the intervention is effective, safe, equivalent, or recommended before results are available.
 
 Return the abstract as plain text (no JSON), using **Section:** format.
 """
@@ -405,6 +407,9 @@ RULES:
 - Do not fabricate statistics or citations
 - Mark citations as [CITATION NEEDED]
 - Use academic language
+- The review's results do NOT yet exist. Do not presume or imply any direction of effect (benefit, harm, or equivalence); keep the direction and magnitude of effect as [PLACEHOLDER].
+- Frame "Summary of main findings" and "Implications for practice/policy" CONDITIONALLY (e.g., "If the synthesis finds a benefit, then ..."). Never state or imply that the intervention is effective, safe, well tolerated, or should be adopted or incorporated into guidelines before results are available.
+- "Strengths" must describe only the review's methodology (e.g., PRISMA adherence, comprehensive search, risk-of-bias assessment), not its findings.
 
 Return as plain text with ### subsection headers.
 """
