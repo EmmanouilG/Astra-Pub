@@ -893,7 +893,16 @@ _ANTI_CONFABULATION = (
     "and, where the checklist requires that item, flag it as a deficiency to "
     "fix. NEVER invent, assume, or fill in a plausible value the researcher did "
     "not supply (such as a date range, language, study type, or justification), "
-    "and never grade an unsupplied value as 'present' or 'justified'."
+    "and never grade an unsupplied value as 'present' or 'justified'.\n"
+    "CITATION GROUND RULE — refer to a specific paper, review, author, year, or "
+    "DOI ONLY when it appears verbatim in the data above (for example the "
+    "innovation audit's verified existing reviews, or the included studies). "
+    "NEVER name, cite, or attribute a study, author, or publication from your "
+    "own training knowledge, and never construct a plausible-looking reference "
+    "(e.g. 'Smith et al. 2021') that is not present above. If a point would need "
+    "a reference you cannot find in the data, make the point without naming a "
+    "source, or say the supporting reference is not available in the pipeline "
+    "data — an invented citation is a hallucination and a critical failure."
 )
 
 
