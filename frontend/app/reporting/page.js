@@ -632,8 +632,8 @@ Planned CONSORT Flow (target numbers):
 - Planned to be analysed — comparator arm: ${rctFlow.analysedComparator}
 - Flow arithmetic consistent: ${rctFlowConsistent ? 'Yes' : 'NO — NUMBERS INCONSISTENT'}
 
-Manuscript sections completed (${completedSections.length}/${requiredSections.length} required):
-${requiredSections.map(s => `  ${sections[s.key] ? '✓' : '✕'} ${s.label}`).join('\n')}
+Manuscript sections (${completedSections.length}/${requiredSections.length} required written) — FULL CONTENT below, so verify what is ACTUALLY reported, not merely that a section exists. Check every content-level item (protocol/registration e.g. PROSPERO, verbatim search strategy, risk-of-bias tool and results, synthesis method and its rationale, certainty/GRADE, single- vs dual-reviewer disclosure, data-availability statement, discussion subsections) against THIS text; flag an item as missing ONLY if it is genuinely absent here. "[PLACEHOLDER]" marks a spot the researcher reserved for data not yet available — treat it as addressed-but-pending, neither fabricated nor missing:
+${requiredSections.map(s => { const t = (sections[s.key] || '').trim(); return `\n----- ${s.label} -----\n${t ? t.slice(0, 900) : '(empty — not written)'}` }).join('\n')}
 
 CONSORT 2010 checklist: ${checkedPrismaCount}/25 items checked
 Cover letter: ${coverLetter.length > 50 ? 'Written' : 'Missing or too short'}
@@ -673,8 +673,8 @@ STROBE Participant Flow:
 - Analysed — unexposed group: ${cohortFlow.analysedUnexposed}
 - Flow arithmetic consistent: ${cohortFlowConsistent ? 'Yes' : 'NO — NUMBERS INCONSISTENT'}
 
-Manuscript sections completed (${completedSections.length}/${requiredSections.length} required):
-${requiredSections.map(s => `  ${sections[s.key] ? '✓' : '✕'} ${s.label}`).join('\n')}
+Manuscript sections (${completedSections.length}/${requiredSections.length} required written) — FULL CONTENT below, so verify what is ACTUALLY reported, not merely that a section exists. Check every content-level item (protocol/registration e.g. PROSPERO, verbatim search strategy, risk-of-bias tool and results, synthesis method and its rationale, certainty/GRADE, single- vs dual-reviewer disclosure, data-availability statement, discussion subsections) against THIS text; flag an item as missing ONLY if it is genuinely absent here. "[PLACEHOLDER]" marks a spot the researcher reserved for data not yet available — treat it as addressed-but-pending, neither fabricated nor missing:
+${requiredSections.map(s => { const t = (sections[s.key] || '').trim(); return `\n----- ${s.label} -----\n${t ? t.slice(0, 900) : '(empty — not written)'}` }).join('\n')}
 
 STROBE 2007 checklist: ${checkedPrismaCount}/${checklistTotal} items checked
 Cover letter: ${coverLetter.length > 50 ? 'Written' : 'Missing or too short'}
@@ -708,8 +708,8 @@ ${checklistShortLabel} Flow Diagram:
 - Studies included: ${flow.included}
 - Flow consistent: ${flowConsistent ? 'Yes' : 'NO — NUMBERS INCONSISTENT'}
 
-Manuscript sections completed (${completedSections.length}/${requiredSections.length} required):
-${requiredSections.map(s => `  ${sections[s.key] ? '✓' : '✕'} ${s.label}`).join('\n')}
+Manuscript sections (${completedSections.length}/${requiredSections.length} required written) — FULL CONTENT below, so verify what is ACTUALLY reported, not merely that a section exists. Check every content-level item (protocol/registration e.g. PROSPERO, verbatim search strategy, risk-of-bias tool and results, synthesis method and its rationale, certainty/GRADE, single- vs dual-reviewer disclosure, data-availability statement, discussion subsections) against THIS text; flag an item as missing ONLY if it is genuinely absent here. "[PLACEHOLDER]" marks a spot the researcher reserved for data not yet available — treat it as addressed-but-pending, neither fabricated nor missing:
+${requiredSections.map(s => { const t = (sections[s.key] || '').trim(); return `\n----- ${s.label} -----\n${t ? t.slice(0, 900) : '(empty — not written)'}` }).join('\n')}
 
 ${checklistName} checklist: ${checkedPrismaCount}/${checklistTotal} items checked
 Cover letter: ${coverLetter.length > 50 ? 'Written' : 'Missing or too short'}
