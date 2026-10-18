@@ -153,7 +153,7 @@ SOFTWARE_MAP = {
 }
 
 RATIONALE_MAP = {
-    "SYSTEMATIC_REVIEW": "Narrative synthesis is appropriate because systematic reviews synthesise findings across heterogeneous study designs. When included studies are too methodologically diverse for meta-analysis, the SWiM (Synthesis Without Meta-Analysis) framework provides a structured approach to narrative synthesis.",
+    "SYSTEMATIC_REVIEW": "Narrative synthesis is appropriate when the included studies are too heterogeneous for meaningful statistical pooling. That heterogeneity may stem from differences in populations, comparators, or outcome-measurement instruments — not study design alone (a review may include only RCTs yet still be unpoolable). When pooling is not justified, the SWiM (Synthesis Without Meta-Analysis) framework provides a structured, transparent approach to narrative synthesis.",
     "META_ANALYSIS":      "Random-effects meta-analysis (DerSimonian-Laird) is appropriate when pooling effect sizes from multiple studies. This model accounts for both within-study and between-study variance, which is expected when synthesising findings across different populations and settings.",
     "SCOPING_REVIEW":     "Descriptive and thematic analysis is the standard approach for scoping reviews, which aim to map the extent of evidence rather than synthesise effect sizes. Frequency counts, proportions, and thematic categorisation are used to characterise the literature.",
     "UMBRELLA_REVIEW":    "Synthesis of existing systematic review findings using AMSTAR-2 quality assessment is appropriate for umbrella reviews. The Corrected Covered Area (CCA) method is used to quantify overlap between included reviews.",
