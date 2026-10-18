@@ -505,8 +505,9 @@ def generate_flow_diagram_data(playbook: Dict, screening: Dict) -> Dict:
                     "id":    "identification",
                     "label": "Identification",
                     "boxes": [
-                        {"id": "db_search",   "label": "Records identified via database searching",   "count": "[N]", "note": "PubMed, Scopus, Web of Science, Cochrane"},
-                        {"id": "other",       "label": "Records identified via other methods",        "count": "[N]", "note": "Grey literature, hand searching"}
+                        {"id": "db_search",   "label": "Records identified from databases",           "count": "[N]", "note": "PubMed, Scopus, Web of Science, Cochrane"},
+                        {"id": "registers",   "label": "Records identified from registers",           "count": "[N]", "note": "ClinicalTrials.gov, WHO ICTRP"},
+                        {"id": "other",       "label": "Records identified via other methods",        "count": "[N]", "note": "Grey literature, hand/citation searching"}
                     ]
                 },
                 {
