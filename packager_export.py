@@ -330,7 +330,7 @@ def flow_dict_from_numbers(flow: dict, is_rct: bool = False, is_cohort: bool = F
             {"label": "Identification", "boxes": ([
                 {"label": "Records identified from databases", "count": n("identified_databases")},
                 {"label": "Records identified from registers", "count": n("identified_registers")},
-            ] if flow.get("identified_registers") not in (None, "") else [
+            ] if flow.get("identified_registers") else [
                 {"label": "Records identified", "count": n("identified")},
             ]) + [
                 {"label": "Duplicate records removed", "count": n("duplicates_removed")},

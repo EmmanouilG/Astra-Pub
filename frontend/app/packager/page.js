@@ -55,7 +55,7 @@ export default function Packager() {
   const [sections, setSections]   = useState({})
   const [isRCT, setIsRCT] = useState(false)
   const [researchTypeKey, setResearchTypeKey] = useState('SYSTEMATIC_REVIEW')
-  const [flowNumbers, setFlowNumbers] = useState({ identified: 0, duplicates_removed: 0, screened: 0, excluded_title: 0, full_text: 0, excluded_fulltext: 0, included: 0 })
+  const [flowNumbers, setFlowNumbers] = useState({ identified: 0, identified_databases: 0, identified_registers: 0, duplicates_removed: 0, screened: 0, excluded_title: 0, full_text: 0, excluded_fulltext: 0, included: 0 })
   // RCT — planned/target CONSORT flow, carried over from the reporting step
   const [rctFlowNumbers, setRctFlowNumbers] = useState({
     assessedEligibility: 0, excludedPreRandomisation: 0, randomised: 0,
@@ -126,7 +126,11 @@ export default function Packager() {
             } else if (rep.flow) {
               setFlowNumbers(prev => ({
                 ...prev,
-                identified:         rep.flow.identified        || prev.identified,
+                identified:           rep.flow.identified        || prev.identified,
+                identified_registers: rep.flow.identifiedRegisters ?? prev.identified_registers,
+                identified_databases: (rep.flow.identifiedRegisters !== undefined && rep.flow.identified !== undefined)
+                  ? Math.max(0, rep.flow.identified - rep.flow.identifiedRegisters)
+                  : prev.identified_databases,
                 duplicates_removed: rep.flow.duplicatesRemoved || prev.duplicates_removed,
                 screened:           rep.flow.screened          || prev.screened,
                 excluded_title:     rep.flow.excludedAbstract  || prev.excluded_title,

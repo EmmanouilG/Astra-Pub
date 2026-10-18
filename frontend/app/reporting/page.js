@@ -325,13 +325,14 @@ export default function ReportingPage() {
 
   // PRISMA flow diagram numbers (Systematic Review)
   const [flow, setFlow] = useState({
-    identified:        0,
-    duplicatesRemoved: 0,
-    screened:          0,
-    excludedAbstract:  0,
-    fullTextAssessed:  0,
-    excludedFullText:  0,
-    included:          0,
+    identified:          0,
+    identifiedRegisters: 0,   // of the total identified, how many came from registers (PRISMA 2020)
+    duplicatesRemoved:   0,
+    screened:            0,
+    excludedAbstract:    0,
+    fullTextAssessed:    0,
+    excludedFullText:    0,
+    included:            0,
   })
 
   // CONSORT flow diagram (RCT) — a *planned/target* participant flow, since
@@ -444,9 +445,10 @@ export default function ReportingPage() {
     if (lit) {
       setFlow(prev => ({
         ...prev,
-        identified:        lit.totalIdentified || 0,
-        duplicatesRemoved: lit.duplicatesRemoved || 0,
-        screened:          lit.afterDedup || 0,
+        identified:          lit.totalIdentified || 0,
+        identifiedRegisters: lit.registersTotal || 0,
+        duplicatesRemoved:   lit.duplicatesRemoved || 0,
+        screened:            lit.afterDedup || 0,
       }))
     }
     if (screening) {
@@ -976,7 +978,8 @@ VERDICT: NEEDS WORK`
 
             <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
               <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Identification</p>
-              <FlowNumber label="Records identified across all databases" value={flow.identified} onChange={v => updateFlow('identified', v)} />
+              <FlowNumber label="Records identified (databases + registers)" value={flow.identified} onChange={v => updateFlow('identified', v)} />
+              <FlowNumber label="— of which, identified from registers" value={flow.identifiedRegisters} onChange={v => updateFlow('identifiedRegisters', v)} hint={`PRISMA 2020 shows databases (${Math.max(0, (flow.identified || 0) - (flow.identifiedRegisters || 0))}) and registers (${flow.identifiedRegisters || 0}) on separate lines`} />
               <FlowNumber label="Duplicate records removed" value={flow.duplicatesRemoved} onChange={v => updateFlow('duplicatesRemoved', v)} />
             </div>
 
