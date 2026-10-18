@@ -815,7 +815,7 @@ Language: English
 Study types: [suggest based on review type]"""
 
     message = client.messages.create(
-        model="claude-sonnet-4-6",
+        model="claude-sonnet-5-5",
         max_tokens=4000,
         messages=[{"role": "user", "content": prompt}]
     )
@@ -941,7 +941,7 @@ def review_step(req: ReviewRequest):
     import anthropic
     client = anthropic.Anthropic()
     message = client.messages.create(
-        model="claude-sonnet-4-6",
+        model="claude-sonnet-5-5",
         max_tokens=8000,
         messages=[{"role": "user", "content": _ground_review_prompt(req.prompt)}]
     )

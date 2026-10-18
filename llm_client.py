@@ -15,7 +15,7 @@ load_dotenv()
 # ASTRA-PUB: LLM CLIENT
 # Single point of communication with Claude API.
 # All modules use this — never call Anthropic directly.
-# Model: claude-sonnet-4-6
+# Model: claude-sonnet-5-5
 # ============================================================
 
 client = Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY"))
@@ -29,7 +29,7 @@ def call_llm(prompt: str, max_tokens: int = 1000, system: str = None) -> str:
     messages = [{"role": "user", "content": prompt}]
 
     kwargs = {
-        "model":      "claude-sonnet-4-6",
+        "model":      "claude-sonnet-5-5",
         "max_tokens": max_tokens,
         "messages":   messages
     }
@@ -49,7 +49,7 @@ def call_llm_conversation(messages: list, max_tokens: int = 1000, system: str = 
     Returns the text response as a string.
     """
     kwargs = {
-        "model":      "claude-sonnet-4-6",
+        "model":      "claude-sonnet-5-5",
         "max_tokens": max_tokens,
         "messages":   messages
     }

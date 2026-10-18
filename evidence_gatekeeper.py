@@ -488,7 +488,7 @@ def build_audit_trail(
     return {
         "generated_at":        now,
         "framework":           "Astra-Pub v1.0",
-        "model_backend":       "Claude API (claude-sonnet-4-6)",
+        "model_backend":       "Claude API (claude-sonnet-5-5)",
         "zero_hallucination":  True,
         "research": {
             "title":       summary.get("title"),
