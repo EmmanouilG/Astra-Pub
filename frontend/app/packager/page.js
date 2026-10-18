@@ -329,7 +329,7 @@ Reviewing Step ${lastStepNumber} (Publication Packager) — assembling the final
 
 Research Title: ${r?.title || 'Unknown'}
 Target Journal: ${targetJournal || 'Not specified'}
-Manuscript Sections (${sectionKeys.length}): ${sectionKeys.join(', ')}
+Manuscript sections (${sectionKeys.length}) — FULL CONTENT so you can verify what is actually written, not just that a section exists; treat "[PLACEHOLDER]" as addressed-but-pending, not missing:${sectionKeys.map(k => `\n----- ${k} -----\n${(sections[k] || '').trim().slice(0, 700) || '(empty)'}`).join('')}
 
 IMPORTANT CONTEXT: This trial has not been conducted — the flow numbers below are a
 PLANNED/TARGET participant flow (a normal artifact for a protocol submission), not
@@ -347,6 +347,7 @@ Planned CONSORT Flow:
 - Planned to be analysed — comparator arm: ${rctFlowNumbers.analysedComparator}
 
 Cover Letter: ${coverLetter}
+Funding statement: ${r?.data?.reporting?.fundingStatement || 'Not provided'}
 Author Checklist Items: ${authorChecklist.length} (CONSORT 2010 requires 25)
 User Edits: ${userEdits.length}
 
@@ -359,7 +360,7 @@ Reviewing Step ${lastStepNumber} (Publication Packager) — assembling the final
 
 Research Title: ${r?.title || 'Unknown'}
 Target Journal: ${targetJournal || 'Not specified'}
-Manuscript Sections (${sectionKeys.length}): ${sectionKeys.join(', ')}
+Manuscript sections (${sectionKeys.length}) — FULL CONTENT so you can verify what is actually written, not just that a section exists; treat "[PLACEHOLDER]" as addressed-but-pending, not missing:${sectionKeys.map(k => `\n----- ${k} -----\n${(sections[k] || '').trim().slice(0, 700) || '(empty)'}`).join('')}
 
 IMPORTANT CONTEXT: This is the researcher's OWN observational cohort study — the flow diagram
 tracks participant enrolment into naturally-occurring exposed/unexposed groups, not a literature
@@ -376,6 +377,7 @@ STROBE Participant Flow:
 - Analysed — unexposed group: ${cohortFlowNumbers.analysedUnexposed}
 
 Cover Letter: ${coverLetter}
+Funding statement: ${r?.data?.reporting?.fundingStatement || 'Not provided'}
 Author Checklist Items: ${authorChecklist.length} (STROBE 2007 requires 22)
 User Edits: ${userEdits.length}
 
@@ -388,7 +390,7 @@ Reviewing Step ${lastStepNumber} (Publication Packager) — assembling the final
 
 Research Title: ${r?.title || 'Unknown'}
 Target Journal: ${targetJournal || 'Not specified'}
-Manuscript Sections (${sectionKeys.length}): ${sectionKeys.join(', ')}
+Manuscript sections (${sectionKeys.length}) — FULL CONTENT so you can verify what is actually written, not just that a section exists; treat "[PLACEHOLDER]" as addressed-but-pending, not missing:${sectionKeys.map(k => `\n----- ${k} -----\n${(sections[k] || '').trim().slice(0, 700) || '(empty)'}`).join('')}
 
 ${checklistShortLabel} Flow Diagram:
 - Identified: ${flowNumbers.identified}
@@ -400,6 +402,7 @@ ${checklistShortLabel} Flow Diagram:
 - Included: ${flowNumbers.included}
 
 Cover Letter: ${coverLetter}
+Funding statement: ${r?.data?.reporting?.fundingStatement || 'Not provided'}
 Author Checklist Items: ${authorChecklist.length} (${checklistName} requires ${checklistTotal})
 User Edits: ${userEdits.length}
 
