@@ -141,9 +141,9 @@ Respond in this EXACT format (each label on its own line):
 P: [Population the papers study, with #N citations]
 I: [Intervention/exposure the papers test]
 C: [Comparison used across the papers]
-O: [Outcomes the papers measure, primary and secondary]
+O: [Outcomes the papers measure. Distinguish the PRIMARY (efficacy) outcome from secondary outcomes, and — because an intervention review must weigh harms as well as benefits (Cochrane MECIR) — include a safety / harms (adverse-events) outcome where the papers report any such data; if none of the papers report harms, say so explicitly rather than omitting it. Cite #N.]
 QUESTION: [one research question these papers collectively address]
-VALUE: [2-3 sentences: what review this curated set supports and its contribution]"""
+VALUE: [2-3 sentences, grounded ONLY in the papers above, stating the clinical gap or uncertainty this review addresses and its contribution. State it NEUTRALLY — do NOT assert that the intervention works, and do NOT pre-empt the review's findings; describe the uncertainty the review will resolve, not a conclusion.]"""
 
     raw = call_llm(prompt, max_tokens=1500)
     parsed = _parse_labeled(raw)
