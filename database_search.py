@@ -863,17 +863,36 @@ def fetch_abstract_by_doi(doi: str, timeout: int = 15) -> str:
         return ""
 
 
-def enrich_missing_abstracts(papers):
-    """Backfill abstracts for any paper that has a DOI but no abstract, from
-    Europe PMC. Mutates and returns the list. Intended for export time (a
-    handful of SELECTED papers), so the extra per-DOI lookups are cheap and do
-    not touch NCBI's PubMed rate limit."""
+# Search adapters cap stored abstracts at 500 chars, so an abstract at/near that
+# length is very likely truncated mid-sentence (e.g. "…A computer-generate").
+_ABSTRACT_TRUNC_THRESHOLD = 480
+
+
+def enrich_abstracts(papers):
+    """Backfill or upgrade abstracts from Europe PMC so an exported paper carries
+    the FULLEST real abstract for the downstream Zotero -> PICO grounding.
+
+    For each paper with a DOI, fetch Europe PMC's abstract when the current one is
+    MISSING or looks TRUNCATED (at/near the 500-char cap the search adapters
+    apply), and adopt it ONLY when it is genuinely longer than what we already
+    have — so a complete abstract is never replaced by a shorter snippet, and
+    nothing is invented (the text comes verbatim from Europe PMC). Mutates and
+    returns the list. Intended for export time (a handful of SELECTED papers), so
+    the per-DOI lookups are cheap and do not touch NCBI's PubMed rate limit."""
     for p in papers or []:
-        if not (p.get("abstract") or "").strip():
-            got = fetch_abstract_by_doi(p.get("doi", ""))
-            if got:
-                p["abstract"] = got
+        current = (p.get("abstract") or "").strip()
+        # A complete, short abstract (well under the cap) is left alone — no need
+        # to look it up or risk churn. Only empty or likely-truncated ones.
+        if current and len(current) < _ABSTRACT_TRUNC_THRESHOLD:
+            continue
+        got = fetch_abstract_by_doi(p.get("doi", ""))
+        if got and len(got) > len(current):
+            p["abstract"] = got
     return papers or []
+
+
+# Back-compat alias: the previous name only backfilled empty abstracts.
+enrich_missing_abstracts = enrich_abstracts
 
 
 def search_databases(keywords, selected_databases, max_results_per_db=10):
