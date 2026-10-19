@@ -133,8 +133,9 @@ THE RESEARCHER'S CURATED PAPERS ({len(papers)} papers; {n_text} with abstract/fu
 
 RULES:
 - Base every PICO element ONLY on the papers above. Do not use prior knowledge or invent elements the papers do not support.
+- State only what the abstracts LITERALLY say. Do NOT infer, add, or generalise an unstated clinical fact, baseline condition, or study-design attribute — for example, do not assert that patients "had no delirium at baseline", and do not label a trial as "prevention" vs "treatment", unless a paper states it explicitly. When such a detail is not stated, write "not stated in the abstract(s)" instead of asserting it.
 - Cite the supporting papers inline by number (e.g. "adults with Bell's palsy (#1, #3)") so each element is traceable.
-- If the papers diverge on an element, synthesise the common core and note the divergence briefly.
+- If the papers diverge on an element, synthesise the common core and note the divergence briefly — but synthesising a common core does NOT permit adding an attribute that no paper states.
 - Papers with no abstract/full text contribute only their title; weight them accordingly.
 
 Respond in this EXACT format (each label on its own line):
@@ -143,7 +144,7 @@ I: [Intervention/exposure the papers test]
 C: [Comparison used across the papers]
 O: [Outcomes the papers measure. Distinguish the PRIMARY (efficacy) outcome from secondary outcomes, and — because an intervention review must weigh harms as well as benefits (Cochrane MECIR) — include a safety / harms (adverse-events) outcome where the papers report any such data; if none of the papers report harms, say so explicitly rather than omitting it. Cite #N.]
 QUESTION: [one research question these papers collectively address]
-VALUE: [2-3 sentences, grounded ONLY in the papers above, stating the clinical gap or uncertainty this review addresses and its contribution. State it NEUTRALLY — do NOT assert that the intervention works, and do NOT pre-empt the review's findings; describe the uncertainty the review will resolve, not a conclusion.]"""
+VALUE: [2-3 sentences, grounded ONLY in the papers above, stating the clinical gap or uncertainty this review addresses and its contribution. State it NEUTRALLY — do NOT assert that the intervention works, and do NOT pre-empt the review's findings. Describe the clinical uncertainty in GENERAL terms (e.g. variation in agents, doses, settings, assessment methods); do NOT frame the gap around these specific curated papers or state a fixed number of trials, because a full systematic search — not this seed set — will establish the evidence base.]"""
 
     raw = call_llm(prompt, max_tokens=1500)
     parsed = _parse_labeled(raw)
