@@ -26,6 +26,12 @@ const QUALITY_TOOLS = [
     fullLabel:   'Revised Cochrane Risk of Bias Tool',
     forTypes:    'Randomised controlled trials (RCTs)',
     domains:     ['Randomisation process', 'Deviations from intervention', 'Missing outcome data', 'Measurement of the outcome', 'Selection of reported results'],
+    // RoB 2's overall judgement has exactly three levels — "Low risk of
+    // bias / Some concerns / High risk of bias" — with no "moderate" or
+    // "critically high" (those are ROBINS-I grades). Override the shared
+    // OVERALL_JUDGEMENTS fallback here so RoB 2 uses its own terminology
+    // while ROBINS-I and other tools keep theirs.
+    overallJudgements: ['Overall low risk', 'Some concerns', 'Overall high risk'],
   },
   {
     id:          'robins-i',

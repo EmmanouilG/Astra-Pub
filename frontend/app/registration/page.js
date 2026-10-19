@@ -77,7 +77,15 @@ export default function RegistrationPage() {
       setAltRegLink(d.altRegistrationLink || '')
       setJustification(d.justification || '')
       setUseJustification(!!d.justification && !d.registrationNumber && !d.altRegistrationNumber)
-      if (d.checks) setChecks(d.checks)
+      // Map the persisted checks back onto the UI checkbox keys. On the
+      // justify path the confirmation is stored as justificationConfirmed
+      // (honest audit key); restore it onto the registeredBefore checkbox so
+      // it shows ticked. Older saved data used registeredBefore directly.
+      if (d.checks) setChecks({
+        understoodPath:   !!d.checks.understoodPath,
+        registeredBefore: !!(d.checks.registeredBefore ?? d.checks.justificationConfirmed),
+        auditRecorded:    !!d.checks.auditRecorded,
+      })
     }
 
     if (r.reviews?.[2]) setReviewResult(r.reviews[2])
@@ -136,7 +144,14 @@ export default function RegistrationPage() {
       altRegistrationNumber: (regPath === 'alternative' || regPath === 'trial_registry') && !useJustification ? altRegNumber.trim() : null,
       altRegistrationLink:   (regPath === 'alternative' || regPath === 'trial_registry') && !useJustification ? altRegLink.trim() : null,
       justification:         useJustification ? justification.trim() : null,
-      checks,
+      // On the justify-not-registering path, the "registeredBefore" checkbox
+      // actually confirms the justification is accurate (see its conditional
+      // label), not that a registration happened. Persist it under an honest
+      // key so the audit trail never records registeredBefore:true alongside
+      // skipped:true — a contradiction the Final Peer Review correctly flags.
+      checks: useJustification
+        ? { understoodPath: checks.understoodPath, justificationConfirmed: checks.registeredBefore, auditRecorded: checks.auditRecorded }
+        : checks,
     }
 
     saveStepData(id, 'registration', data)
