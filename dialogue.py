@@ -176,6 +176,7 @@ Return ONLY valid JSON in this exact shape:
 {{"title": "...", "description": "...", "keywords": [...], "goal": "...", "value": "...", "framework": "", "suggested_databases": [...]}}
 
 Rules:
+- Do not fabricate facts, study names, citations, or numbers: this is a reframing of the researcher's own idea toward the chosen direction, grounded in the original research and direction above — not new external claims.
 - keywords: 5-7 specific, searchable terms reflecting the NEW direction.
 - title/description/goal: updated to reflect the pivot, not just copied from the original.
 - framework: carry over from the original if it had one, otherwise "".

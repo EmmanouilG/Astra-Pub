@@ -67,6 +67,7 @@ Return ONLY valid JSON:
 
     prompt = f"""
 You are Astra-Pub. Extract structured elements from this research idea.
+Base every element ONLY on the research idea below — do not use outside knowledge or invent facts, study names, citations, or numbers. If an element is not stated, output "Not specified".
 
 Research Title: {summary.get('title')}
 Description: {summary.get('description')}
@@ -105,6 +106,7 @@ def generate_screening_criteria(summary: Dict, framework_elements: Dict) -> Dict
     """
     prompt = f"""
 You are Astra-Pub systematic review expert. Generate clear screening criteria.
+These criteria are methodological eligibility rules derived ONLY from the PICO/research below — do not invent facts, specific study names, citations, or numeric thresholds the research does not state.
 
 Research Title: {summary.get('title')}
 Population: {framework_elements.get('population', 'N/A')}
@@ -187,6 +189,7 @@ def generate_search_strings(summary: Dict, framework_elements: Dict) -> Dict:
 
     prompt = f"""
 You are Astra-Pub search string expert. Generate optimised database search strings.
+Base the search terms ONLY on the title, keywords and PICO below — do not add unrelated concepts. Use only real, standard controlled-vocabulary terms (e.g. genuine MeSH headings); never fabricate a MeSH term or field tag that does not exist.
 
 Research Title: {summary.get('title')}
 Keywords: {', '.join(keywords)}

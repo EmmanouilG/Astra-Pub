@@ -282,8 +282,10 @@ Intervention: {intervention}
 Outcome: {outcome}
 Primary method: {base_plan.get('primary_method')}
 
+Base your answer ONLY on the research details above. Do not invent or state any study data, effect size, or specific sample-size figure.
+
 Return ONLY valid JSON:
-{{"specific_considerations": ["consideration 1 specific to this research", "consideration 2 specific to this research"], "sample_size_note": "one sentence about sample size for this research type"}}"""
+{{"specific_considerations": ["consideration 1 specific to this research", "consideration 2 specific to this research"], "sample_size_note": "one sentence describing the APPROACH to determining sample size (what it depends on, e.g. expected effect size, power, number of studies) — do NOT state a specific number"}}"""
 
     specific_considerations = considerations.copy()
     sample_size_note = f"For {playbook.get('research_label', 'this research type')}, consult a statistician to determine required sample size based on expected effect size and desired power."

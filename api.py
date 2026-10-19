@@ -816,10 +816,10 @@ Respond in this EXACT format (keep each label on its own line, one block per dat
 
 {chr(10).join(f'{label}:{chr(10)}(the search string for {label})' for label in db_labels)}
 
-FILTERS:
-Date range: [suggest appropriate range e.g. 2010-2024]
-Language: English
-Study types: [suggest based on review type]"""
+FILTERS — these are SUGGESTIONS for the researcher to review and change, NOT values the researcher supplied; begin each value with "Suggested:" and do NOT invent a specific date range the researcher has not chosen:
+Date range: Suggested: no date limit unless you can justify one (Cochrane/PRISMA default)
+Language: Suggested: English — note that an English-only limit introduces language bias and should be justified
+Study types: Suggested: the study designs your review type and PICO imply (confirm against the eligibility criteria)"""
 
     message = client.messages.create(
         model="claude-sonnet-5-5",

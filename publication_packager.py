@@ -151,13 +151,14 @@ Existing Research Summary: {audit.get('existing_research', 'N/A')[:400]}
 Innovation Fields: {'; '.join(audit.get('innovation_fields', [])[:3])}
 
 Write an Introduction with these subsections:
-1. Background (what is known about this topic)
-2. Rationale (why this research is needed — reference the gap)
+1. Background (what is known about this topic — base this ONLY on the Description, Value, and Existing Research Summary provided above; do NOT add facts, figures, mechanisms, or claims from your own training knowledge)
+2. Rationale (why this research is needed — reference the gap shown in the existing-research summary)
 3. Objectives (what this study aims to do)
 
 RULES:
 - Write approximately 400-500 words total
 - Use academic language appropriate for a Q1 journal
+- Do NOT use outside knowledge or invent facts, statistics, study names, mechanisms, or citations. Every factual claim must trace to the information provided above; for any claim that would need a supporting reference, write the claim followed by [CITATION NEEDED] rather than naming or inventing a source.
 - Mark citations as [CITATION NEEDED] — do not fabricate references
 - Mark data placeholders as [PLACEHOLDER]
 - Be factual and grounded in what the researcher described
