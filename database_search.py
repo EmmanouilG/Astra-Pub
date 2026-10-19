@@ -181,8 +181,18 @@ def search_pubmed(keywords, max_results=10):
         root = ET.fromstring(fetch_resp.content)
 
         for article in root.findall(".//PubmedArticle"):
+            # Use itertext() (not .text) so a title with inline markup — e.g. an
+            # italicised species name <i>Lactobacillus</i> / <i>Saccharomyces
+            # boulardii</i>, extremely common in microbiology titles — is
+            # captured in full. .text stops at the first nested tag, which
+            # truncated such titles ("Efficacy and Safety of ") or returned N/A
+            # when the title opened with the tag; those broken titles then
+            # failed CrossRef title-verification and were wrongly flagged
+            # unverified. (The abstract parsing below already uses itertext().)
             title_elem = article.find(".//ArticleTitle")
-            title = title_elem.text if (title_elem is not None and title_elem.text) else "N/A"
+            title = "".join(title_elem.itertext()).strip() if title_elem is not None else ""
+            if not title:
+                title = "N/A"
 
             year_elem = article.find(".//PubDate/Year")
             year = year_elem.text if (year_elem is not None and year_elem.text) else "N/A"
