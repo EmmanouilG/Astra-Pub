@@ -98,6 +98,11 @@ export default function PicoPage() {
   // to induce the PICO from their Zotero collection or draft from the dialogue.
   // draftSource: null (still choosing) | 'zotero' | 'dialogue'.
   const [draftSource, setDraftSource] = useState(null)
+  // Re-open the Zotero picker to induce again even though a PICO already exists
+  // — so a researcher who added/removed papers in Zotero (or benefits from an
+  // improved induction) can refresh the PICO instead of being stuck with the
+  // first draft.
+  const [reinduce, setReinduce] = useState(false)
   const [zMode, setZMode]             = useState(null)   // null (pick) | 'web' | 'local'
   const [zKey, setZKey]               = useState('')
   const [zUser, setZUser]             = useState('')
@@ -569,6 +574,7 @@ VERDICT: NEEDS WORK`
       const col = zColls.find(c => c.id === zSel)
       saveZoteroConn({ collectionId: zSel, collectionName: col?.name || '' })
       setPicoReview(null)
+      setReinduce(false)   // re-induction done — return to the result/edit view
       persistPico(induced)
     } catch { setZErr('Could not reach the Astra-Pub API while inducing the PICO.') }
     setZBusy(false)
@@ -578,7 +584,7 @@ VERDICT: NEEDS WORK`
   const isReviewType = reviewTypes.includes(researchTypeKey)
   const hasPicoContent = !!(pico.P || pico.I || pico.C || pico.O || pico.question || pico.valueStatement)
   const showChooser = isReviewType && draftSource === null && !hasPicoContent && !picoComplete && !picoLoading
-  const showZoteroPicker = draftSource === 'zotero' && !hasPicoContent && !picoComplete
+  const showZoteroPicker = draftSource === 'zotero' && !picoComplete && (!hasPicoContent || reinduce)
 
   return (
     <main className="min-h-screen bg-gray-950 text-white px-4 py-10">
@@ -661,7 +667,7 @@ VERDICT: NEEDS WORK`
           <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
             <div className="flex items-center justify-between">
               <p className="text-white font-semibold text-sm">Draft PICO from your Zotero papers</p>
-              <button onClick={() => { setDraftSource(null); setZMode(null); setZConnected(false); setZErr(''); setZSel(null) }} className="text-gray-500 hover:text-white text-xs transition">← change source</button>
+              <button onClick={() => { setDraftSource(null); setZMode(null); setZConnected(false); setZErr(''); setZSel(null); setReinduce(false) }} className="text-gray-500 hover:text-white text-xs transition">← change source</button>
             </div>
             {zErr && <div className="bg-red-950 border border-red-800 rounded-xl px-3 py-2 text-red-400 text-xs">{zErr}</div>}
 
@@ -733,9 +739,16 @@ VERDICT: NEEDS WORK`
             </div>
           ) : (
             <div className="space-y-4">
-              {draftSource === 'zotero' && zProvenance.length > 0 && (
-                <div className="bg-green-950/40 border border-green-800 rounded-xl px-3 py-2 text-green-300 text-xs">
-                  ✓ PICO induced from {zProvenance.length} Zotero paper{zProvenance.length !== 1 ? 's' : ''} — every element is grounded in your collection. Review and edit below.
+              {draftSource === 'zotero' && (
+                <div className="flex items-center justify-between gap-3">
+                  {zProvenance.length > 0 ? (
+                    <span className="flex-1 bg-green-950/40 border border-green-800 rounded-xl px-3 py-2 text-green-300 text-xs">
+                      ✓ PICO induced from {zProvenance.length} Zotero paper{zProvenance.length !== 1 ? 's' : ''} — every element is grounded in your collection. Review and edit below.
+                    </span>
+                  ) : <span className="flex-1" />}
+                  <button onClick={() => { setReinduce(true); setZErr('') }}
+                    title="Re-run the induction from your Zotero collection — use this after adding or removing papers in Zotero."
+                    className="shrink-0 text-xs text-blue-300 hover:text-white underline whitespace-nowrap transition">↺ Re-induce from Zotero</button>
                 </div>
               )}
               <EditableField label="P — Population" value={pico.P}
