@@ -33,7 +33,7 @@ from packager_export import (
     markdown_from_manuscript_sections, markdown_from_checklist, flow_dict_from_numbers,
     search_strategy_docx_bytes, rob_summary_png_bytes,
 )
-from database_search import search_databases
+from database_search import search_databases, enrich_missing_abstracts
 from paper_export import papers_excel_bytes, ris_bytes
 
 # RESEARCH_TYPES (router.py) is keyed by numeric selector "1"-"6", not by the
@@ -456,7 +456,10 @@ async def search_preview(req: PaperPreviewRequest):
 
 @app.post("/search/export.xlsx")
 def search_export_excel(req: PaperExportRequest):
-    xlsx_bytes = papers_excel_bytes(req.papers, research_title=req.research_title or "")
+    # Backfill any missing abstracts (e.g. Crossref records) from Europe PMC so
+    # the export is usable for downstream grounding, not just titles.
+    papers = enrich_missing_abstracts(req.papers)
+    xlsx_bytes = papers_excel_bytes(papers, research_title=req.research_title or "")
     headers = {"Content-Disposition": 'attachment; filename="selected_papers.xlsx"'}
     return Response(
         content=xlsx_bytes,
@@ -467,7 +470,10 @@ def search_export_excel(req: PaperExportRequest):
 
 @app.post("/search/export.ris")
 def search_export_ris(req: PaperExportRequest):
-    body = ris_bytes(req.papers)
+    # Backfill any missing abstracts (e.g. Crossref records) from Europe PMC so
+    # the RIS carries a real abstract for the downstream Zotero -> PICO step.
+    papers = enrich_missing_abstracts(req.papers)
+    body = ris_bytes(papers)
     headers = {"Content-Disposition": 'attachment; filename="selected_papers.ris"'}
     return Response(content=body, media_type="application/x-research-info-systems", headers=headers)
 

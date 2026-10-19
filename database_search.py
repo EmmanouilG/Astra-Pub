@@ -831,6 +831,51 @@ def inaccessible_databases():
     return [db for db in _KEY_GATED if not _KEY_GATED[db]()]
 
 
+def fetch_abstract_by_doi(doi: str, timeout: int = 15) -> str:
+    """Fetch a paper's abstract from Europe PMC by DOI (free, no key — the same
+    REST service used for the Cochrane / Europe PMC searches). Returns plain
+    text, or "" when Europe PMC has no record or no abstract for that DOI.
+
+    Used to backfill abstracts for records that arrive WITHOUT one — notably
+    Crossref, whose API returns an abstract for only a minority of works — so an
+    exported RIS/Excel carries a usable abstract for the downstream
+    Zotero -> PICO induction instead of only a title."""
+    if not doi or doi == "N/A":
+        return ""
+    try:
+        resp = requests.get(
+            "https://www.ebi.ac.uk/europepmc/webservices/rest/search",
+            params={"query": f'DOI:"{doi}"', "resultType": "core",
+                    "pageSize": 1, "format": "json"},
+            timeout=timeout,
+        )
+        if resp.status_code != 200:
+            return ""
+        results = resp.json().get("resultList", {}).get("result", [])
+        raw = (results[0].get("abstractText") or "").strip() if results else ""
+        if not raw:
+            return ""
+        # Europe PMC abstracts are HTML/JATS ("<h4>Background</h4>…") — strip the
+        # tags to plain text, same as the Crossref adapter does.
+        text = html.unescape(re.sub(r"<[^>]+>", " ", raw))
+        return re.sub(r"\s+", " ", text).strip()[:5000]
+    except Exception:
+        return ""
+
+
+def enrich_missing_abstracts(papers):
+    """Backfill abstracts for any paper that has a DOI but no abstract, from
+    Europe PMC. Mutates and returns the list. Intended for export time (a
+    handful of SELECTED papers), so the extra per-DOI lookups are cheap and do
+    not touch NCBI's PubMed rate limit."""
+    for p in papers or []:
+        if not (p.get("abstract") or "").strip():
+            got = fetch_abstract_by_doi(p.get("doi", ""))
+            if got:
+                p["abstract"] = got
+    return papers or []
+
+
 def search_databases(keywords, selected_databases, max_results_per_db=10):
     """Search multiple databases and return combined results.
 
