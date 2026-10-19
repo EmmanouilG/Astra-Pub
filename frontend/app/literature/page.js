@@ -71,6 +71,9 @@ export default function LiteraturePage() {
   const [registerCounts, setRegisterCounts] = useState({})  // per-register record counts (PRISMA 2020)
   const [totalIdentified, setTotalIdentified] = useState(0)
   const [duplicatesRemoved, setDuplicatesRemoved] = useState(0)
+  const [automationRemoved, setAutomationRemoved] = useState(0)   // PRISMA 2020: records marked ineligible by automation tools
+  const [otherRemoved, setOtherRemoved] = useState(0)             // PRISMA 2020: records removed for other reasons
+  const [otherRemovedReason, setOtherRemovedReason] = useState('')
   const [dedupMethod, setDedupMethod]   = useState('')
   const [dedupNotes, setDedupNotes]     = useState('')
   const [searchDates, setSearchDates]   = useState({ from: '', to: '' })
@@ -106,13 +109,29 @@ export default function LiteraturePage() {
     if (steps.length) setTotalSteps(steps.length)
     if (r.staleSteps?.literature) setStaleWarning(r.staleSteps.literature)
 
+    // The search step (Step 3) is the single source of truth for WHICH
+    // databases are searched. Reconcile the per-database counts against the
+    // current search selection on every load: keep the count for a database
+    // still selected, add a newly-selected database at 0, and drop one that
+    // was deselected — so "all N databases" can never go stale (e.g. still
+    // claiming 3 after one was removed, when only 2 remain).
+    const search = r.data?.search
+    const selectedDbs = search?.databases || []
+    const reconcileDbCounts = (saved = {}) =>
+      selectedDbs.length
+        ? Object.fromEntries(selectedDbs.map(dbId => [dbId, saved[dbId] || 0]))
+        : (saved || {})
+
     // Restore saved data
     if (r.data?.literature) {
       const d = r.data.literature
-      setDbCounts(d.dbCounts || {})
+      setDbCounts(reconcileDbCounts(d.dbCounts))
       setRegisterCounts(d.registerCounts || {})
       setTotalIdentified(d.totalIdentified || 0)
       setDuplicatesRemoved(d.duplicatesRemoved || 0)
+      setAutomationRemoved(d.automationRemoved || 0)
+      setOtherRemoved(d.otherRemoved || 0)
+      setOtherRemovedReason(d.otherRemovedReason || '')
       setDedupMethod(d.dedupMethod || '')
       setDedupNotes(d.dedupNotes || '')
       setSearchDates(d.searchDates || { from: '', to: '' })
@@ -123,13 +142,8 @@ export default function LiteraturePage() {
       return
     }
 
-    // Pre-populate database list from search step
-    const search = r.data?.search
-    if (search?.databases) {
-      const counts = {}
-      search.databases.forEach(dbId => { counts[dbId] = 0 })
-      setDbCounts(counts)
-    }
+    // First visit — seed the database list from the search step.
+    if (selectedDbs.length) setDbCounts(reconcileDbCounts())
   }, [])
 
   // Auto-calculate total from per-db + per-register counts (PRISMA 2020:
@@ -151,8 +165,15 @@ export default function LiteraturePage() {
   }
 
   // ── Computed values ───────────────────────────────────────────
-  const afterDedup     = totalIdentified - duplicatesRemoved
+  // PRISMA 2020 "records removed before screening" = duplicate records +
+  // records marked ineligible by automation tools + records removed for other
+  // reasons. What remains is "records screened".
+  const removedBeforeScreening = duplicatesRemoved + automationRemoved + otherRemoved
+  const afterDedup     = totalIdentified - removedBeforeScreening
   const isConsistent   = afterDedup >= 0
+  // PRISMA 2020 requires the reason to be stated when records are removed for
+  // "other reasons" — block completion until it is documented.
+  const otherReasonNeeded = otherRemoved > 0 && !otherRemovedReason.trim()
   const hasMinData     = totalIdentified > 0 && duplicatesRemoved >= 0 && dedupMethod
 
   const getDatabaseLabel = (dbId) => {
@@ -176,6 +197,10 @@ export default function LiteraturePage() {
       registersTotal,
       totalIdentified,
       duplicatesRemoved,
+      automationRemoved,
+      otherRemoved,
+      otherRemovedReason,
+      removedBeforeScreening,
       afterDedup,
       dedupMethod,
       dedupNotes,
@@ -201,7 +226,7 @@ export default function LiteraturePage() {
   }
 
   const allChecked = Object.values(checks).every(Boolean)
-  const canReview  = allChecked && hasMinData && isConsistent
+  const canReview  = allChecked && hasMinData && isConsistent && !otherReasonNeeded
 
   // ── Optional Claude peer review ───────────────────────────────
   const requestReview = async () => {
@@ -232,8 +257,11 @@ Records identified from REGISTERS (subtotal ${registersTotal}) — ${checklistNa
 ${regSummary || '  (none searched)'}
 
 Total records identified (databases + registers): ${totalIdentified}
-Duplicates removed       : ${duplicatesRemoved}
-Records after deduplication: ${afterDedup}
+Records removed before screening (${checklistName}):
+  Duplicate records removed: ${duplicatesRemoved}
+  Records marked ineligible by automation tools: ${automationRemoved}
+  Records removed for other reasons: ${otherRemoved}${otherRemovedReason ? ` — reason: ${otherRemovedReason}` : ''}
+Records screened (after removals): ${afterDedup}
 Deduplication method     : ${DEDUP_METHODS.find(m => m.id === dedupMethod)?.label || dedupMethod}
 ${dedupNotes ? `Deduplication notes: ${dedupNotes}` : ''}
 
@@ -247,6 +275,7 @@ Check per ${checklistName}:
 4. Are the search execution dates recorded? (required for reproducibility)
 5. Are the numbers plausible for a ${getTypeMeta(r?.researchTypeKey)?.label}?
 6. Were any additional sources searched (grey literature, reference lists)?
+7. If records were removed for "other reasons", is the reason stated? (${checklistName} requires it, e.g. for records from a source whose full records could not be retrieved.)
 
 End with exactly one of:
 VERDICT: APPROVED
@@ -391,29 +420,65 @@ VERDICT: NEEDS WORK`
           />
         </div>
 
-        {/* Deduplication */}
+        {/* Records removed before screening (PRISMA 2020) */}
         <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
           <div>
-            <h2 className="text-sm font-medium text-white mb-1">Deduplication</h2>
-            <p className="text-gray-500 text-xs">Remove records that appear in more than one database.</p>
+            <h2 className="text-sm font-medium text-white mb-1">Records Removed Before Screening</h2>
+            <p className="text-gray-500 text-xs">
+              {getTypeMeta(research?.researchTypeKey)?.checklist || 'PRISMA 2020'} records three removal
+              categories before screening: duplicate records, records marked ineligible by automation tools,
+              and records removed for other reasons. Leave a category at 0 if it does not apply.
+            </p>
           </div>
 
           <CountField
             label="Duplicate records removed"
             value={duplicatesRemoved}
             onChange={v => { setDuplicatesRemoved(v); setReviewResult(null) }}
-            hint={totalIdentified > 0 ? `Records after deduplication: ${totalIdentified - duplicatesRemoved}` : ''}
+            hint="Records appearing in more than one database/register."
           />
+
+          <CountField
+            label="Records marked ineligible by automation tools"
+            value={automationRemoved}
+            onChange={v => { setAutomationRemoved(v); setReviewResult(null) }}
+            hint="E.g. auto-exclusions applied by Rayyan/Covidence filters. 0 if none."
+          />
+
+          <CountField
+            label="Records removed for other reasons"
+            value={otherRemoved}
+            onChange={v => { setOtherRemoved(v); setReviewResult(null) }}
+            hint="E.g. records from a source whose full records could not be retrieved (paywalled export). 0 if none."
+          />
+
+          {otherRemoved > 0 && (
+            <div>
+              <label className="block text-xs text-gray-400 mb-1">
+                Reason for &quot;other&quot; removals <span className="text-red-400">*</span>
+              </label>
+              <textarea
+                value={otherRemovedReason}
+                onChange={e => { setOtherRemovedReason(e.target.value); setReviewResult(null) }}
+                rows={2}
+                placeholder="e.g. 403 records identified in Cochrane CENTRAL, but the export was access-restricted so they could not be retrieved for screening."
+                className="w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 resize-none"
+              />
+              {otherReasonNeeded && (
+                <p className="text-yellow-400 text-xs mt-1">⚠ PRISMA 2020 requires the reason for &quot;other&quot; removals to be stated.</p>
+              )}
+            </div>
+          )}
 
           {!isConsistent && (
             <div className="bg-red-950 border border-red-800 rounded-xl px-4 py-3">
-              <p className="text-red-400 text-xs">⚠ Duplicates removed cannot exceed total records identified.</p>
+              <p className="text-red-400 text-xs">⚠ Records removed before screening cannot exceed total records identified.</p>
             </div>
           )}
 
           {isConsistent && totalIdentified > 0 && (
             <div className="bg-gray-800 rounded-xl px-4 py-3 flex items-center justify-between">
-              <span className="text-gray-400 text-sm">Records after deduplication</span>
+              <span className="text-gray-400 text-sm">Records screened (after removals)</span>
               <span className="text-white font-bold text-lg">{afterDedup}</span>
             </div>
           )}
@@ -528,9 +593,9 @@ VERDICT: NEEDS WORK`
           </div>
         )}
 
-        {!(hasMinData && isConsistent) && (
+        {(!(hasMinData && isConsistent) || otherReasonNeeded) && (
           <p className="text-yellow-400 text-xs">
-            ⚠ Record per-database counts, a deduplication method, and confirm the checklist to continue.
+            ⚠ Record per-database counts, a deduplication method, the reason for any &quot;other&quot; removals, and confirm the checklist to continue.
           </p>
         )}
 
