@@ -88,7 +88,11 @@ def start_dialogue(user_input: str) -> Dict:
 
     response = call_llm_conversation(
         messages=messages,
-        max_tokens=500,
+        # Budget must fit the final [READY] summary JSON (title + long
+        # description + keywords + goal + value + framework + databases),
+        # not just a short clarifying question. 500 truncated it mid-word so
+        # json.loads failed and the dialogue never became "ready".
+        max_tokens=1500,
         system=SYSTEM_PROMPT
     )
 
@@ -113,7 +117,8 @@ def continue_dialogue(state: Dict, user_reply: str) -> Dict:
 
     response = call_llm_conversation(
         messages=state["messages"],
-        max_tokens=500,
+        # Room for the final [READY] summary JSON — see start_dialogue.
+        max_tokens=1500,
         system=SYSTEM_PROMPT
     )
 
@@ -195,7 +200,9 @@ def refine_direction(summary: Dict, direction: str) -> Dict:
         direction=direction,
     )
 
-    raw = call_llm(prompt, max_tokens=800)
+    # Same summary-JSON shape as the dialogue [READY] output, so give it the
+    # same headroom — a verbose refined summary can exceed 800 tokens.
+    raw = call_llm(prompt, max_tokens=1500)
 
     cleaned = raw.strip()
     if cleaned.startswith("```"):
