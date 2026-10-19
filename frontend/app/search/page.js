@@ -318,14 +318,16 @@ Filters:
 
 SEARCH SENSITIVITY (systematic-review practice) — the search is built for RECALL on the Population and Intervention concepts, plus AT MOST one core Condition block; it is NOT built on Comparator or Outcome terms. Including comparator or outcome terms reduces recall (a PIC search retrieves about 85% of relevant studies versus about 69% for a full PICO search), so eligible studies are screened for their comparator and outcomes LATER, not searched for. Therefore do NOT treat the ABSENCE of comparator terms (e.g. placebo, no treatment, named drugs) or outcome terms from the search strings as a deficiency — their absence is correct and expected. Instead flag the OPPOSITE: a search that forces a separate Outcome or Comparator block (extra AND-blocks beyond Population / Intervention / condition) is an over-restriction that loses sensitivity.
 
+SCOPE — assess the SEARCH STRATEGY DESIGN only: concept coverage, the per-database search strings (controlled vocabulary + free text + Boolean), the database choice, and the researcher's FILTER DECISIONS (date limit / language / study-type). The SEARCH EXECUTION is performed and documented at the NEXT pipeline step (Execute search & deduplicate): do NOT require, and do NOT withhold approval for the absence of — the date each database was actually searched, the number of records retrieved per database, the deduplication method, a record of who ran the search, or a PRESS/peer-review log; note in at most one line that these are recorded at the execution step. Judge whether the strategy is correct, grounded, comprehensive, and reproducible AS A STRATEGY (complete, unambiguous strings another searcher could run), NOT on execution metadata that is not collected yet.
+
 Check per ${checklistLabel}:
 1. Are at least ${minDatabases} databases covered? (${checklistLabel} minimum for this research type)
 2. Do the keywords and search concepts cover the Population and the Intervention (plus the core condition) with adequate controlled vocabulary and free-text synonyms? (Do NOT require comparator or outcome terms — see the sensitivity note above.)
 3. Do search strings use controlled vocabulary (MeSH/thesaurus) AND free text synonyms?
 4. Do search strings use Boolean operators (AND/OR/NOT) correctly?
 5. Are the selected databases appropriate for the domain (${r?.data?.setup?.domainLabel})?
-6. Are date ranges and other filters documented and justified?
-7. Are the search strings reproducible by another researcher?
+6. Are the date, language, and study-type filter DECISIONS stated, with any restriction justified? (These start as suggestions for the researcher to confirm or change — flag if they are still unresolved. Do NOT require the actual per-database search dates here; those are recorded at the execution step.)
+7. Are the search STRINGS themselves complete and unambiguous enough that another researcher could re-run them (full strings given, valid syntax)? (Do NOT require execution dates, per-database record counts, deduplication method, platform logs, or peer-review records here — those belong to the execution step.)
 
 End with exactly one of:
 VERDICT: APPROVED
