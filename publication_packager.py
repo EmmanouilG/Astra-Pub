@@ -20,6 +20,45 @@ from llm_client import call_llm
 
 
 # ============================================================
+# DATABASE NAMING — derive what was ACTUALLY searched
+# ============================================================
+# The databases reported in the Methods section and the PRISMA flow
+# diagram must reflect the databases the researcher actually searched —
+# never a hardcoded list. The authoritative source available here is the
+# set of per-database search strings (screening["search_strings"]); its
+# keys are the database ids that were searched (minus the non-database
+# "notes" key). This mirrors the frontend's getDatabaseLabel map and
+# packager_export._DATABASE_LABELS.
+_DATABASE_LABELS = {
+    "pubmed": "PubMed", "scopus": "Scopus", "web_of_science": "Web of Science",
+    "ieee": "IEEE Xplore", "acm": "ACM Digital Library", "embase": "Embase",
+    "cochrane": "Cochrane Library", "psycinfo": "PsycINFO", "eric": "ERIC",
+    "cinahl": "CINAHL", "business_source": "Business Source",
+}
+
+
+def _searched_database_labels(strings: Dict) -> List[str]:
+    """Display names of the databases actually searched, from the keys of the
+    per-database search strings. Excludes the non-database 'notes' key.
+    Returns [] when nothing is recorded (caller then avoids naming any)."""
+    if not strings:
+        return []
+    return [_DATABASE_LABELS.get(k, k) for k in strings.keys() if k != "notes"]
+
+
+def _grammatical_list(items: List[str]) -> str:
+    """Join a list into readable prose: 'A', 'A and B', 'A, B, and C'."""
+    items = [i for i in items if i]
+    if not items:
+        return ""
+    if len(items) == 1:
+        return items[0]
+    if len(items) == 2:
+        return f"{items[0]} and {items[1]}"
+    return ", ".join(items[:-1]) + f", and {items[-1]}"
+
+
+# ============================================================
 # SECTION GENERATORS
 # ============================================================
 
@@ -192,29 +231,32 @@ Statistical analyses will be conducted using {custom.get('recommended_software',
 
     # Research-type-specific methods subsections
     if research_type in ["SYSTEMATIC_REVIEW", "META_ANALYSIS", "SCOPING_REVIEW", "UMBRELLA_REVIEW"]:
+        searched_dbs = _searched_database_labels(strings)
+        info_sources = (
+            f"The following databases were searched: {_grammatical_list(searched_dbs)}. "
+            "Grey literature and reference lists were searched where appropriate."
+            if searched_dbs else
+            "The databases searched, with the exact search string for each, are "
+            "listed in the Search Strategy below. Grey literature and reference "
+            "lists were searched where appropriate."
+        )
+        # Emit one search-string block per database ACTUALLY searched (the
+        # keys of `strings`), not a fixed PubMed/Scopus/Web-of-Science triple.
+        search_blocks = "\n\n".join(
+            f"**{_DATABASE_LABELS.get(db_id, db_id)}:**\n```\n"
+            f"{(strings.get(db_id) or '[Search string to be finalised]').strip()}\n```"
+            for db_id in strings.keys() if db_id != "notes"
+        ) or "*[Search strings to be finalised]*"
         type_methods = f"""
 ### Information Sources
 
-The following databases will be searched: PubMed, Scopus, Web of Science, and Cochrane Library. Grey literature will also be searched where appropriate.
+{info_sources}
 
 ### Search Strategy
 
 The search strings were developed using {fw.get('framework', 'PICO')} elements and validated MeSH terms.
 
-**PubMed:**
-```
-{strings.get('pubmed', '[Search string to be finalised]')}
-```
-
-**Scopus:**
-```
-{strings.get('scopus', '[Search string to be finalised]')}
-```
-
-**Web of Science:**
-```
-{strings.get('web_of_science', '[Search string to be finalised]')}
-```
+{search_blocks}
 
 {strings.get('notes', '')}
 
@@ -497,6 +539,9 @@ def generate_flow_diagram_data(playbook: Dict, screening: Dict) -> Dict:
             "SCOPING_REVIEW":  "PRISMA-ScR",
             "UMBRELLA_REVIEW": "PRIOR",
         }.get(research_type, "PRISMA")
+        # Name the databases ACTUALLY searched in the identification-box note,
+        # not a hardcoded list.
+        db_note = ", ".join(_searched_database_labels(screening.get("search_strings", {}))) or "See search strategy"
         return {
             "type":     type_label,
             "standard": checklist,
@@ -505,7 +550,7 @@ def generate_flow_diagram_data(playbook: Dict, screening: Dict) -> Dict:
                     "id":    "identification",
                     "label": "Identification",
                     "boxes": [
-                        {"id": "db_search",   "label": "Records identified from databases",           "count": "[N]", "note": "PubMed, Scopus, Web of Science, Cochrane"},
+                        {"id": "db_search",   "label": "Records identified from databases",           "count": "[N]", "note": db_note},
                         {"id": "registers",   "label": "Records identified from registers",           "count": "[N]", "note": "ClinicalTrials.gov, WHO ICTRP"},
                         {"id": "other",       "label": "Records identified via other methods",        "count": "[N]", "note": "Grey literature, hand/citation searching"}
                     ]
