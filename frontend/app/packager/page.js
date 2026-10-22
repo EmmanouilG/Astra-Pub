@@ -128,8 +128,8 @@ export default function Packager() {
                 ...prev,
                 identified:           rep.flow.identified        || prev.identified,
                 identified_registers: rep.flow.identifiedRegisters ?? prev.identified_registers,
-                identified_databases: (rep.flow.identifiedRegisters !== undefined && rep.flow.identified !== undefined)
-                  ? Math.max(0, rep.flow.identified - rep.flow.identifiedRegisters)
+                identified_databases: rep.flow.identified !== undefined
+                  ? Math.max(0, rep.flow.identified - (rep.flow.identifiedRegisters || 0))
                   : prev.identified_databases,
                 duplicates_removed: rep.flow.duplicatesRemoved || prev.duplicates_removed,
                 screened:           rep.flow.screened          || prev.screened,

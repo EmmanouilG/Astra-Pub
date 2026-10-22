@@ -620,6 +620,10 @@ def save_search_strategy_docx(search: dict, path: str) -> str:
 _ROB_DOMAIN_COLORS = {"Low risk": "#2E7D32", "Some concerns": "#F9A825", "High risk": "#C62828"}
 _ROB_OVERALL_COLORS = {
     "Overall low risk": "#2E7D32", "Overall moderate risk": "#F9A825",
+    # RoB-2's own overall middle category is literally "Some concerns" (what
+    # quality/page.js rob2 overallJudgements saves — commit 82a624a), not
+    # "moderate"; without this it fell through to the grey default.
+    "Some concerns": "#F9A825", "Overall some concerns": "#F9A825",
     "Overall high risk": "#C62828", "Critically high risk": "#6A1B9A",
 }
 _ROB_SYMBOLS = {
