@@ -294,6 +294,24 @@ export default function ScreeningPage() {
       ? `${reviewChecklistName} Item 17`
       : `${reviewChecklistName}'s exclusion-reporting requirement`
 
+    // Thread upstream context so the screening review can SEE the Step-3 filter
+    // decisions and the Step-4 identification/deduplication numbers, instead of
+    // flagging them as "not provided" (they are recorded and reviewed at those
+    // steps, not re-entered here).
+    const _search = r?.data?.search
+    const _lit    = r?.data?.literature
+    const _fil    = _search?.filters || {}
+    const _dbLine = _lit?.dbCounts
+      ? (Object.entries(_lit.dbCounts).filter(([, n]) => n > 0).map(([k, n]) => `${k}: ${n}`).join(', ') || 'not recorded')
+      : 'not recorded'
+    const _regLine = _lit?.registerCounts
+      ? (Object.entries(_lit.registerCounts).filter(([, n]) => n > 0).map(([k, n]) => `${k}: ${n}`).join(', ') || 'none')
+      : 'none'
+    const _totalIdentified = _lit
+      ? Object.values(_lit.dbCounts || {}).reduce((a, b) => a + (b || 0), 0)
+        + Object.values(_lit.registerCounts || {}).reduce((a, b) => a + (b || 0), 0)
+      : 0
+
     const prompt = `You are a strict systematic review methodology expert following ${reviewChecklistName}.
 Reviewing the Screening cluster (${screeningStepsRangeLabel}: title/abstract screening${screeningSteps.length === 3 ? ', reviewer-conflict handling,' : ' and'} full-text screening).
 
@@ -321,6 +339,11 @@ Screening tool used: ${screeningTool || 'Not specified'}
 Single reviewer: ${singleReviewer ? 'Yes (limitation must be disclosed)' : 'No (dual screening)'}
 
 Notes: ${notes || 'None'}
+
+UPSTREAM CONTEXT — already decided and recorded at earlier steps (and reviewed there); do NOT flag any of these as "not provided", "missing", or "not stated" at this screening step. Use them only to check consistency with the screening flow:
+- Eligibility limits set at the Search-strategy step (Step 3): date range = ${_fil.dateRange || 'No limit stated'}; language = ${_fil.language || 'Not stated'}; study-type = ${_fil.studyTypes || 'Not stated'}.
+- Identification & deduplication recorded at the Execute-search step (Step 4): records identified (databases + registers) = ${_totalIdentified || 'not recorded'}; per database = ${_dbLine}; registers = ${_regLine}; duplicate records removed = ${_lit?.duplicatesRemoved ?? 'not recorded'}; removed by automation = ${_lit?.automationRemoved ?? 0}; removed for other reasons = ${_lit?.otherRemoved ?? 0}; records after deduplication = ${_lit?.afterDedup ?? titleAbstractScreened}; deduplication method = ${_lit?.dedupMethod || 'not recorded'}; search dates = ${_lit?.searchDates?.from || '?'} to ${_lit?.searchDates?.to || '?'}.
+The database/register identification counts, the duplicate removals, and the date/language/study-type filter DECISIONS belong to Steps 3-4 and are assessed there — this screening review assesses ONLY the screening cluster (criteria quality, two-stage screening, reviewer handling, exclusion reasons, and flow conservation from the after-deduplication count onward).
 
 Check per ${reviewChecklistName}:
 1. Are inclusion criteria specific, operationalizable, and based on ${criteriaBasisLabel}?
