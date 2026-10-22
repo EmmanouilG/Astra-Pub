@@ -879,6 +879,48 @@ def fetch_abstract_by_doi(doi: str, timeout: int = 15) -> str:
         return ""
 
 
+def fetch_record_by_title(title: str, year="", timeout: int = 15) -> dict:
+    """Fallback for a record whose DOI is missing or not in Europe PMC (e.g. a
+    metadata-poor Crossref duplicate — a BMJ "shadow" DOI that carries no authors
+    or abstract): find the paper by TITLE and return its FULLEST Europe PMC record.
+
+    Europe PMC can hold more than one record for the same title — an empty shadow
+    AND the real article — so this picks the match with the LONGEST abstract;
+    taking the first title hit would re-select the empty one. Gated on an exact
+    title-prefix match and, when available, the publication year, so a different
+    paper can't be substituted. Returns {abstract, authors, doi} (any may be
+    empty) or {} when there is no confident match."""
+    t = (title or "").strip()
+    if len(t) < 15:
+        return {}
+    try:
+        resp = requests.get(
+            "https://www.ebi.ac.uk/europepmc/webservices/rest/search",
+            params={"query": f'TITLE:"{t}"', "resultType": "core",
+                    "pageSize": 10, "format": "json"},
+            timeout=timeout,
+        )
+        if resp.status_code != 200:
+            return {}
+        results = resp.json().get("resultList", {}).get("result", [])
+        norm = lambda s: re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).strip()
+        key = norm(t)[:60]
+        cand = [r for r in results
+                if norm(r.get("title", "")).startswith(key)
+                and (not year or str(r.get("pubYear", "")) == str(year))]
+        if not cand:
+            return {}
+        best = max(cand, key=lambda r: len(r.get("abstractText") or ""))
+        raw = best.get("abstractText") or ""
+        abstract = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", raw))).strip()[:5000]
+        authors = [a.get("fullName", "").strip()
+                   for a in (best.get("authorList", {}) or {}).get("author", [])
+                   if a.get("fullName")]
+        return {"abstract": abstract, "authors": authors, "doi": (best.get("doi") or "").strip()}
+    except Exception:
+        return {}
+
+
 # Search adapters cap stored abstracts at 500 chars, so an abstract at/near that
 # length is very likely truncated mid-sentence (e.g. "…A computer-generate").
 _ABSTRACT_TRUNC_THRESHOLD = 480
@@ -899,11 +941,29 @@ def enrich_abstracts(papers):
         current = (p.get("abstract") or "").strip()
         # A complete, short abstract (well under the cap) is left alone — no need
         # to look it up or risk churn. Only empty or likely-truncated ones.
-        if current and len(current) < _ABSTRACT_TRUNC_THRESHOLD:
-            continue
-        got = fetch_abstract_by_doi(p.get("doi", ""))
-        if got and len(got) > len(current):
-            p["abstract"] = got
+        doi_gave_nothing = False
+        if (not current) or len(current) >= _ABSTRACT_TRUNC_THRESHOLD:
+            got = fetch_abstract_by_doi(p.get("doi", ""))
+            if got and len(got) > len(current):
+                p["abstract"] = got
+                current = got
+            else:
+                doi_gave_nothing = True
+        # TITLE fallback: a metadata-poor duplicate whose DOI is not in Europe PMC
+        # (e.g. a BMJ shadow DOI) can't be fixed by DOI — so an empty abstract or
+        # missing authors survive. Recover them (and the real DOI) from the fullest
+        # Europe-PMC record found by title.
+        authors = p.get("authors")
+        missing_authors = (not authors) or authors == "N/A"
+        if (not current) or missing_authors:
+            rec = fetch_record_by_title(p.get("title", ""), p.get("year", ""))
+            if rec:
+                if rec.get("abstract") and len(rec["abstract"]) > len(current):
+                    p["abstract"] = rec["abstract"]
+                if missing_authors and rec.get("authors"):
+                    p["authors"] = ", ".join(rec["authors"])
+                if doi_gave_nothing and rec.get("doi"):
+                    p["doi"] = rec["doi"]
     return papers or []
 
 
