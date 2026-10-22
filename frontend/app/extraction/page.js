@@ -406,7 +406,14 @@ const [totalSteps, setTotalSteps]     = useState(13)
       const header = `  ${i + 1}. ${s.citation || 'Untitled'} | access: ${s.access_status || 'unknown'}`
       const vals = fields.map(f => {
         const v = (s.values?.[f] ?? '').toString().trim()
-        return v ? `       - ${f}: ${v.slice(0, 400)}` : null
+        if (!v) return null
+        // Cap only very long cells for prompt size, and when we do, say so
+        // explicitly — otherwise the reviewer mistakes a review-display cap for
+        // cut-off text in the exported vFINAL (a false "truncated data" flag).
+        const shown = v.length > 1500
+          ? `${v.slice(0, 1500)} …[truncated here for review only; the exported vFINAL cell is complete]`
+          : v
+        return `       - ${f}: ${shown}`
       }).filter(Boolean)
       return vals.length
         ? `${header}\n${vals.join('\n')}`
