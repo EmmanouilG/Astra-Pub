@@ -314,7 +314,13 @@ def search_scopus(keywords, max_results=10):
         print("  \u26a0\ufe0f Scopus: No API key found. Skipping.")
         return []
 
-    query = grouped_and_query(keywords)
+    # Scopus parses an unquoted space inside TITLE-ABS-KEY as an implicit AND,
+    # so a multi-word keyword (e.g. "antibiotic-associated diarrhoea") silently
+    # demands every word co-occur, collapsing the result set (measured: 1 hit vs
+    # 12,937 when the phrases are quoted). Quote any multi-word keyword so Scopus
+    # searches it as a phrase. Scopus-specific: grouped_and_query stays shared.
+    quoted_keywords = [f'"{kw}"' if " " in kw else kw for kw in keywords]
+    query = grouped_and_query(quoted_keywords)
     url = "https://api.elsevier.com/content/search/scopus"
     headers = {
         "X-ELS-APIKey": ELSEVIER_API_KEY,
