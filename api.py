@@ -948,12 +948,21 @@ def _ground_review_prompt(prompt: str) -> str:
 def review_step(req: ReviewRequest):
     import anthropic
     client = anthropic.Anthropic()
-    message = client.messages.create(
-        model="claude-sonnet-5-5",
-        max_tokens=8000,
-        thinking=NO_THINKING,
-        messages=[{"role": "user", "content": _ground_review_prompt(req.prompt)}]
-    )
+    try:
+        message = client.messages.create(
+            model="claude-sonnet-5-5",
+            max_tokens=8000,
+            thinking=NO_THINKING,
+            messages=[{"role": "user", "content": _ground_review_prompt(req.prompt)}]
+        )
+    except anthropic.BadRequestError as e:
+        # e.g. "prompt is too long" — return a readable JSON error instead of a
+        # 500, which the frontend otherwise misreports as "could not connect".
+        body = getattr(e, "body", None)
+        detail = body.get("error", {}).get("message") if isinstance(body, dict) else str(e)
+        return {"feedback": f"The review could not be generated — the request was rejected: {detail}", "verdict": "ERROR"}
+    except Exception as e:
+        return {"feedback": f"The review service errored: {e}", "verdict": "ERROR"}
     feedback = extract_text(message) or "No response received."
     is_approved = "VERDICT: APPROVED" in feedback.upper()
     return {

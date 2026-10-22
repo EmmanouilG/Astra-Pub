@@ -317,6 +317,19 @@ function stepNumberFor(researchTypeKey, key) {
   return step ? step.number : '?'
 }
 
+// The Final Review dumps the whole research.data as JSON. The Audit/Gatekeeper
+// steps store `_raw_papers` (the full ~1500-paper search yield with abstracts),
+// which alone is >1M tokens and blows past the model's context limit (the call
+// 400s and the UI shows a misleading "could not connect"). This replacer drops
+// those heavy raw-paper arrays (and any other array over ~40 items) from the
+// serialised data — the final review needs the methodology, not the raw corpus.
+function _finalReviewReplacer(key, value) {
+  if (Array.isArray(value) && value.length > 40) {
+    return `[${value.length} ${key || 'items'} omitted for length — not needed for the final methodology review]`
+  }
+  return value
+}
+
 export function buildFinalReviewPrompt(research) {
   if (research.researchTypeKey === 'RCT') {
     return `You are a strict RCT reporting methodology expert following CONSORT 2010.
@@ -327,7 +340,7 @@ Review Type: ${research.researchTypeKey}
 Domain: ${research.domainKey}
 
 All step data:
-${JSON.stringify(research.data, null, 2)}
+${JSON.stringify(research.data, _finalReviewReplacer, 2)}
 
 IMPORTANT CONTEXT: This trial has not been conducted yet — steps 1-10 are
 protocol design (PICO, eligibility, interventions, outcomes, sample size,
@@ -364,7 +377,7 @@ Domain: ${research.domainKey}
 Framework: ${research.data?.select?.framework_label}
 
 All step data:
-${JSON.stringify(research.data, null, 2)}
+${JSON.stringify(research.data, _finalReviewReplacer, 2)}
 
 Your task:
 1. Check consistency across ALL steps — do they tell a coherent research story?
@@ -396,7 +409,7 @@ Domain: ${research.domainKey}
 Framework: ${research.data?.select?.framework_label}
 
 All step data:
-${JSON.stringify(research.data, null, 2)}
+${JSON.stringify(research.data, _finalReviewReplacer, 2)}
 
 IMPORTANT CONTEXT: A scoping review maps the breadth of evidence on a topic —
 it does NOT include a quality/risk-of-bias assessment step, and this is
@@ -433,7 +446,7 @@ Domain: ${research.domainKey}
 Framework: ${research.data?.select?.framework_label}
 
 All step data:
-${JSON.stringify(research.data, null, 2)}
+${JSON.stringify(research.data, _finalReviewReplacer, 2)}
 
 IMPORTANT CONTEXT: An umbrella review synthesises existing systematic reviews
 and meta-analyses, not primary studies — eligibility, extraction, and quality
@@ -469,7 +482,7 @@ Domain: ${research.domainKey}
 Framework: ${research.data?.select?.framework_label}
 
 All step data:
-${JSON.stringify(research.data, null, 2)}
+${JSON.stringify(research.data, _finalReviewReplacer, 2)}
 
 IMPORTANT CONTEXT: A cohort study is an observational design — exposure is
 observed, not assigned, and there is no randomisation or database search/
@@ -504,7 +517,7 @@ Domain: ${research.domainKey}
 Framework: ${research.data?.select?.framework_label}
 
 All step data:
-${JSON.stringify(research.data, null, 2)}
+${JSON.stringify(research.data, _finalReviewReplacer, 2)}
 
 Your task:
 1. Check consistency across ALL steps — do they tell a coherent research story?
