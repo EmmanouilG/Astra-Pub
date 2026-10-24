@@ -18,10 +18,11 @@ function CountField({ label, value, onChange, hint }) {
     <div className="space-y-1">
       <label className="block text-xs font-medium text-gray-400">{label}</label>
       <input
-        type="number"
-        min="0"
-        value={value ?? ''}
-        onChange={e => onChange(parseInt(e.target.value) || 0)}
+        type="text"
+        inputMode="numeric"
+        value={value ? String(value) : ''}
+        onChange={e => { const d = e.target.value.replace(/[^0-9]/g, ''); onChange(d === '' ? 0 : parseInt(d, 10)) }}
+        placeholder="0"
         className="w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-blue-500"
       />
       {hint && <p className="text-gray-600 text-xs">{hint}</p>}
@@ -34,10 +35,10 @@ function DatabaseRow({ label, count, onChange }) {
     <div className="flex items-center gap-3 py-2 border-b border-gray-800 last:border-0">
       <span className="text-gray-300 text-sm flex-1">{label}</span>
       <input
-        type="number"
-        min="0"
-        value={count ?? ''}
-        onChange={e => onChange(parseInt(e.target.value) || 0)}
+        type="text"
+        inputMode="numeric"
+        value={count ? String(count) : ''}
+        onChange={e => { const d = e.target.value.replace(/[^0-9]/g, ''); onChange(d === '' ? 0 : parseInt(d, 10)) }}
         placeholder="0"
         className="w-24 bg-gray-800 border border-gray-700 rounded-lg px-3 py-1.5 text-sm text-white focus:outline-none focus:border-blue-500 text-right"
       />
