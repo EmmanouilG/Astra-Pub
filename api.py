@@ -807,6 +807,17 @@ def _intervention_covered(result, tokens):
     return True
 
 
+# Static fallbacks for the filter SUGGESTIONS. The model is asked to echo these
+# back and the response is parsed; when it omits the FILTERS block entirely,
+# these keep the suggestion fields from coming back blank. Mirror the FILTERS
+# lines in the /search/generate prompt below.
+_FILTER_DEFAULTS = {
+    "dateRange":  "Suggested: no date limit unless you can justify one (Cochrane/PRISMA default)",
+    "language":   "Suggested: English — note that an English-only limit introduces language bias and should be justified",
+    "studyTypes": "Suggested: the study designs your review type and PICO imply (confirm against the eligibility criteria)",
+}
+
+
 @app.post("/search/generate")
 def search_generate(req: SearchGenerateRequest):
     import anthropic
@@ -882,13 +893,18 @@ Study types: Suggested: the study designs your review type and PICO imply (confi
             messages=[{"role": "user", "content": p}]
         )
         text = extract_text(message)
+        # The model sometimes writes the FILTERS header WITHOUT a colon
+        # ("FILTERS" not "FILTERS:"); the block parser keys on "FILTERS:", so
+        # without this the filter text lands inside the last DB string AND the
+        # filter fields come back blank. Normalise the header so both work.
+        text = re.sub(r"(?m)^FILTERS\b:?", "FILTERS:", text)
         filters_idx = text.upper().find("FILTERS:")
         filters_block = text[filters_idx:] if filters_idx >= 0 else ""
         res = {db_id: extract_block(db_id.upper(), text) for db_id in db_ids}
         res["filters"] = {
-            "dateRange":  extract_filter("Date range", filters_block),
-            "language":   extract_filter("Language", filters_block),
-            "studyTypes": extract_filter("Study types", filters_block),
+            "dateRange":  extract_filter("Date range", filters_block) or _FILTER_DEFAULTS["dateRange"],
+            "language":   extract_filter("Language", filters_block)   or _FILTER_DEFAULTS["language"],
+            "studyTypes": extract_filter("Study types", filters_block) or _FILTER_DEFAULTS["studyTypes"],
         }
         return res
 
