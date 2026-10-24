@@ -724,6 +724,14 @@ ${JSON.stringify(grounding, _draftReplacer, 2)}`
     const reportSteps = reportingStepNumbers
     const reportStepsLabel = `Steps ${reportSteps[0]}-${reportSteps[1]}`
 
+    // Per-item checklist status so the reviewer knows WHICH items are addressed
+    // vs not, instead of guessing from a bare count (e.g. "23/27") and guessing
+    // wrong. Additive to the review prompt only — checklistItems/checkedItems are
+    // already computed above.
+    const checklistStatus = checklistItems
+      .map(i => `${checkedItems[i.item] ? '[x]' : '[ ]'} #${i.item} ${i.label}`)
+      .join('\n')
+
     const prompt = isRCT ? `You are a strict RCT reporting methodology expert following CONSORT 2010.
 Reviewing ${reportStepsLabel} (CONSORT flow diagram + Manuscript writing) for an RCT PROTOCOL.
 
@@ -753,7 +761,8 @@ Planned CONSORT Flow (target numbers):
 Manuscript sections (${completedSections.length}/${requiredSections.length} required written) — FULL CONTENT below, so verify what is ACTUALLY reported, not merely that a section exists. Check every content-level item (protocol/registration e.g. PROSPERO, verbatim search strategy, risk-of-bias tool and results, synthesis method and its rationale, certainty/GRADE, single- vs dual-reviewer disclosure, data-availability statement, discussion subsections) against THIS text; flag an item as missing ONLY if it is genuinely absent here. "[PLACEHOLDER]" marks a spot the researcher reserved for data not yet available — treat it as addressed-but-pending, neither fabricated nor missing:
 ${reviewSections.map(s => { const t = (sections[s.key] || '').trim(); return `\n----- ${s.label} -----\n${t ? (t.length > 16000 ? t.slice(0, 16000) + ' …[truncated for review only; the full section is complete in the manuscript]' : t) : '(empty — not written)'}` }).join('\n')}
 
-CONSORT 2010 checklist: ${checkedPrismaCount}/25 items checked
+CONSORT 2010 checklist — ${checkedPrismaCount}/25 items marked addressed. Per-item status below ([x] = addressed, [ ] = not yet); treat the [ ] items as the ones not yet addressed and do NOT guess which are missing:
+${checklistStatus}
 Cover letter: ${coverLetter.length > 50 ? 'Written' : 'Missing or too short'}
 Funding statement: ${fundingStatement}
 
@@ -794,7 +803,8 @@ STROBE Participant Flow:
 Manuscript sections (${completedSections.length}/${requiredSections.length} required written) — FULL CONTENT below, so verify what is ACTUALLY reported, not merely that a section exists. Check every content-level item (protocol/registration e.g. PROSPERO, verbatim search strategy, risk-of-bias tool and results, synthesis method and its rationale, certainty/GRADE, single- vs dual-reviewer disclosure, data-availability statement, discussion subsections) against THIS text; flag an item as missing ONLY if it is genuinely absent here. "[PLACEHOLDER]" marks a spot the researcher reserved for data not yet available — treat it as addressed-but-pending, neither fabricated nor missing:
 ${reviewSections.map(s => { const t = (sections[s.key] || '').trim(); return `\n----- ${s.label} -----\n${t ? (t.length > 16000 ? t.slice(0, 16000) + ' …[truncated for review only; the full section is complete in the manuscript]' : t) : '(empty — not written)'}` }).join('\n')}
 
-STROBE 2007 checklist: ${checkedPrismaCount}/${checklistTotal} items checked
+STROBE 2007 checklist — ${checkedPrismaCount}/${checklistTotal} items marked addressed. Per-item status below ([x] = addressed, [ ] = not yet); treat the [ ] items as the ones not yet addressed and do NOT guess which are missing:
+${checklistStatus}
 Cover letter: ${coverLetter.length > 50 ? 'Written' : 'Missing or too short'}
 Funding statement: ${fundingStatement}
 
@@ -829,7 +839,8 @@ ${checklistShortLabel} Flow Diagram:
 Manuscript sections (${completedSections.length}/${requiredSections.length} required written) — FULL CONTENT below, so verify what is ACTUALLY reported, not merely that a section exists. Check every content-level item (protocol/registration e.g. PROSPERO, verbatim search strategy, risk-of-bias tool and results, synthesis method and its rationale, certainty/GRADE, single- vs dual-reviewer disclosure, data-availability statement, discussion subsections) against THIS text; flag an item as missing ONLY if it is genuinely absent here. "[PLACEHOLDER]" marks a spot the researcher reserved for data not yet available — treat it as addressed-but-pending, neither fabricated nor missing:
 ${reviewSections.map(s => { const t = (sections[s.key] || '').trim(); return `\n----- ${s.label} -----\n${t ? (t.length > 16000 ? t.slice(0, 16000) + ' …[truncated for review only; the full section is complete in the manuscript]' : t) : '(empty — not written)'}` }).join('\n')}
 
-${checklistName} checklist: ${checkedPrismaCount}/${checklistTotal} items checked
+${checklistName} checklist — ${checkedPrismaCount}/${checklistTotal} items marked addressed. Per-item status below ([x] = addressed, [ ] = not yet); treat the [ ] items as the ones not yet addressed and do NOT guess which are missing:
+${checklistStatus}
 Cover letter: ${coverLetter.length > 50 ? 'Written' : 'Missing or too short'}
 Funding statement: ${fundingStatement}
 
