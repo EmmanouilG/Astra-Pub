@@ -240,6 +240,25 @@ export default function Synthesizer() {
       ? 'a strict epidemiologist following STROBE 2007'
       : `a strict ${(getTypeMeta(r?.researchTypeKey)?.label || 'systematic review').toLowerCase()} methodology expert`
 
+    // Upstream context so the reviewer does not false-flag registration (Step 2)
+    // or risk of bias (Step 9) as "not provided" — same guard as the screening
+    // review fix (02a4729). Read-only summaries: nothing here changes any stored
+    // data or any other step's output.
+    const reg = r?.data?.registration || {}
+    const regSummary = reg.registrationNumber
+      ? `Registered on ${reg.path === 'prospero' ? 'PROSPERO' : (reg.registryName || 'a registry')} — number ${reg.registrationNumber}${reg.registrationDate ? ', ' + reg.registrationDate : ''}, prospective: ${reg.prospective ? 'yes' : 'no'}`
+      : reg.altRegistrationNumber
+        ? `Registered on ${reg.registryName || 'a registry'} — number ${reg.altRegistrationNumber}`
+        : reg.justification
+          ? `Not registered — justification on record: "${reg.justification}". Non-registration is disclosed; a priori timing cannot be independently verified.`
+          : reg.skipped
+            ? 'Not registered (registration step skipped; no justification recorded).'
+            : 'Registration status not recorded in the pipeline.'
+    const q = r?.data?.quality || {}
+    const robSummary = (q.studies && q.studies.length)
+      ? `Assessed with ${q.toolLabel || q.tool || 'a risk-of-bias tool'} — ${q.studies.length} ${q.studies.length === 1 ? 'study' : 'studies'}; overall across the body: ${q.overallJudgement || 'not stated'}. Per study: ${q.studies.map(s => `${s.citation || 'study'}: ${s.overallJudgement || 'not assessed'}`).join('; ')}.`
+      : 'Risk of bias not yet recorded in the pipeline.'
+
     const prompt = `You are ${expertFramingS}.
 Reviewing ${synthStepsLabel} (Synthesise Results / Statistical Synthesizer).
 
@@ -252,7 +271,11 @@ Reporting Checklist (${reportingChecklist.length}): ${reportingChecklist.map(ite
 User Notes: ${userNotes || 'None'}
 User Edits: ${userEdits.length}
 
-Review: Is the primary method appropriate? If meta-analysis, is heterogeneity (I²) planned? Is R code consistent with method? Is reporting checklist complete? Does method match the protocol?
+Upstream context — already completed in earlier steps. Do NOT flag these as "not provided" or "missing"; use them only to judge whether the synthesis plan is consistent with them:
+Registration / protocol (Step 2): ${regSummary}
+Risk of bias (Step 9): ${robSummary}
+
+Review: Is the primary method appropriate? If meta-analysis, is heterogeneity (I²) planned? Is R code consistent with method? Is reporting checklist complete? Does the synthesis method match the registration/protocol status above? (For an unregistered review it is correct to note that a priori timing cannot be independently verified — that is an honest limitation, not a missing-data defect.)
 
 End with exactly one of:
 VERDICT: APPROVED
