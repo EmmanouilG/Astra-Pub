@@ -94,18 +94,24 @@ export default function NavHeader() {
   // researcher has already been through all of them.
   const currentIndex = (!isSystematicReview && (matchedIndex === -1 || hasStarted)) ? PHASES.length : matchedIndex
 
+  // Whether a nav phase should show the green "done" checkmark. Databases
+  // (/database-selector) has no completion number of its own — it never calls
+  // markStepComplete, so it used a sentinel phase and always looked undone.
+  // Treat it as done once the first methodology step is created: PICO = step 1
+  // (pico/page.js marks step 1), i.e. the researcher has moved past database
+  // selection into the review. SR nav only; other types keep the plain bar.
+  const stepIsCompleted = (phase) => isSystematicReview && (
+    phase.path === '/database-selector'
+      ? completedSteps.includes(1)
+      : completedSteps.includes(phase.phase)
+  )
+
   const handlePhaseClick = (phase, index) => {
     // Can navigate to a phase if:
     // - it is the current phase, OR
     // - its step is completed, OR
     // - it is a previous phase (already visited)
-    const stepNumber   = phase.phase
-    // Only meaningful for the Systematic Review nav — its phase numbers
-    // map 1:1 to markStepComplete() calls. The generic pre-methodology
-    // phases below don't call markStepComplete, so treating them as
-    // "completed" would just be a coincidental number collision with the
-    // active research type's own step numbering.
-    const isCompleted  = isSystematicReview && completedSteps.includes(stepNumber)
+    const isCompleted  = stepIsCompleted(phase)
     const isPast       = index < currentIndex
     const isCurrent    = pathname === phase.path
 
@@ -147,7 +153,7 @@ export default function NavHeader() {
         <div className="flex items-center gap-1 overflow-x-auto scrollbar-hide">
           {PHASES.map((phase, i) => {
             const isCurrent   = pathname === phase.path
-            const isCompleted = isSystematicReview && completedSteps.includes(phase.phase)
+            const isCompleted = stepIsCompleted(phase)
             const isPast      = i < currentIndex
             const isClickable = isCurrent || isCompleted || isPast
             const isFuture    = !isCurrent && !isCompleted && !isPast
