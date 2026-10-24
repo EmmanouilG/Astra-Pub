@@ -31,6 +31,11 @@ const QUALITY_TOOLS = [
     // "critically high" (those are ROBINS-I grades). Override the shared
     // OVERALL_JUDGEMENTS fallback here so RoB 2 uses its own terminology
     // while ROBINS-I and other tools keep theirs.
+    // Domain options add "No information" (a valid RoB 2 response) so a domain
+    // that cannot be judged — e.g. from an abstract only — is marked honestly
+    // instead of over-rated or left blank. Scoped to RoB 2 via its own
+    // `judgements`; the shared JUDGEMENTS fallback (other tools) is untouched.
+    judgements:        ['Low risk', 'Some concerns', 'High risk', 'No information'],
     overallJudgements: ['Overall low risk', 'Some concerns', 'Overall high risk'],
   },
   {
