@@ -252,8 +252,9 @@ function FlowNumber({ label, value, onChange, hint, warning }) {
   return (
     <div className="space-y-1">
       <label className="block text-xs font-medium text-gray-400">{label}</label>
-      <input type="number" min="0" value={value ?? ''}
-        onChange={e => onChange(parseInt(e.target.value) || 0)}
+      <input type="text" inputMode="numeric" value={value ? String(value) : ''}
+        onChange={e => { const d = e.target.value.replace(/[^0-9]/g, ''); onChange(d === '' ? 0 : parseInt(d, 10)) }}
+        placeholder="0"
         className="w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-blue-500"
       />
       {hint    && <p className="text-gray-500 text-xs">{hint}</p>}
