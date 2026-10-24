@@ -263,7 +263,12 @@ const [totalSteps, setTotalSteps]     = useState(13)
       const drafted = (data.studies || []).map(s => ({
         id: newId(),
         citation: s.citation || '',
-        access_status: '',
+        // Default the access status from the draft source so the Step-8 review
+        // isn't guaranteed to flag "access not tracked": a paper whose full text
+        // was available is marked "Open access", otherwise "Requested" (never
+        // "Obtained" — a false claim). It's a draft; the researcher can correct
+        // it to "Via library" etc.
+        access_status: s.source === 'full text' ? 'Open access' : 'Requested',
         values: s.values || {},
         doi: s.doi || '',
         source: s.source || '',   // "full text" | "abstract" | "title only"
