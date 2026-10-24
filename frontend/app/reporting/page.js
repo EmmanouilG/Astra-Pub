@@ -248,6 +248,32 @@ const MANUSCRIPT_SECTIONS = [
   { key: 'appendices',    label: 'Appendices / Supplementary', required: false },
 ]
 
+// Per-section guidance for the "Draft with AI" feature: what each manuscript
+// section should contain. Kept terse — the strict grounding rules live in the
+// prompt itself (draftSection), so the model writes ONLY from pipeline data.
+const SECTION_DRAFT_GUIDE = {
+  title:        'One concise title line identifying the study design (e.g. "systematic review and meta-analysis of randomised controlled trials") and the topic. Output the title text only.',
+  abstract:     'A structured abstract with Background, Objective, Methods, Results, and Conclusions. State the pooled effect and its uncertainty exactly as in the synthesis data, and keep the conclusion consistent with the GRADE/certainty rating.',
+  introduction: 'Background/rationale for the review and an explicit objective framed around the PICO. Reference prior work only if it appears in the data. One to two short paragraphs.',
+  methods:      'PRISMA 2020 Methods: protocol/registration status, eligibility criteria, information sources and search, study selection and data extraction (number of reviewers if in the data), risk-of-bias tool, synthesis method with rationale, and certainty (GRADE). Disclose process limitations present in the data (e.g. single reviewer, abstract-level extraction).',
+  results:      'Study-selection narrative from the flow counts; study characteristics; per-study risk-of-bias results; individual-study results; synthesis (pooled effect, heterogeneity, sensitivity analyses); and certainty — using only the numbers in the data.',
+  discussion:   'Summary of main findings, interpretation in context, strengths and limitations, and implications for practice and research. Claim no more than the synthesis and certainty support.',
+  conclusion:   'A brief, cautious conclusion consistent with the pooled effect and its certainty. Do not overstate.',
+  references:   'A numbered reference list of ONLY the included studies and any citation present in the data. Include a DOI or PMID only if it appears in the data; otherwise give author, year and title. Never invent identifiers, volumes, or pages.',
+  appendices:   'Only supplementary material that exists in the data (e.g. a verbatim search strategy, competing-interests or data-availability statements). Do not fabricate supplementary content.',
+}
+
+// The draft prompt embeds the relevant pipeline data as JSON. Drop any array
+// over ~40 items (e.g. a raw search-yield corpus) so the prompt stays within
+// context — the draft needs the methodology and the included studies, not the
+// full retrieved corpus.
+function _draftReplacer(key, value) {
+  if (Array.isArray(value) && value.length > 40) {
+    return `[${value.length} ${key || 'items'} omitted for length]`
+  }
+  return value
+}
+
 function FlowNumber({ label, value, onChange, hint, warning }) {
   return (
     <div className="space-y-1">
@@ -263,12 +289,34 @@ function FlowNumber({ label, value, onChange, hint, warning }) {
   )
 }
 
-function ManuscriptSection({ label, value, onChange, required, rows = 5 }) {
-  const [editing, setEditing] = useState(false)
-  const [draft, setDraft]     = useState(value || '')
+function ManuscriptSection({ label, value, onChange, onDraft, required, rows = 5 }) {
+  const [editing, setEditing]   = useState(false)
+  const [draft, setDraft]       = useState(value || '')
+  const [drafting, setDrafting] = useState(false)
+  const [draftErr, setDraftErr] = useState('')
   const ref = useRef(null)
+  // Open-by-default while the section is still empty; a written section shows a
+  // read view with Edit until the researcher reopens it.
+  const isOpen = editing || !value
+  // Keep the working draft in sync with the saved value whenever we're not
+  // actively editing — handles the sections loading in asynchronously.
+  useEffect(() => { if (!editing) setDraft(value || '') }, [value, editing])
+  // Focus only on an explicit open (Edit / after a draft), not on the passive
+  // empty-section state, so the page doesn't scroll-jump between empty sections.
   useEffect(() => { if (editing) ref.current?.focus() }, [editing])
   const save = () => { onChange(draft.trim()); setEditing(false) }
+  const doDraft = async () => {
+    if (!onDraft) return
+    setDrafting(true); setDraftErr('')
+    try {
+      const text = await onDraft()
+      if (text && text.trim()) { setDraft(text.trim()); setEditing(true) }
+      else setDraftErr('Could not draft this section — write it manually or retry.')
+    } catch {
+      setDraftErr('Could not draft this section — write it manually or retry.')
+    }
+    setDrafting(false)
+  }
 
   return (
     <div className="space-y-1">
@@ -278,16 +326,26 @@ function ManuscriptSection({ label, value, onChange, required, rows = 5 }) {
           {required && <span className="text-red-400 text-xs">*</span>}
           {value && <span className="text-green-400 text-xs">✓</span>}
         </div>
-        {!editing && (
-          <button onClick={() => { setDraft(value || ''); setEditing(true) }}
-            className="text-xs text-blue-500 hover:text-blue-300 transition">
-            {value ? 'Edit' : 'Write'}
-          </button>
-        )}
+        <div className="flex items-center gap-3">
+          {onDraft && (
+            <button onClick={doDraft} disabled={drafting}
+              className="text-xs text-yellow-400 hover:text-yellow-300 transition disabled:opacity-50">
+              {drafting ? 'Drafting…' : (value ? '✨ Redraft with AI' : '✨ Draft with AI')}
+            </button>
+          )}
+          {value && !editing && (
+            <button onClick={() => setEditing(true)}
+              className="text-xs text-blue-500 hover:text-blue-300 transition">
+              Edit
+            </button>
+          )}
+        </div>
       </div>
-      {editing ? (
+      {draftErr && <p className="text-red-400 text-xs">{draftErr}</p>}
+      {isOpen ? (
         <div className="space-y-2">
           <textarea ref={ref} value={draft} onChange={e => setDraft(e.target.value)} rows={rows}
+            placeholder={drafting ? 'Drafting from your pipeline data…' : 'Type here, or use ✨ Draft with AI'}
             className="w-full bg-gray-800 border border-blue-500 rounded-xl px-3 py-2 text-sm text-white focus:outline-none resize-y"
           />
           <div className="flex gap-2">
@@ -295,16 +353,15 @@ function ManuscriptSection({ label, value, onChange, required, rows = 5 }) {
               className="bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium px-4 py-1.5 rounded-lg transition">
               Save
             </button>
-            <button onClick={() => setEditing(false)}
-              className="text-gray-500 hover:text-white text-xs transition">Cancel</button>
+            {editing && value && (
+              <button onClick={() => setEditing(false)}
+                className="text-gray-500 hover:text-white text-xs transition">Cancel</button>
+            )}
           </div>
         </div>
       ) : (
         <div className="bg-gray-800 rounded-xl px-3 py-3 min-h-12 max-h-48 overflow-y-auto">
-          {value
-            ? <pre className="text-gray-200 text-sm leading-relaxed whitespace-pre-wrap font-sans">{value}</pre>
-            : <p className="text-gray-600 text-xs italic">Not written yet — click Write to start</p>
-          }
+          <pre className="text-gray-200 text-sm leading-relaxed whitespace-pre-wrap font-sans">{value}</pre>
         </div>
       )}
     </div>
@@ -519,6 +576,59 @@ export default function ReportingPage() {
   const updateSection = (key, value) => {
     setSections(prev => ({ ...prev, [key]: value }))
     setReviewResult(null)
+  }
+
+  // Grounded per-section manuscript drafting ("Draft with AI"). Builds a prompt
+  // from ONLY this research's pipeline data (PICO, search, flow, included
+  // studies, risk of bias, synthesis, registration) and asks the model to write
+  // one section under strict no-fabrication rules. Mirrors pico/page.js's
+  // draftPICO — same /review/step path — and the researcher edits the result.
+  // Returns the drafted text, or '' on failure.
+  const draftSection = async (sectionKey, sectionLabel) => {
+    const d = research?.data || {}
+    const guideline = isRCT ? 'CONSORT 2010' : isUmbrella ? 'PRIOR 2022'
+      : isScoping ? 'PRISMA-ScR 2018' : isCohort ? 'STROBE 2007'
+      : isMeta ? 'PRISMA 2020 and MOOSE' : 'PRISMA 2020'
+    const grounding = {
+      title:             research?.title || '',
+      review_type:       research?.researchTypeKey || 'SYSTEMATIC_REVIEW',
+      pico:              d.pico || null,
+      search:            d.search || null,
+      flow,
+      included_studies:  d.extraction?.studies || null,
+      extraction_fields: d.extraction?.fields || null,
+      risk_of_bias:      d.quality || null,
+      synthesis:         d.synthesizer || null,
+      registration:      d.registration || null,
+      funding_statement: fundingStatement,
+      target_journal:    targetJournal,
+      already_written_sections: sections,
+    }
+    const prompt = `You are an expert ${guideline} methodologist and medical writer. Draft ONLY the "${sectionLabel}" section of a manuscript, grounded STRICTLY in the research data provided below.
+
+ABSOLUTE RULES (violating any of these makes the output unusable):
+- Use ONLY facts, numbers, studies and citations that appear in the DATA. The DATA is the single source of truth.
+- NEVER invent or guess a study, author, year, journal, DOI, PMID, sample size, event count, p-value, risk ratio, confidence interval, I2, or any other statistic. If it is not in the DATA, do not write it.
+- If a needed detail is absent from the DATA, omit it or write "[not reported]" — never fabricate a plausible value.
+- Report every effect estimate with the SAME point value and uncertainty shown in the DATA; do not strengthen it, round the uncertainty away, or drop a sensitivity analysis that weakens it.
+- Keep all claims consistent with the certainty/GRADE rating in the DATA; do not overstate.
+- Output the section text ONLY — no heading like "${sectionLabel}:", no preamble ("Here is…"), no markdown headers, no commentary.
+
+SECTION TO WRITE: ${sectionLabel}
+WHAT IT SHOULD CONTAIN: ${SECTION_DRAFT_GUIDE[sectionKey] || 'Write this section grounded strictly in the data.'}
+
+RESEARCH DATA (the single source of truth):
+${JSON.stringify(grounding, _draftReplacer, 2)}`
+    try {
+      const res  = await fetch(`${API_BASE}/review/step`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body:   JSON.stringify({ prompt }),
+      })
+      const data = await res.json()
+      return (data.feedback || '').trim()
+    } catch {
+      return ''
+    }
   }
 
   const togglePrismaItem = (itemNum) => {
@@ -1042,8 +1152,9 @@ VERDICT: NEEDS WORK`
           <div className="space-y-4">
             <div className="bg-gray-800 border border-gray-700 rounded-xl px-4 py-3">
               <p className="text-gray-400 text-xs">
-                Write each section of your manuscript. Required sections are marked with *.
-                You can draft here and copy into your word processor.
+                Write each section of your manuscript, or use <span className="text-yellow-400">✨ Draft with AI</span> to
+                generate a grounded first draft from your pipeline data (PICO, flow, included studies,
+                risk of bias, synthesis) — then edit. Required sections are marked with *.
               </p>
             </div>
             <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-6">
@@ -1054,6 +1165,7 @@ VERDICT: NEEDS WORK`
                   required={s.required}
                   value={sections[s.key] || ''}
                   onChange={v => updateSection(s.key, v)}
+                  onDraft={() => draftSection(s.key, s.label)}
                   rows={s.key === 'methods' || s.key === 'results' ? 8 : 5}
                 />
               ))}
