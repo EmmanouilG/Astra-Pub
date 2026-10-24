@@ -254,6 +254,23 @@ def markdown_from_checklist(items: list, is_rct: bool = False, checklist_name: s
     return "\n".join(lines)
 
 
+def markdown_from_full_checklist(items: list, checklist_name: str = None) -> str:
+    """Render the FULL checklist with each item's status (addressed or not), not
+    only the ticked items, so an editor sees every item. `items` is a list of
+    {"item": N, "label": str, "checked": bool}. markdown_from_checklist
+    (ticked-only) stays for older payloads without per-item status."""
+    items = items or []
+    title = f"{checklist_name} Author Checklist" if checklist_name else "PRISMA 2020 Author Checklist"
+    done = sum(1 for it in items if it.get("checked"))
+    lines = [f"# {title}", "", f"{done} of {len(items)} items addressed.", ""]
+    for it in items:
+        box = "[x]" if it.get("checked") else "[ ]"
+        num = it.get("item")
+        prefix = f"{num}. " if num not in (None, "") else ""
+        lines.append(f"- {box} {prefix}{it.get('label', '')}")
+    return "\n".join(lines)
+
+
 def flow_dict_from_numbers(flow: dict, is_rct: bool = False, is_cohort: bool = False, checklist_name: str = "PRISMA 2020") -> dict:
     """Builds the {type, standard, stages: [...]} shape flow_diagram_png_bytes
     expects. The shared 4-stage identification/screening/eligibility/included

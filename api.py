@@ -30,7 +30,7 @@ from citation_export import citations_excel_bytes
 from vfinal_export import vfinal_excel_bytes
 from packager_export import (
     docx_bytes_from_markdown, checklist_pdf_bytes, flow_diagram_png_bytes,
-    markdown_from_manuscript_sections, markdown_from_checklist, flow_dict_from_numbers,
+    markdown_from_manuscript_sections, markdown_from_checklist, markdown_from_full_checklist, flow_dict_from_numbers,
     search_strategy_docx_bytes, rob_summary_png_bytes,
 )
 from database_search import search_databases, enrich_abstracts
@@ -136,6 +136,10 @@ class PackagerRequest(BaseModel):
     target_journal:      Optional[str]  = None
     flow_diagram:        Optional[dict] = None
     author_checklist:    Optional[list] = None
+    # Full checklist with per-item status [{item,label,checked}] so the exported
+    # PDF lists every item (addressed and not); author_checklist stays the
+    # ticked-only list used for counts.
+    author_checklist_full: Optional[list] = None
     # Step 3's search data ({keywords, databases, searchStrings, filters}) and
     # Step 9's risk-of-bias data ({tool, toolLabel, studies}) — used only by
     # the search-strategy and RoB-summary submission-package downloads below,
@@ -619,7 +623,9 @@ async def _cover_letter_docx_bytes(req: PackagerRequest) -> bytes:
 async def _checklist_pdf_bytes(req: PackagerRequest) -> bytes:
     is_rct = req.research_type == 'RCT'
     checklist_name = CHECKLIST_NAME_BY_TYPE.get(req.research_type)
-    if req.author_checklist:
+    if req.author_checklist_full:
+        checklist_md = markdown_from_full_checklist(req.author_checklist_full, checklist_name=checklist_name)
+    elif req.author_checklist:
         checklist_md = markdown_from_checklist(req.author_checklist, is_rct=is_rct, checklist_name=checklist_name)
     else:
         loop = asyncio.get_event_loop()

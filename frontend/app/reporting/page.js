@@ -681,6 +681,9 @@ ${JSON.stringify(grounding, _draftReplacer, 2)}`
         .filter(k => checkedItems[k])
         .map(k => checklistItems.find(i => i.item === Number(k))?.label)
         .filter(Boolean),
+      // Full checklist with per-item status, so Step 13's exported PDF can list
+      // every item (addressed and not), not only the ticked ones.
+      prismaChecklistFull:  checklistItems.map(i => ({ item: i.item, label: i.label, checked: !!checkedItems[i.item] })),
       checks,
     }
     saveStepData(id, 'reporting', data)
@@ -711,6 +714,11 @@ ${JSON.stringify(grounding, _draftReplacer, 2)}`
   // list it would be far too lenient (20/61 = 33%), so scale to checklistTotal-7
   // for large lists — keeps every existing type's threshold unchanged.
   const minChecklistItems = Math.max(20, checklistTotal - 7)
+  // This stage covers two PRISMA steps (flow + manuscript), so label the range
+  // to match the peer review, which reports on "Steps 11-12".
+  const stepRangeLabel = reportingStepNumbers.length > 1
+    ? `Steps ${reportingStepNumbers[0]}–${reportingStepNumbers[reportingStepNumbers.length - 1]}`
+    : `Step ${activeStepNumber}`
   const hasMinData = flowOk &&
     completedSections.length >= 5 &&
     checkedPrismaCount >= minChecklistItems
@@ -899,7 +907,7 @@ VERDICT: NEEDS WORK`
       <div className="max-w-2xl mx-auto space-y-6">
 
         <div>
-          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step {activeStepNumber} of {totalSteps}</p>
+          <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">{stepRangeLabel} of {totalSteps}</p>
           <h1 className="text-2xl font-bold mb-1">{isRCT ? 'CONSORT Flow Diagram & Manuscript' : `${checklistShortLabel} Flow Diagram & Manuscript`}</h1>
           {isRCT ? (
             <p className="text-gray-400 text-sm">
@@ -1369,7 +1377,7 @@ Yours sincerely,
             </button>
             <button onClick={confirmComplete}
               className="flex-1 bg-green-600 hover:bg-green-500 text-white text-sm font-medium py-3 rounded-xl transition">
-              ✓ Verify &amp; Complete Step {activeStepNumber}
+              ✓ Verify &amp; Complete {stepRangeLabel}
             </button>
           </div>
         )}

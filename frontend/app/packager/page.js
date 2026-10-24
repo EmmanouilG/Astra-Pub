@@ -85,6 +85,7 @@ export default function Packager() {
   const [coverLetter, setCoverLetter]     = useState('')
   const [targetJournal, setTargetJournal] = useState('')
   const [authorChecklist, setAuthorChecklist] = useState([])
+  const [authorChecklistFull, setAuthorChecklistFull] = useState([])
   const [userNotes, setUserNotes]         = useState('')
   const [userEdits, setUserEdits]         = useState([])
   const [checks, setChecks] = useState({ manuscriptReviewed: false, flowAccurate: false, coverLetterReady: false, checklistComplete: false, readyToSubmit: false })
@@ -121,6 +122,7 @@ export default function Packager() {
             if (rep.coverLetter)   setCoverLetter(rep.coverLetter)
             if (rep.targetJournal) setTargetJournal(rep.targetJournal)
             if (rep.prismaChecklistItems?.length) setAuthorChecklist(rep.prismaChecklistItems)
+            if (rep.prismaChecklistFull?.length) setAuthorChecklistFull(rep.prismaChecklistFull)
             if (rIsRCT) {
               if (rep.rctFlow) setRctFlowNumbers(prev => ({ ...prev, ...rep.rctFlow }))
             } else if (r.researchTypeKey === 'COHORT_STUDY') {
@@ -159,6 +161,7 @@ export default function Packager() {
     setPackager(data); setSections(data.manuscript_sections || data.sections || {})
     setCoverLetter(data.cover_letter || ''); setTargetJournal(data.target_journal || '')
     setAuthorChecklist(data.author_checklist || data.prisma_checklist || [])
+    setAuthorChecklistFull(data.author_checklist_full || [])
     setUserNotes(data.user_notes || '')
     if (data.flow_diagram) setFlowNumbers(prev => ({ ...prev, ...data.flow_diagram }))
     if (data.checks) setChecks(data.checks)
@@ -203,6 +206,7 @@ export default function Packager() {
         // Step 13 only ever sees the AI draft's (usually empty) checklist,
         // so the real count never carries forward into review/packaging.
         if (rep.prismaChecklistItems?.length) setAuthorChecklist(rep.prismaChecklistItems)
+        if (rep.prismaChecklistFull?.length) setAuthorChecklistFull(rep.prismaChecklistFull)
         if (rIsRCT) {
           if (rep.rctFlow) setRctFlowNumbers(prev => ({ ...prev, ...rep.rctFlow }))
         } else if (rIsCohort) {
@@ -278,7 +282,7 @@ export default function Packager() {
   // into flowNumbers unconditionally), so its keys must stay fixed-meaning.
   // The download payload picks the correct one via research_type instead —
   // see downloadFile().
-  const buildCurrentData = () => ({ ...packager, research_type: researchTypeKey, manuscript_sections: sections, flow_diagram: flowNumbers, rct_flow_diagram: rctFlowNumbers, cohort_flow_diagram: cohortFlowNumbers, cover_letter: coverLetter, target_journal: targetJournal, author_checklist: authorChecklist, user_notes: userNotes, user_edits: userEdits, checks, files: { manuscript: Object.keys(sections).length > 0, flow_diagram: isRCT ? rctFlowNumbers.randomised > 0 : isCohort ? (cohortFlowNumbers.enrolledExposed + cohortFlowNumbers.enrolledUnexposed) > 0 : flowNumbers.included > 0, cover_letter: coverLetter.length > 0, author_checklist: authorChecklist.length > 0 } })
+  const buildCurrentData = () => ({ ...packager, research_type: researchTypeKey, manuscript_sections: sections, flow_diagram: flowNumbers, rct_flow_diagram: rctFlowNumbers, cohort_flow_diagram: cohortFlowNumbers, cover_letter: coverLetter, target_journal: targetJournal, author_checklist: authorChecklist, author_checklist_full: authorChecklistFull, user_notes: userNotes, user_edits: userEdits, checks, files: { manuscript: Object.keys(sections).length > 0, flow_diagram: isRCT ? rctFlowNumbers.randomised > 0 : isCohort ? (cohortFlowNumbers.enrolledExposed + cohortFlowNumbers.enrolledUnexposed) > 0 : flowNumbers.included > 0, cover_letter: coverLetter.length > 0, author_checklist: authorChecklist.length > 0 } })
   const dismissStaleWarning = () => {
     const id = sessionStorage.getItem('active_research_id')
     if (id) clearStale(id, 'packager')
