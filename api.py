@@ -765,6 +765,47 @@ SEARCH_DB_SYNTAX_GUIDE = {
 # Default set for callers that don't pass a `databases` list (backward compat).
 _DEFAULT_SEARCH_DBS = ["pubmed", "scopus", "web_of_science"]
 
+# Deterministic concept-coverage guard for the search generator (2026-10-24).
+# The generator is LLM-based and can intermittently drop the intervention
+# concept, yielding a condition-only search. These helpers detect a whole-
+# concept omission so the endpoint can retry once. Generic SR/PICO scaffolding
+# words are excluded so only DISTINCTIVE intervention terms (e.g. "oxygen")
+# drive the check.
+_SEARCH_STOPWORDS = {
+    "with", "without", "that", "this", "than", "then", "from", "into", "over",
+    "under", "using", "used", "any", "all", "per", "the", "and", "for",
+    "adult", "adults", "patient", "patients", "people", "person", "persons",
+    "study", "studies", "trial", "trials", "standard", "care", "usual",
+    "versus", "compared", "comparison", "control", "placebo", "sham", "group",
+    "groups", "review", "systematic", "therapy", "therapies", "treatment",
+    "treatments", "intervention", "interventions", "effect", "effects",
+    "outcome", "outcomes", "disease", "diseases", "condition", "conditions",
+    "clinical", "management", "delivery", "mode", "modes", "adjunctive",
+}
+
+def _distinctive_tokens(text):
+    """Content words (>=4 letters, not generic SR/PICO scaffolding) from a PICO
+    element — for a lenient 'is this concept represented at all' check."""
+    import re as _re
+    return {w for w in _re.findall(r"[a-z]{4,}", (text or "").lower())
+            if w not in _SEARCH_STOPWORDS}
+
+def _intervention_covered(result, tokens):
+    """True if every non-empty database string contains at least one of the
+    intervention's distinctive tokens. Lenient by design: it flags only a
+    string that contains NONE of them (a whole-concept omission), never a
+    merely differently-phrased one. Unknown (no tokens) -> treated as covered,
+    so the guard never blocks when it cannot judge."""
+    if not tokens:
+        return True
+    for db_id, s in result.items():
+        if db_id == "filters" or not s:
+            continue
+        low = s.lower()
+        if not any(t in low for t in tokens):
+            return False
+    return True
+
 
 @app.post("/search/generate")
 def search_generate(req: SearchGenerateRequest):
@@ -821,15 +862,6 @@ Date range: Suggested: no date limit unless you can justify one (Cochrane/PRISMA
 Language: Suggested: English — note that an English-only limit introduces language bias and should be justified
 Study types: Suggested: the study designs your review type and PICO imply (confirm against the eligibility criteria)"""
 
-    message = client.messages.create(
-        model="claude-sonnet-5-5",
-        max_tokens=4000,
-        thinking=NO_THINKING,
-        messages=[{"role": "user", "content": prompt}]
-    )
-
-    text = extract_text(message)
-
     all_labels = db_labels + ["FILTERS"]
 
     def extract_block(label, text):
@@ -842,18 +874,44 @@ Study types: Suggested: the study designs your review type and PICO imply (confi
         m = re.search(rf"{label}:\s*(.+)", text, re.IGNORECASE)
         return m.group(1).strip() if m else ""
 
-    filters_idx = text.upper().find("FILTERS:")
-    filters_block = text[filters_idx:] if filters_idx >= 0 else ""
+    def _run(p):
+        message = client.messages.create(
+            model="claude-sonnet-5-5",
+            max_tokens=4000,
+            thinking=NO_THINKING,
+            messages=[{"role": "user", "content": p}]
+        )
+        text = extract_text(message)
+        filters_idx = text.upper().find("FILTERS:")
+        filters_block = text[filters_idx:] if filters_idx >= 0 else ""
+        res = {db_id: extract_block(db_id.upper(), text) for db_id in db_ids}
+        res["filters"] = {
+            "dateRange":  extract_filter("Date range", filters_block),
+            "language":   extract_filter("Language", filters_block),
+            "studyTypes": extract_filter("Study types", filters_block),
+        }
+        return res
 
-    result = {
-        db_id: extract_block(db_id.upper(), text)
-        for db_id in db_ids
-    }
-    result["filters"] = {
-        "dateRange":  extract_filter("Date range", filters_block),
-        "language":   extract_filter("Language", filters_block),
-        "studyTypes": extract_filter("Study types", filters_block),
-    }
+    result = _run(prompt)
+
+    # Deterministic concept guard: if the generator dropped the intervention
+    # concept from any string (a condition-only search), retry ONCE with an
+    # explicit instruction and keep the retry only if it restores coverage.
+    # If coverage can't be judged, or the retry doesn't help, the original
+    # result is returned unchanged (the Step-3 review remains the backstop).
+    itv_text = pico.get("I") or pico.get("intervention") or ""
+    itv_tokens = _distinctive_tokens(itv_text)
+    if itv_tokens and not _intervention_covered(result, itv_tokens):
+        retry_prompt = prompt + (
+            "\n\nIMPORTANT: a previous attempt OMITTED the intervention concept "
+            "from at least one database string. EVERY database string MUST "
+            "contain the Intervention block AND the Population/condition block, "
+            "combined with AND. Regenerate ALL strings with BOTH concept blocks present."
+        )
+        retry = _run(retry_prompt)
+        if _intervention_covered(retry, itv_tokens):
+            result = retry
+
     return result
 
 
