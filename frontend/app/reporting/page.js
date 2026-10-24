@@ -594,9 +594,12 @@ export default function ReportingPage() {
       review_type:       research?.researchTypeKey || 'SYSTEMATIC_REVIEW',
       pico:              d.pico || null,
       search:            d.search || null,
+      search_execution:  d.literature || null,          // Step 4: search dates, per-db counts, dedup method/notes
       flow,
+      screening:         d.screening || null,            // Step 5: single-reviewer flag, exclusion reasons, two-stage counts
       included_studies:  d.extraction?.studies || null,
       extraction_fields: d.extraction?.fields || null,
+      conflict_statement: d.extraction?.conflictStatement || null,  // Step 8: competing-interests statement
       risk_of_bias:      d.quality || null,
       synthesis:         d.synthesizer || null,
       registration:      d.registration || null,
