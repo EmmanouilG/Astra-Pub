@@ -529,6 +529,11 @@ export default function ReportingPage() {
   // ── Counts ────────────────────────────────────────────────────
   const requiredSections    = MANUSCRIPT_SECTIONS.filter(s => s.required)
   const completedSections   = requiredSections.filter(s => sections[s.key]?.trim())
+  // Sections sent to the reviewer: all required, plus any optional section
+  // the researcher actually filled (e.g. Appendices / Supplementary carrying
+  // competing-interests or data-availability statements) — so the reviewer
+  // judges content that exists instead of flagging it absent.
+  const reviewSections      = MANUSCRIPT_SECTIONS.filter(s => s.required || (sections[s.key] || '').trim())
   const checklistItems      = isRCT ? CONSORT_CHECKLIST_ITEMS : isUmbrella ? PRIOR_CHECKLIST_ITEMS : isScoping ? PRISMA_SCR_CHECKLIST_ITEMS : isCohort ? STROBE_CHECKLIST_ITEMS : isMeta ? META_ANALYSIS_CHECKLIST_ITEMS : PRISMA_CHECKLIST_ITEMS
   const checklistTotal      = checklistItems.length
   const checkedPrismaCount  = Object.values(checkedItems).filter(Boolean).length
@@ -636,7 +641,7 @@ Planned CONSORT Flow (target numbers):
 - Flow arithmetic consistent: ${rctFlowConsistent ? 'Yes' : 'NO — NUMBERS INCONSISTENT'}
 
 Manuscript sections (${completedSections.length}/${requiredSections.length} required written) — FULL CONTENT below, so verify what is ACTUALLY reported, not merely that a section exists. Check every content-level item (protocol/registration e.g. PROSPERO, verbatim search strategy, risk-of-bias tool and results, synthesis method and its rationale, certainty/GRADE, single- vs dual-reviewer disclosure, data-availability statement, discussion subsections) against THIS text; flag an item as missing ONLY if it is genuinely absent here. "[PLACEHOLDER]" marks a spot the researcher reserved for data not yet available — treat it as addressed-but-pending, neither fabricated nor missing:
-${requiredSections.map(s => { const t = (sections[s.key] || '').trim(); return `\n----- ${s.label} -----\n${t ? (t.length > 4000 ? t.slice(0, 4000) + ' …[truncated for review only; the full section is complete in the manuscript]' : t) : '(empty — not written)'}` }).join('\n')}
+${reviewSections.map(s => { const t = (sections[s.key] || '').trim(); return `\n----- ${s.label} -----\n${t ? (t.length > 4000 ? t.slice(0, 4000) + ' …[truncated for review only; the full section is complete in the manuscript]' : t) : '(empty — not written)'}` }).join('\n')}
 
 CONSORT 2010 checklist: ${checkedPrismaCount}/25 items checked
 Cover letter: ${coverLetter.length > 50 ? 'Written' : 'Missing or too short'}
@@ -677,7 +682,7 @@ STROBE Participant Flow:
 - Flow arithmetic consistent: ${cohortFlowConsistent ? 'Yes' : 'NO — NUMBERS INCONSISTENT'}
 
 Manuscript sections (${completedSections.length}/${requiredSections.length} required written) — FULL CONTENT below, so verify what is ACTUALLY reported, not merely that a section exists. Check every content-level item (protocol/registration e.g. PROSPERO, verbatim search strategy, risk-of-bias tool and results, synthesis method and its rationale, certainty/GRADE, single- vs dual-reviewer disclosure, data-availability statement, discussion subsections) against THIS text; flag an item as missing ONLY if it is genuinely absent here. "[PLACEHOLDER]" marks a spot the researcher reserved for data not yet available — treat it as addressed-but-pending, neither fabricated nor missing:
-${requiredSections.map(s => { const t = (sections[s.key] || '').trim(); return `\n----- ${s.label} -----\n${t ? (t.length > 4000 ? t.slice(0, 4000) + ' …[truncated for review only; the full section is complete in the manuscript]' : t) : '(empty — not written)'}` }).join('\n')}
+${reviewSections.map(s => { const t = (sections[s.key] || '').trim(); return `\n----- ${s.label} -----\n${t ? (t.length > 4000 ? t.slice(0, 4000) + ' …[truncated for review only; the full section is complete in the manuscript]' : t) : '(empty — not written)'}` }).join('\n')}
 
 STROBE 2007 checklist: ${checkedPrismaCount}/${checklistTotal} items checked
 Cover letter: ${coverLetter.length > 50 ? 'Written' : 'Missing or too short'}
@@ -712,7 +717,7 @@ ${checklistShortLabel} Flow Diagram:
 - Flow consistent: ${flowConsistent ? 'Yes' : 'NO — NUMBERS INCONSISTENT'}
 
 Manuscript sections (${completedSections.length}/${requiredSections.length} required written) — FULL CONTENT below, so verify what is ACTUALLY reported, not merely that a section exists. Check every content-level item (protocol/registration e.g. PROSPERO, verbatim search strategy, risk-of-bias tool and results, synthesis method and its rationale, certainty/GRADE, single- vs dual-reviewer disclosure, data-availability statement, discussion subsections) against THIS text; flag an item as missing ONLY if it is genuinely absent here. "[PLACEHOLDER]" marks a spot the researcher reserved for data not yet available — treat it as addressed-but-pending, neither fabricated nor missing:
-${requiredSections.map(s => { const t = (sections[s.key] || '').trim(); return `\n----- ${s.label} -----\n${t ? (t.length > 4000 ? t.slice(0, 4000) + ' …[truncated for review only; the full section is complete in the manuscript]' : t) : '(empty — not written)'}` }).join('\n')}
+${reviewSections.map(s => { const t = (sections[s.key] || '').trim(); return `\n----- ${s.label} -----\n${t ? (t.length > 4000 ? t.slice(0, 4000) + ' …[truncated for review only; the full section is complete in the manuscript]' : t) : '(empty — not written)'}` }).join('\n')}
 
 ${checklistName} checklist: ${checkedPrismaCount}/${checklistTotal} items checked
 Cover letter: ${coverLetter.length > 50 ? 'Written' : 'Missing or too short'}
