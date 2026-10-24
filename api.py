@@ -607,6 +607,12 @@ async def _cover_letter_docx_bytes(req: PackagerRequest) -> bytes:
         except asyncio.TimeoutError:
             raise HTTPException(status_code=504, detail="Packager timed out")
         cover_md = result.get("files", {}).get("cover_letter", "")
+    # Fill the [Journal Name] placeholder with the chosen target journal so the
+    # exported letter names the journal instead of a template token. Covers both
+    # a user-supplied letter and the generated fallback; the italicised form
+    # *[Journal Name]* is handled by the same substring replace.
+    if req.target_journal and req.target_journal.strip():
+        cover_md = cover_md.replace("[Journal Name]", req.target_journal.strip())
     return docx_bytes_from_markdown(cover_md, title="Cover Letter")
 
 
