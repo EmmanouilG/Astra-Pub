@@ -59,6 +59,22 @@ _crossref_next_ok  = 0.0
 _crossref_stats    = {}
 _crossref_stats_lock = threading.Lock()
 
+# ============================================================
+# EUROPE PMC FALLBACK (QA enhancement, 2026-10-24)
+# CrossRef is cross-disciplinary and does not index every legitimate
+# biomedical paper — some society journals (e.g. Ostomy Wound Management)
+# register no CrossRef DOI, so a real, PubMed-indexed RCT was marked
+# unverified. Europe PMC is THE biomedical index (a superset of
+# PubMed/MEDLINE), needs no API key, and Astra already uses it for the
+# existing-review records. We consult it ONLY after CrossRef fails, with the
+# SAME title-similarity gate, so a genuinely fabricated citation still
+# verifies in NEITHER source. Proven on this run's 8 CrossRef-misses: it
+# recovered the 2 real papers (exact PMID matches, similarity 0.95/0.96) and
+# rejected the other 6 (best similarity <= 0.38) — zero false positives.
+# ============================================================
+EUROPEPMC_URL   = "https://www.ebi.ac.uk/europepmc/webservices/rest/search"
+EUROPEPMC_EMAIL = CROSSREF_MAILTO   # polite contact for the Europe PMC API
+
 
 def _crossref_count(key: str) -> None:
     with _crossref_stats_lock:
@@ -202,6 +218,14 @@ def verify_paper_crossref(paper: Dict) -> Dict:
         except Exception as e:
             pass
 
+    # CrossRef couldn't confirm it — consult Europe PMC (PubMed/MEDLINE and
+    # more) as a second source before giving up, with the same similarity
+    # gate, so a fabricated citation still verifies in NEITHER. See the
+    # EUROPE PMC FALLBACK note above.
+    epmc = verify_paper_europepmc(paper)
+    if epmc is not None:
+        return epmc
+
     # Verification failed, but we already had authors/journal from the
     # original database search — carry those over instead of discarding
     # them. `authors` here is a plain string (e.g. "M. Shahiduzzaman"), so
@@ -228,6 +252,105 @@ def _title_similarity(title1: str, title2: str) -> float:
         return 0.0
     overlap = words1.intersection(words2)
     return len(overlap) / max(len(words1), len(words2))
+
+
+# ============================================================
+# STEP 1 (fallback): EUROPE PMC VERIFICATION
+# ============================================================
+
+def _europepmc_get(params: dict, timeout: int = 10, attempts: int = 2):
+    """GET the Europe PMC search endpoint, returning its resultList->result
+    array (possibly empty) or None on failure. Retries once on 429/5xx. Only
+    fires for the minority of papers CrossRef could not confirm, at the same
+    bounded concurrency as the CrossRef pool, so no extra throttle is needed."""
+    p = dict(params)
+    p.setdefault("email", EUROPEPMC_EMAIL)   # Europe PMC asks callers to identify themselves
+    for attempt in range(attempts):
+        try:
+            resp = requests.get(EUROPEPMC_URL, params=p, timeout=timeout)
+        except requests.exceptions.RequestException:
+            if attempt < attempts - 1:
+                time.sleep(1.0)
+                continue
+            return None
+        if (resp.status_code == 429 or resp.status_code >= 500) and attempt < attempts - 1:
+            time.sleep(1.5)
+            continue
+        if resp.status_code != 200:
+            return None
+        try:
+            return resp.json().get("resultList", {}).get("result", [])
+        except Exception:
+            return None
+    return None
+
+
+def verify_paper_europepmc(paper: Dict) -> Dict:
+    """Fallback verification against Europe PMC (PubMed/MEDLINE + more).
+
+    Tries DOI then title; applies the SAME similarity gate as the CrossRef
+    path (DOI lookup: >0.3 title-sanity; title search: >0.6). Returns a
+    verified result dict on a confident match, or None so the caller falls
+    through to the normal "unverified" result. Never raises.
+    """
+    title = (paper.get("title") or "").strip()
+    doi   = (paper.get("doi") or "").strip()
+    doi   = re.sub(r'^https?://(dx\.)?doi\.org/', '', doi) if doi else doi
+
+    def _best(results):
+        best_sim, best_rec = 0.0, None
+        for it in results or []:
+            rt = _clean_text(it.get("title", "") or "")
+            s = _title_similarity(title.lower(), rt.lower())
+            if s > best_sim:
+                best_sim, best_rec = s, it
+        return best_sim, best_rec
+
+    def _record(best, gate, method_label):
+        sim, rec = best
+        if rec is None or sim <= gate:
+            return None
+        pmid    = rec.get("pmid") or rec.get("id") or ""
+        # Take the DOI only from the paper's OWN metadata, never from Europe
+        # PMC's matched record: a title-search hit can surface a stray/partial
+        # DOI from a different source-entry (observed: a paper whose MED record
+        # has no DOI came back with "10.1111/iwj"). The PMID below is the
+        # authoritative identifier for a Europe PMC match.
+        rec_doi = doi if doi.startswith("10.") else "N/A"
+        # authorString ("Driver VR, Reyzelman A, ...") -> list of names, to
+        # match the list-of-names shape the CrossRef branches return.
+        authors = [a.strip() for a in (rec.get("authorString") or "").replace(" et al.", "").split(",") if a.strip()][:3]
+        if not authors:
+            oa = paper.get("authors")
+            authors = [oa] if oa not in (None, "N/A") else []
+        pmid_note = f", PMID {pmid}" if pmid else ""
+        return {
+            "verified": True,
+            "method":   f"Europe PMC ({method_label}{pmid_note})",
+            "doi":      rec_doi,
+            "title":    _clean_text(rec.get("title", "") or "") or title,
+            "authors":  authors,
+            "journal":  _clean_text(rec.get("journalTitle", "") or "") or (paper.get("journal") or "N/A"),
+            "year":     str(rec.get("pubYear") or paper.get("year") or "N/A"),
+            "reason":   f"Verified via Europe PMC {method_label} (similarity: {sim:.0%})",
+        }
+
+    try:
+        # DOI lookup first (a strong identifier -> lenient 0.3 title-sanity gate)
+        if doi.startswith("10."):
+            m = _record(_best(_europepmc_get({"query": f'DOI:"{doi}"', "format": "json",
+                                              "pageSize": 5, "resultType": "lite"})), 0.3, "DOI")
+            if m:
+                return m
+        # Title search (0.6 gate — identical to the CrossRef title path)
+        if title and len(title) > 10:
+            m = _record(_best(_europepmc_get({"query": title[:200], "format": "json",
+                                              "pageSize": 10, "resultType": "lite"})), 0.6, "title match")
+            if m:
+                return m
+    except Exception:
+        pass
+    return None
 
 
 # ============================================================
@@ -612,7 +735,7 @@ def generate_markdown_report(audit_trail: Dict) -> str:
 
 ---
 
-## 3. Paper Verification (CrossRef)
+## 3. Paper Verification (CrossRef + Europe PMC)
 
 | Metric | Value |
 |--------|-------|
@@ -667,7 +790,7 @@ def generate_markdown_report(audit_trail: Dict) -> str:
 ---
 
 *Generated by Astra-Pub Evidence Gatekeeper*
-*Zero-hallucination policy enforced — all papers verified via CrossRef API*
+*Zero-hallucination policy enforced — papers verified via CrossRef, with Europe PMC (PubMed/MEDLINE) as a fallback*
 """
     return md
 
@@ -710,7 +833,7 @@ def run_evidence_gatekeeper(summary: Dict, audit: Dict) -> Dict:
     print(f"ASTRA-PUB: EVIDENCE GATEKEEPER — Objective 2")
     print(f"{'='*60}")
     print(f"  Zero-hallucination policy: ENFORCED")
-    print(f"  Verifying relevant + cited papers via CrossRef...")
+    print(f"  Verifying relevant + cited papers via CrossRef (Europe PMC fallback)...")
     print(f"{'='*60}\n")
 
     papers = audit.get("_raw_papers", [])
