@@ -104,6 +104,14 @@ export default function Home() {
 
     const research = result.research
 
+    // Starting a new research starts clean: wipe any in-progress per-step caches
+    // a previous research left in sessionStorage (it isn't namespaced per-research
+    // the way localStorage is), so nothing leaks into this one. The old research's
+    // permanent record in localStorage is untouched, so it stays on the home list.
+    // Mirrors the delete handler, which already clears sessionStorage for the same
+    // reason. Clear FIRST, then set this research's fresh keys below.
+    sessionStorage.clear()
+
     // Save initial home form data to sessionStorage for the chat page
     sessionStorage.setItem('active_research_id', research.id)
     sessionStorage.setItem('home_input', JSON.stringify({
