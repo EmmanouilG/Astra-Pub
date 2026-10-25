@@ -263,6 +263,30 @@ const SECTION_DRAFT_GUIDE = {
   appendices:   'Only supplementary material that exists in the data (e.g. a verbatim search strategy, competing-interests or data-availability statements). Do not fabricate supplementary content.',
 }
 
+// CONSORT 2010 section guides for a randomised-trial manuscript — a primary
+// study, NOT a systematic review. Sections not overridden fall back to the
+// review guide above.
+const RCT_SECTION_GUIDE = {
+  title:        'A concise title identifying the design as a randomised controlled trial (state "protocol" if the trial has no results yet) and the topic/population.',
+  abstract:     'A structured abstract per the CONSORT for Abstracts extension: Background, Methods (design, participants, interventions for each arm, primary outcome, randomisation, blinding, sample size), Results, and Conclusions, taken from the trial-design data. If the trial has no participant or outcome data yet (a protocol), state plainly that results are not yet available and NEVER fabricate results.',
+  introduction: 'Scientific background and rationale, and an explicit objective/hypothesis framed around the PICO (population, intervention, comparator, primary outcome). Cite prior studies only if they appear in the data. One to two short paragraphs.',
+  methods:      'CONSORT 2010 Methods for a TRIAL, drawn from the trial-design data fields (eligibility, interventions, outcomes, sample_size, randomisation, blinding, analysis_plan): trial design and setting; participant eligibility; the intervention and comparator for each arm described in enough detail to replicate (agent, dose, schedule, route); primary and secondary outcomes with how and when they are assessed; the sample size with its assumptions; randomisation (sequence generation, allocation concealment, implementation) and stratification; blinding (who is blinded and how); and the statistical analysis plan (primary estimand/estimator, ITT, per-protocol, missing data, subgroups). Do NOT describe a literature search, study selection, data extraction, evidence synthesis, meta-analysis, heterogeneity or GRADE — those are systematic-review concepts and MUST NOT appear in a primary-trial manuscript.',
+  results:      'CONSORT 2010 Results for a TRIAL: participant flow (from the trial flow data), recruitment and follow-up periods, baseline characteristics by arm, the primary-outcome result (effect estimate with CI), secondary outcomes and harms — using ONLY numbers present in the data. If the trial has not been conducted (no participant-level or outcome data), state clearly that results are not yet available and do NOT fabricate any; do NOT present the background studies as results of this trial.',
+  discussion:   'Interpretation of the trial in the context of prior evidence, strengths and limitations, and implications for practice and research. If there are no results yet, discuss the design rationale and the prior evidence that motivated it; do not interpret results that do not exist.',
+  conclusion:   'A brief, cautious conclusion. If the trial has no results yet, state that no conclusion about efficacy or safety can be drawn until the trial is completed.',
+}
+
+// STROBE 2007 section guides for an observational cohort-study manuscript.
+const COHORT_SECTION_GUIDE = {
+  title:        'A concise title indicating the design is an observational cohort study (state "protocol" if no results yet) and the topic/population.',
+  abstract:     'A structured abstract per STROBE: Background, Methods (design, setting, participants, exposure, outcomes, confounders, analysis), Results, Conclusions, taken from the study-design data. If the study has no results yet, state that results are not yet available and never fabricate them.',
+  introduction: 'Scientific background and rationale, and an explicit objective framed around the PECO (population, exposure, comparison, outcome). One to two short paragraphs.',
+  methods:      'STROBE 2007 Methods for an OBSERVATIONAL COHORT STUDY, drawn from the study-design data (design, participants, exposure, outcomes, confounders): study design and setting; participant eligibility, sources and recruitment; exposure definition and measurement; outcome definition and ascertainment with follow-up; confounders and how they are addressed; data sources; and statistical methods. Do NOT describe a literature search, study selection, evidence synthesis, meta-analysis, heterogeneity or GRADE — those are systematic-review concepts and do not apply to a primary cohort study.',
+  results:      'STROBE 2007 Results for a COHORT STUDY: participant flow (from the cohort flow data), descriptive/baseline data, outcome data, and the main results (adjusted effect estimates with CIs) — using ONLY numbers in the data. If the study has not been conducted, state that results are not yet available and do NOT fabricate any.',
+  discussion:   'Key results, limitations (including sources of bias and confounding), interpretation and generalisability. If no results yet, discuss the design rationale.',
+  conclusion:   'A brief, cautious conclusion; if no results yet, state none can be drawn until the study is completed.',
+}
+
 // The draft prompt embeds the relevant pipeline data as JSON. Drop any array
 // over ~40 items (e.g. a raw search-yield corpus) so the prompt stays within
 // context — the draft needs the methodology and the included studies, not the
@@ -589,23 +613,49 @@ export default function ReportingPage() {
     const guideline = isRCT ? 'CONSORT 2010' : isUmbrella ? 'PRIOR 2022'
       : isScoping ? 'PRISMA-ScR 2018' : isCohort ? 'STROBE 2007'
       : isMeta ? 'PRISMA 2020 and MOOSE' : 'PRISMA 2020'
+    // Grounding is type-conditional: review types get the review-pipeline fields
+    // (search, screening, extraction, risk of bias, synthesis); primary-study
+    // types (RCT, cohort) get their own design data instead, so the drafter
+    // never sees empty review fields and wrongly writes a "no search/synthesis"
+    // apology, and HAS the trial/study specifications it needs to write Methods.
+    const isReviewType = !isRCT && !isCohort
     const grounding = {
       title:             research?.title || '',
       review_type:       research?.researchTypeKey || 'SYSTEMATIC_REVIEW',
       pico:              d.pico || null,
-      search:            d.search || null,
-      search_execution:  d.literature || null,          // Step 4: search dates, per-db counts, dedup method/notes
-      flow,
-      screening:         d.screening || null,            // Step 5: single-reviewer flag, exclusion reasons, two-stage counts
-      included_studies:  d.extraction?.studies || null,
-      extraction_fields: d.extraction?.fields || null,
-      conflict_statement: d.extraction?.conflictStatement || null,  // Step 8: competing-interests statement
-      risk_of_bias:      d.quality || null,
-      synthesis:         d.synthesizer || null,
       registration:      d.registration || null,
       funding_statement: fundingStatement,
       target_journal:    targetJournal,
       already_written_sections: sections,
+      ...(isReviewType ? {
+        search:             d.search || null,
+        search_execution:   d.literature || null,          // Step 4: search dates, per-db counts, dedup method/notes
+        flow,
+        screening:          d.screening || null,            // Step 5: single-reviewer flag, exclusion reasons, two-stage counts
+        included_studies:   d.extraction?.studies || null,
+        extraction_fields:  d.extraction?.fields || null,
+        conflict_statement: d.extraction?.conflictStatement || null,  // Step 8: competing-interests statement
+        risk_of_bias:       d.quality || null,
+        synthesis:          d.synthesizer || null,
+      } : {}),
+      ...(isRCT ? {
+        rct_flow:        rctFlow,
+        eligibility:     d.rctEligibility || null,
+        interventions:   d.rctInterventions || null,
+        outcomes:        d.rctOutcomes || null,
+        sample_size:     d.rctSamplesize || null,
+        randomisation:   d.rctRandomisation || null,
+        blinding:        d.rctBlinding || null,
+        analysis_plan:   d.rctAnalysis || null,
+      } : {}),
+      ...(isCohort ? {
+        cohort_flow:     cohortFlow,
+        design:          d.cohortDesign || null,
+        participants:    d.cohortParticipants || null,
+        exposure:        d.cohortExposure || null,
+        cohort_outcomes: d.cohortOutcomes || null,
+        confounders:     d.cohortConfounders || null,
+      } : {}),
     }
     const prompt = `You are an expert ${guideline} methodologist and medical writer. Draft ONLY the "${sectionLabel}" section of a manuscript, grounded STRICTLY in the research data provided below.
 
@@ -618,7 +668,7 @@ ABSOLUTE RULES (violating any of these makes the output unusable):
 - Output the section text ONLY — no heading like "${sectionLabel}:", no preamble ("Here is…"), no markdown headers, no commentary.
 
 SECTION TO WRITE: ${sectionLabel}
-WHAT IT SHOULD CONTAIN: ${SECTION_DRAFT_GUIDE[sectionKey] || 'Write this section grounded strictly in the data.'}
+WHAT IT SHOULD CONTAIN: ${(isRCT ? RCT_SECTION_GUIDE : isCohort ? COHORT_SECTION_GUIDE : SECTION_DRAFT_GUIDE)[sectionKey] || SECTION_DRAFT_GUIDE[sectionKey] || 'Write this section grounded strictly in the data.'}
 
 RESEARCH DATA (the single source of truth):
 ${JSON.stringify(grounding, _draftReplacer, 2)}`
