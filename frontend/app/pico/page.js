@@ -44,7 +44,7 @@ const verifiedReviewsBlock = (a, mode) => {
 // the audit records instead made the reviewer conflate two different #N
 // numberings — flagging real source papers as "unverified" and mis-identifying
 // others. Ground it in the SOURCE papers so the numbering matches.
-const verifiedSourcePapersBlock = (provenance) => {
+const verifiedSourcePapersBlock = (provenance, mode = 'review') => {
   const papers = Array.isArray(provenance) ? provenance : []
   const records = papers.length
     ? papers.map(p => {
@@ -63,6 +63,19 @@ const verifiedSourcePapersBlock = (provenance) => {
         return head + body
       }).join('\n')
     : 'None available.'
+  // Draft mode (primary-study types): the researcher's curated papers are
+  // BACKGROUND to ground this design's rationale, NOT a framework to copy. The
+  // trial/cohort P/I/C/O is the researcher's own prospective design.
+  if (mode === 'draft') {
+    return `\n\nRESEARCHER'S CURATED BACKGROUND PAPERS — the source text (abstract/excerpt) of the papers the researcher collected in their reference library:
+${records}
+
+RULES — use these as BACKGROUND to ground your design, not as a framework to copy:
+- The P/I/C/O you draft is the researcher's OWN prospective study design informed by this background — do NOT simply copy the eligibility, intervention, comparator, or outcomes of these papers; design to address the gap or uncertainty they reveal.
+- State a fact about prior evidence (what earlier studies found, their effect sizes, dosing, populations, limitations) in the Value Statement or rationale ONLY if a paper's SOURCE TEXT above supports it, using its wording; attribute it to the paper. Do NOT invent prior-evidence facts or figures not present above.
+- A paper marked "(title only)" supports only what its title states; a paper marked "ABSTRACT TRUNCATED" has content beyond the cutoff that was unavailable.
+- Where these papers do not settle a design decision (e.g. a specific dose), say it is a design decision for the researcher to justify rather than asserting an unsupported value.`
+  }
   return `\n\nSOURCE PAPERS — the papers this PICO was induced from, each with the SOURCE TEXT (abstract/excerpt) it was drawn from. The framework's "#N" citations refer to THESE, by number, in this exact order:
 ${records}
 
@@ -109,6 +122,10 @@ export default function PicoPage() {
   // improved induction) can refresh the PICO instead of being stuck with the
   // first draft.
   const [reinduce, setReinduce] = useState(false)
+  // Re-open the source chooser (Zotero vs dialogue) for a research that already
+  // has a PICO — e.g. one auto-drafted before the chooser existed, or to switch
+  // source. Lets any research reach the Zotero grounding option.
+  const [rechoose, setRechoose] = useState(false)
   const [zMode, setZMode]             = useState(null)   // null (pick) | 'web' | 'local'
   const [zKey, setZKey]               = useState('')
   const [zUser, setZUser]             = useState('')
@@ -147,14 +164,12 @@ export default function PicoPage() {
       }
       return
     }
-    // For review types, let the researcher choose the PICO source (their Zotero
-    // collection vs the dialogue) instead of auto-drafting. Other types draft now.
-    const reviewTypes = ['SYSTEMATIC_REVIEW', 'META_ANALYSIS', 'SCOPING_REVIEW', 'UMBRELLA_REVIEW']
-    if (reviewTypes.includes(r.researchTypeKey)) {
-      setPicoLoading(false)
-    } else {
-      draftPICO(r.researchTypeKey)
-    }
+    // Every PICO-based type now lets the researcher choose the source: ground it
+    // in their Zotero library, or draft from the dialogue & audit. Review types
+    // INDUCE the PICO from those papers; primary-study types (RCT, cohort) GROUND
+    // a type-specific draft in them (the design stays the researcher's own, the
+    // background/claims are grounded). No type auto-drafts — the chooser shows first.
+    setPicoLoading(false)
   }, [])
 
   // typeKey is passed explicitly rather than read from the researchTypeKey
@@ -162,7 +177,10 @@ export default function PicoPage() {
   // schedules a re-render, so a synchronous draftPICO() call in the same
   // tick would otherwise close over the pre-update (null) state value and
   // silently fall back to the generic Systematic Review prompt.
-  const draftPICO = async (typeKey) => {
+  // zProv is passed explicitly (not read from state) because the Zotero fetch
+  // calls draftPICO in the same tick it sets zProvenance — a state read here
+  // would close over the pre-update (empty) value.
+  const draftPICO = async (typeKey, zProv = zProvenance) => {
     setPicoLoading(true)
     setPicoError(null)
     try {
@@ -282,7 +300,14 @@ QUESTION: [One clear research question derived from PICO]
 VALUE: [2-3 sentences on what real-world value this research adds, what gap it fills, and who benefits]
 
 Be specific and operationalizable. Each element should be clear enough that a researcher could apply it to decide whether to include or exclude a study.`
-      const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: prompt + verifiedReviewsBlock(a, 'draft') }) })
+      // Ground the draft in the researcher's Zotero papers when they chose that
+      // source (grounding, not induction — the type-specific design above stays
+      // the researcher's own), otherwise in the audit's verified existing-review
+      // records. One grounding source so the "#N" numbering stays consistent.
+      const groundingBlock = (zProv && zProv.length > 0)
+        ? verifiedSourcePapersBlock(zProv, 'draft')
+        : verifiedReviewsBlock(a, 'draft')
+      const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: prompt + groundingBlock }) })
       const data = await res.json()
       parsePICOResponse(data.feedback)
     } catch {
@@ -586,10 +611,40 @@ VERDICT: NEEDS WORK`
     setZBusy(false)
   }
 
+  // Primary-study types (RCT, cohort): read the researcher's chosen Zotero
+  // collection and GROUND a type-specific draft in it — we do NOT induce the
+  // design from the papers (that is a review operation). We fetch the papers'
+  // provenance (no LLM), then run the type-specific drafter with those papers as
+  // background. The provenance is passed to draftPICO explicitly (state update is
+  // async) and also set so the Step-1 review grounds in the same papers.
+  const groundFromZotero = async () => {
+    if (zSel == null) return
+    setZBusy(true); setZErr('')
+    try {
+      const url  = zMode === 'web' ? `${API_BASE}/zotero/web/papers` : `${API_BASE}/zotero/papers`
+      const body = zMode === 'web' ? { api_key: zKey, collection_key: zSel } : { collection_id: zSel }
+      const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      if (!res.ok) { let d = `HTTP ${res.status}`; try { const b = await res.json(); if (b?.detail) d = b.detail } catch {}; setZErr(`Could not read your Zotero papers: ${d}.`); setZBusy(false); return }
+      const data = await res.json()
+      const prov = data.provenance || []
+      if (!prov.length) { setZErr('No usable papers found in that collection (need at least a title).'); setZBusy(false); return }
+      setZProvenance(prov)
+      const col = zColls.find(c => c.id === zSel)
+      saveZoteroConn({ collectionId: zSel, collectionName: col?.name || '' })
+      setPicoReview(null)
+      setReinduce(false)
+      await draftPICO(researchTypeKey, prov)
+    } catch { setZErr('Could not reach the Astra-Pub API while reading your papers.') }
+    setZBusy(false)
+  }
+
   const reviewTypes = ['SYSTEMATIC_REVIEW', 'META_ANALYSIS', 'SCOPING_REVIEW', 'UMBRELLA_REVIEW']
+  // Review types INDUCE the PICO from the Zotero papers; primary-study types
+  // (RCT, cohort) GROUND a type-specific draft in them. The chooser is shown for
+  // every type now — only the Zotero action below differs.
   const isReviewType = reviewTypes.includes(researchTypeKey)
   const hasPicoContent = !!(pico.P || pico.I || pico.C || pico.O || pico.question || pico.valueStatement)
-  const showChooser = isReviewType && draftSource === null && !hasPicoContent && !picoComplete && !picoLoading
+  const showChooser = !picoComplete && !picoLoading && ((draftSource === null && !hasPicoContent) || rechoose)
   const showZoteroPicker = draftSource === 'zotero' && !picoComplete && (!hasPicoContent || reinduce)
 
   return (
@@ -646,23 +701,30 @@ VERDICT: NEEDS WORK`
         {picoError && (
           <div className="bg-yellow-950 border border-yellow-700 rounded-xl px-4 py-3 flex items-center justify-between">
             <p className="text-yellow-300 text-xs">{picoError}</p>
-            <button onClick={draftPICO} className="text-yellow-400 hover:text-white text-xs ml-4 transition">Retry draft</button>
+            <button onClick={() => draftPICO(researchTypeKey)} className="text-yellow-400 hover:text-white text-xs ml-4 transition">Retry draft</button>
           </div>
         )}
 
         {showChooser ? (
           <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
-            <div>
-              <p className="text-white font-semibold text-sm">How should Astra-Pub draft your {researchTypeKey === 'SCOPING_REVIEW' ? 'PCC' : 'PICO'}?</p>
-              <p className="text-gray-400 text-xs mt-1">Ground it in the papers you curated in Zotero, or draft from your dialogue &amp; innovation audit. You can review and edit it either way.</p>
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-white font-semibold text-sm">How should Astra-Pub draft your {researchTypeKey === 'SCOPING_REVIEW' ? 'PCC' : 'PICO'}?</p>
+                <p className="text-gray-400 text-xs mt-1">Ground it in the papers you curated in Zotero, or draft from your dialogue &amp; innovation audit. You can review and edit it either way.</p>
+              </div>
+              {rechoose && hasPicoContent && (
+                <button onClick={() => setRechoose(false)} className="shrink-0 text-gray-500 hover:text-white text-xs transition whitespace-nowrap">← keep current</button>
+              )}
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <button onClick={() => { setDraftSource('zotero'); setZMode(null); setZErr('') }}
+              <button onClick={() => { setDraftSource('zotero'); setRechoose(false); setZMode(null); setZErr('') }}
                 className="text-left border border-gray-700 hover:border-blue-500 rounded-xl p-4 transition">
                 <p className="text-white text-sm font-medium">📚 From my Zotero papers</p>
-                <p className="text-gray-500 text-xs mt-1">Reads your Zotero papers (web account or local) and induces the PICO from them — grounded and traceable to each one.</p>
+                <p className="text-gray-500 text-xs mt-1">{isReviewType
+                  ? 'Reads your Zotero papers (web account or local) and induces the PICO from them — grounded and traceable to each one.'
+                  : 'Reads your Zotero papers (web account or local) and grounds the draft in them — the design stays yours, with the background traceable to each paper.'}</p>
               </button>
-              <button onClick={() => { setDraftSource('dialogue'); draftPICO(researchTypeKey) }}
+              <button onClick={() => { setDraftSource('dialogue'); setRechoose(false); setZProvenance([]); draftPICO(researchTypeKey, []) }}
                 className="text-left border border-gray-700 hover:border-blue-500 rounded-xl p-4 transition">
                 <p className="text-white text-sm font-medium">💬 From the dialogue &amp; audit</p>
                 <p className="text-gray-500 text-xs mt-1">Drafts the PICO from your research idea, keywords and innovation audit.</p>
@@ -699,7 +761,7 @@ VERDICT: NEEDS WORK`
             ) : zBusy ? (
               <div className="flex items-center gap-3 py-2">
                 <div className="w-4 h-4 border-2 border-blue-400 border-t-transparent rounded-full animate-spin" />
-                <p className="text-blue-400 text-sm">Reading your Zotero papers and inducing the PICO…</p>
+                <p className="text-blue-400 text-sm">{isReviewType ? 'Reading your Zotero papers and inducing the PICO…' : 'Reading your Zotero papers and drafting from them…'}</p>
               </div>
             ) : (zMode === 'web' && !zConnected) ? (
               <div className="space-y-3">
@@ -731,9 +793,9 @@ VERDICT: NEEDS WORK`
                   ))}
                 </div>
                 {zColls.length > 0 && (
-                  <button onClick={induceFromZotero} disabled={zSel == null}
+                  <button onClick={isReviewType ? induceFromZotero : groundFromZotero} disabled={zSel == null}
                     className="w-full bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white rounded-xl py-3 text-sm font-medium transition">
-                    Induce PICO from these papers →
+                    {isReviewType ? 'Induce PICO from these papers →' : 'Draft grounded in these papers →'}
                   </button>
                 )}
                 <button onClick={() => loadZoteroCollections()} className="text-gray-500 hover:text-white text-xs transition">↻ reload</button>
@@ -749,16 +811,27 @@ VERDICT: NEEDS WORK`
             </div>
           ) : (
             <div className="space-y-4">
+              {!picoComplete && (
+                <div className="flex justify-end">
+                  <button onClick={() => { setRechoose(true); setZErr('') }}
+                    title="Re-draft from a different source — your Zotero papers or the dialogue & audit."
+                    className="text-xs text-gray-500 hover:text-white transition">↺ Re-draft (change source)</button>
+                </div>
+              )}
               {draftSource === 'zotero' && (
                 <div className="flex items-center justify-between gap-3">
                   {zProvenance.length > 0 ? (
                     <span className="flex-1 bg-green-950/40 border border-green-800 rounded-xl px-3 py-2 text-green-300 text-xs">
-                      ✓ PICO induced from {zProvenance.length} Zotero paper{zProvenance.length !== 1 ? 's' : ''} — every element is grounded in your collection. Review and edit below.
+                      {isReviewType
+                        ? `✓ PICO induced from ${zProvenance.length} Zotero paper${zProvenance.length !== 1 ? 's' : ''} — every element is grounded in your collection. Review and edit below.`
+                        : `✓ Drafted with ${zProvenance.length} Zotero paper${zProvenance.length !== 1 ? 's' : ''} as background — the design is yours; its rationale is grounded in your collection. Review and edit below.`}
                     </span>
                   ) : <span className="flex-1" />}
                   <button onClick={() => { setReinduce(true); setZErr('') }}
-                    title="Re-run the induction from your Zotero collection — use this after adding or removing papers in Zotero."
-                    className="shrink-0 text-xs text-blue-300 hover:text-white underline whitespace-nowrap transition">↺ Re-induce from Zotero</button>
+                    title={isReviewType
+                      ? 'Re-run the induction from your Zotero collection — use this after adding or removing papers in Zotero.'
+                      : 'Re-draft grounded in your Zotero collection — use this after adding or removing papers in Zotero.'}
+                    className="shrink-0 text-xs text-blue-300 hover:text-white underline whitespace-nowrap transition">{isReviewType ? '↺ Re-induce from Zotero' : '↺ Re-draft from Zotero'}</button>
                 </div>
               )}
               <EditableField label="P — Population" value={pico.P}

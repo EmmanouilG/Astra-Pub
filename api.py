@@ -354,6 +354,53 @@ async def zotero_web_induce_pico(req: ZoteroWebInducePicoRequest):
         raise HTTPException(status_code=504, detail="Zotero PICO induction timed out")
 
 
+# ---- Zotero papers (fetch-only): read a collection's papers and return their
+# provenance WITHOUT inducing a PICO. Used by primary-study types (RCT, cohort)
+# to GROUND a type-specific draft in the researcher's library — the design stays
+# the researcher's own; only the background/claims are grounded in these papers.
+class ZoteroPapersRequest(BaseModel):
+    dir: Optional[str] = None
+    collection_id: int
+
+
+@app.post("/zotero/papers")
+async def zotero_papers(req: ZoteroPapersRequest):
+    from zotero_reader import find_zotero_dir
+    from zotero_pico import papers_from_collection
+    zdir = find_zotero_dir(req.dir)
+    if not zdir:
+        raise HTTPException(status_code=404, detail="No Zotero library found.")
+    loop = asyncio.get_event_loop()
+    try:
+        return await asyncio.wait_for(
+            loop.run_in_executor(executor, papers_from_collection, zdir, req.collection_id),
+            timeout=180.0,
+        )
+    except asyncio.TimeoutError:
+        raise HTTPException(status_code=504, detail="Reading Zotero papers timed out")
+
+
+class ZoteroWebPapersRequest(BaseModel):
+    api_key: str
+    collection_key: str
+
+
+@app.post("/zotero/web/papers")
+async def zotero_web_papers(req: ZoteroWebPapersRequest):
+    from zotero_pico import papers_from_web
+    from zotero_web import ZoteroAuthError
+    loop = asyncio.get_event_loop()
+    try:
+        return await asyncio.wait_for(
+            loop.run_in_executor(executor, papers_from_web, req.api_key, req.collection_key),
+            timeout=180.0,
+        )
+    except ZoteroAuthError as e:
+        raise HTTPException(status_code=401, detail=str(e))
+    except asyncio.TimeoutError:
+        raise HTTPException(status_code=504, detail="Reading Zotero papers timed out")
+
+
 # ---- Data-extraction auto-draft (Step 8): draft each cell from the paper's own
 # text, grounded. The researcher edits/approves; the Step-8 review checks it.
 class ExtractionAutofillRequest(BaseModel):

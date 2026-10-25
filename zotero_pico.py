@@ -107,17 +107,45 @@ def _parse_labeled(text: str) -> Dict[str, str]:
     return out
 
 
-def induce_pico_from_papers(papers: List[Dict]) -> Dict:
-    """Induce a grounded PICO from a list of papers (reader items)."""
+def _prepare(papers: List[Dict]):
+    """Dedupe, cap, and size the per-paper text budget. Shared by induction and
+    the fetch-only (grounding) path so both read the collection identically —
+    one source of truth for the dedupe, the paper ceiling, and the per-paper
+    text budget."""
     titled = [p for p in papers if p.get("title")]
     deduped = _dedupe(titled)
     duplicates_removed = len(titled) - len(deduped)
     papers = deduped[:_MAX_PAPERS]
+    # Spread the total text budget across all papers so each one contributes.
+    per_paper = (max(_MIN_PER_PAPER, min(_MAX_PER_PAPER, _TOTAL_TEXT_BUDGET // max(1, len(papers))))
+                 if papers else _MAX_PER_PAPER)
+    n_text = sum(1 for p in papers if _paper_text(p))
+    return papers, per_paper, n_text, duplicates_removed
+
+
+def _provenance(papers: List[Dict], per_paper: int) -> List[Dict]:
+    """Per-paper record the step review fact-checks against — built from the SAME
+    per_paper budget the draft/induction read, so reviewer and drafter have
+    parity and both see the full abstract (ONE cap site, here)."""
+    return [
+        {"n": i, "title": p.get("title", ""), "authors": p.get("authors", []),
+         "year": p.get("year", ""), "doi": p.get("doi", ""),
+         "has_text": bool(_paper_text(p)),
+         "excerpt": _paper_text(p, per_paper),
+         # Honest signal: did this paper's abstract exceed the budget and get
+         # cut? If so, details past the cutoff were unavailable to BOTH the
+         # drafter and the reviewer — surfaced to each, never hidden.
+         "truncated": len("Abstract: " + (p.get("abstract") or "")) > per_paper}
+        for i, p in enumerate(papers, 1)
+    ]
+
+
+def induce_pico_from_papers(papers: List[Dict]) -> Dict:
+    """Induce a grounded PICO from a list of papers (reader items)."""
+    papers, per_paper, n_text, duplicates_removed = _prepare(papers)
     if not papers:
         return {"error": "No usable papers in the collection.", "pico": {}, "provenance": []}
 
-    # Spread the total text budget across all papers so each one contributes.
-    per_paper = max(_MIN_PER_PAPER, min(_MAX_PER_PAPER, _TOTAL_TEXT_BUDGET // max(1, len(papers))))
     blocks = []
     for i, p in enumerate(papers, 1):
         au = ", ".join(p.get("authors", [])[:3]) + (" et al." if len(p.get("authors", [])) > 3 else "")
@@ -125,7 +153,6 @@ def induce_pico_from_papers(papers: List[Dict]) -> Dict:
         blocks.append(head + "\n" + (_paper_text(p, per_paper) or "(no abstract or full text available)"))
     papers_text = "\n\n".join(blocks)
 
-    n_text = sum(1 for p in papers if _paper_text(p))
     prompt = f"""You are a systematic review methodology expert. A researcher has curated the following papers in their reference library. Based ONLY on these papers, induce the PICO framework that this body of work collectively addresses -- the shared research question these papers point to.
 
 THE RESEARCHER'S CURATED PAPERS ({len(papers)} papers; {n_text} with abstract/full text):
@@ -154,20 +181,7 @@ VALUE: [2-3 sentences, grounded ONLY in the papers above, stating the clinical g
             "C": parsed.get("C", ""), "O": parsed.get("O", ""),
             "question": parsed.get("QUESTION", ""), "value": parsed.get("VALUE", ""),
         },
-        "provenance": [
-            {"n": i, "title": p.get("title", ""), "authors": p.get("authors", []),
-             "year": p.get("year", ""), "doi": p.get("doi", ""),
-             "has_text": bool(_paper_text(p)),
-             # The review fact-checks claims against this excerpt — the SAME
-             # per_paper budget the induction drafted from, so the reviewer has
-             # parity with the drafter and both see the full abstract.
-             "excerpt": _paper_text(p, per_paper),
-             # Honest signal: did this paper's abstract exceed the budget and get
-             # cut? If so, PICO details past the cutoff were unavailable to BOTH
-             # the drafter and the reviewer — surfaced to each, never hidden.
-             "truncated": len("Abstract: " + (p.get("abstract") or "")) > per_paper}
-            for i, p in enumerate(papers, 1)
-        ],
+        "provenance": _provenance(papers, per_paper),
         "papers_with_text": n_text,
         "duplicates_removed": duplicates_removed,
         "raw": raw,
@@ -182,3 +196,30 @@ def induce_pico_from_web(api_key: str, collection_key: str) -> Dict:
     """Induce a PICO from a collection in the user's *web* Zotero library."""
     from zotero_web import read_collection as read_web_collection
     return induce_pico_from_papers(read_web_collection(api_key, collection_key))
+
+
+# --- Fetch-only (grounding) path -------------------------------------------
+# Primary-study types (RCT, cohort) do NOT induce their PICO from a paper
+# corpus — a trial/observational study's PICO is the researcher's a-priori
+# design, not a synthesis of existing papers (that is what distinguishes it
+# from a review). But the researcher's curated library is still valuable as
+# BACKGROUND: so we read those papers and return their provenance WITHOUT
+# inducing anything, and the type-specific drafter grounds its background /
+# fact-checks its claims against them. Same reader, same provenance shape as
+# induction — only the LLM induction step is skipped.
+def papers_provenance(papers: List[Dict]) -> Dict:
+    papers, per_paper, n_text, duplicates_removed = _prepare(papers)
+    return {
+        "provenance": _provenance(papers, per_paper),
+        "papers_with_text": n_text,
+        "duplicates_removed": duplicates_removed,
+    }
+
+
+def papers_from_collection(zdir: str, collection_id: int) -> Dict:
+    return papers_provenance(read_collection(zdir, collection_id))
+
+
+def papers_from_web(api_key: str, collection_key: str) -> Dict:
+    from zotero_web import read_collection as read_web_collection
+    return papers_provenance(read_web_collection(api_key, collection_key))
