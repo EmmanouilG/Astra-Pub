@@ -373,13 +373,17 @@ O (Outcome): ${pico.O}
 Research Question: ${pico.question}
 Research Value Statement: ${pico.valueStatement}
 
-Verify each element against STROBE 2007:
-1. P — Are the participant eligibility criteria, recruitment source, and setting specific and operationalizable? (STROBE Item 6)
-2. Exposure — Is the exposure defined clearly enough to classify participants as exposed/unexposed, with a defined measurement method and timing? (STROBE Item 7)
+SCOPE — assess the study's PECO / research question ONLY: whether P/E/C/O correctly frame the observational study. The items below are each collected in a LATER pipeline step, so do NOT require them here and do NOT withhold approval for their absence (note in at most one line that they are set later, if relevant): detailed participant eligibility, recruitment source and setting (STROBE Item 6 — participants step); the exposure measurement method, instrument and timing (STROBE Item 7 — exposure step); outcome ascertainment method and follow-up schedule (STROBE Item 7 — outcome step); confounder identification and control (STROBE Item 7 — confounders step); data sources and measurement instruments (STROBE Item 8 — data-sources step); and the statistical methods and sensitivity analyses (STROBE Item 12 — analysis step). A design decision the framework appropriately defers to a later step is NOT a deficiency.
+
+Verify each element against STROBE 2007 (at the design-question level):
+1. P — Is the population specific enough to frame the cohort (who, condition, general setting)? Do NOT demand the exact recruitment source or operational eligibility — those are set in the participants step.
+2. Exposure — Is the exposure defined clearly enough to understand what is studied and how participants would be classified as exposed/unexposed? Do NOT demand the exact measurement instrument or timing — that is set in the exposure step.
 3. Comparison — Is the unexposed/reference group clearly defined?
-4. O — Is the outcome specific, measurable, and is the ascertainment method and follow-up period defined? (STROBE Item 7)
+4. O — Is the outcome specific and measurable? Do NOT demand the exact ascertainment method or follow-up schedule — those are set in the outcome/follow-up steps.
 5. Research Question — Is it framed as an observational association question (exposure → outcome), not a hypothesis requiring randomisation?
-6. Value Statement — Does it clearly articulate the study's contribution and the gap it fills?
+6. Value Statement — Does it clearly articulate the study's contribution and the gap it fills, with claims about prior studies grounded in the source papers above?
+
+A PECO whose elements are correct and grounded should be APPROVED even when downstream protocol detail (eligibility operationalisation, exposure/outcome measurement, confounders, analysis) is not yet specified.
 
 For each issue found, state exactly what needs to be changed and why.
 
@@ -401,13 +405,17 @@ O (Outcome): ${pico.O}
 Research Question: ${pico.question}
 Research Value Statement: ${pico.valueStatement}
 
-Verify each element against CONSORT 2010:
-1. P — Are the participant eligibility criteria specific and operationalizable for enrolment screening? (CONSORT Item 4a)
-2. I — Is the intervention described with enough detail for another team to replicate it? (CONSORT Item 5)
+SCOPE — assess the trial's PICO / design question ONLY: CONSORT 2010 Item 2b (objectives) and whether P/I/C/O correctly frame the trial. The items below are each collected in a LATER pipeline step, so do NOT require them here and do NOT withhold approval for their absence (note in at most one line that they are set later, if relevant): detailed eligibility operationalisation — exact cognitive/organ-function cut-offs, washout periods, full contraindication list (Item 4a — eligibility step); full intervention replication detail — exact mg dose, formulation, manufacturer, precise timing, NPO/missed-dose and concomitant-medication rules (Item 5 — interventions step); outcome measurement instruments, exact assessment schedule, adjudication rules and multiplicity handling (Item 6a — outcomes step); sample size and power inputs (Item 7a — sample-size step); randomisation sequence generation, block sizes, allocation ratio and concealment mechanism (Items 8-9 — randomisation & allocation steps); the blinding mechanism (Item 11 — blinding step); and the statistical analysis plan, ITT/per-protocol and missing-data handling (Item 12 — analysis-plan step). A design decision the framework explicitly and appropriately defers to a later step is NOT a deficiency.
+
+Verify each element against CONSORT 2010 (at the design-question level):
+1. P — Is the population specific enough to frame the trial (age, condition, clinical/surgical setting)? Do NOT demand exact eligibility cut-offs, washout periods, or the full contraindication list — those are set in the eligibility step.
+2. I — Is the intervention/experimental arm clearly identified (agent, route, and the general regimen)? Do NOT demand the exact mg dose, formulation, manufacturer, or missed-dose rules — those are set in the interventions step.
 3. C — Is the comparator/control condition clearly defined? (CONSORT Item 5)
-4. O — Are primary and secondary outcomes pre-specified, clinical, measurable, and do they include measurement time points? (CONSORT Item 6a)
+4. O — Are the primary and secondary outcomes named, clinical, and measurable, and do they include important harms / adverse events? Do NOT demand exact measurement instruments, assessment schedules, or a multiplicity plan — those are set in the outcomes step.
 5. Research Question — Does it clearly state the trial's hypothesis, framed as testing an intervention via randomisation (not as a review question)? (CONSORT Item 2b)
-6. Value Statement — Does it clearly articulate the trial's contribution and the clinical gap it fills?
+6. Value Statement — Does it articulate the trial's contribution and the clinical gap it fills, with every claim about prior studies grounded in the source papers above? It need not state the final dose or sample size (set later).
+
+A PICO whose elements are correct, grounded, and cover primary + secondary outcomes (including harms) should be APPROVED even when downstream protocol detail (exact eligibility, dose, sample size, randomisation mechanics, analysis plan) is not yet specified.
 
 For each issue found, state exactly what needs to be changed and why.
 
