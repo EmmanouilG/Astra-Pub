@@ -136,14 +136,16 @@ ${data.procedures}
 FIDELITY MONITORING:
 ${data.fidelity}
 
-Verify against CONSORT 2010 Item 5 criteria:
-1. Is the experimental intervention described with sufficient detail for replication (dose, frequency, duration, delivery)?
-2. Is the control arm clearly described — is it an appropriate comparator?
-3. Are the procedures described step-by-step with timepoints?
-4. Is the fidelity monitoring plan adequate to ensure intervention integrity?
-5. Could another researcher replicate this trial from this description alone?
+SCOPE — assess the INTERVENTION and its delivery ONLY (CONSORT 2010 Item 5: each arm's content, dose/schedule/route, who delivers, and fidelity). The following are each collected in their OWN pipeline step, so do NOT require them here and do NOT withhold approval for their absence (note in at most one line that they are set in their step, if relevant): participant eligibility, cognitive cut-offs, washout and the surgical-population definition (Item 4 — eligibility step); the primary/secondary outcome instruments, assessment schedule and assessor training (Item 6 — outcomes step); sample size, control-arm incidence and effect size (Item 7 — sample-size step); randomisation sequence generation, allocation ratio and concealment (Items 8-9 — randomisation step); who is blinded and the blinding mechanism beyond matching the product (Item 11 — blinding step); and the statistical analysis plan, ITT/per-protocol and follow-up handling (Item 12 — analysis step). A detail the description appropriately defers to one of those steps is NOT a deficiency here.
 
-State exactly what needs to be changed and why for any issues found.
+Verify against CONSORT 2010 Item 5 (the interventions, at arm level):
+1. Is the experimental intervention described with sufficient detail for replication (agent, dose, frequency, duration, route, who delivers)?
+2. Is the control arm clearly described — matching placebo/comparator, same schedule, appropriate?
+3. Are the INTERVENTION-DELIVERY procedures described (how and when each dose is given, by whom, recorded how)? Do NOT require the screening, outcome-assessment, randomisation or follow-up procedures here — those belong to their own steps.
+4. Is the fidelity monitoring plan adequate to ensure the intervention is delivered as intended (training, adherence recording, product accountability, blinding integrity)?
+5. Could another researcher replicate EACH ARM'S INTERVENTION AND ITS DELIVERY from this description alone? Judge the intervention, not the whole trial — outcome measurement, eligibility, sample size and analysis are verified in their own steps.
+
+State exactly what needs to be changed and why for any issues found, but only for items within the scope above.
 
 End with exactly one of:
 VERDICT: APPROVED
