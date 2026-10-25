@@ -1030,6 +1030,20 @@ def _ground_review_prompt(prompt: str) -> str:
     return grounded
 
 
+@app.get("/databases/status")
+def databases_status():
+    """Real searchability of each supported database, so the UI shows a 'needs
+    key' hint only when a key is genuinely missing. Free databases are always
+    available; the key-gated ones (scopus / web_of_science / lens) are available
+    only when their API key is set in the environment. Read-only, no side effects."""
+    from database_search import SEARCH_FUNCTIONS, _KEY_GATED
+    status = {}
+    for db_id in SEARCH_FUNCTIONS:
+        gate = _KEY_GATED.get(db_id)
+        status[db_id] = bool(gate()) if gate else True
+    return {"available": status}
+
+
 @app.post("/review/step")
 def review_step(req: ReviewRequest):
     import anthropic

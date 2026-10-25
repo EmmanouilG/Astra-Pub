@@ -13,7 +13,7 @@ import { API_BASE } from '../lib/apiBase'
 const ALL_DATABASES = [
   { id: 'pubmed',           label: 'PubMed',                description: 'Biomedical and life sciences literature',      available: true  },
   { id: 'semantic_scholar', label: 'Semantic Scholar',      description: 'AI-powered academic search engine',            available: true  },
-  { id: 'scopus',           label: 'Scopus',                description: 'Elsevier citation database',                   available: true  },
+  { id: 'scopus',           label: 'Scopus',                description: 'Elsevier citation database',                   available: true,  keyGated: true, reason: 'key' },
   { id: 'cochrane',         label: 'Cochrane Library',      description: 'Systematic reviews and clinical trials',       available: true  },
   { id: 'openalex',         label: 'OpenAlex',              description: '250M+ works across all disciplines — open & free', available: true  },
   { id: 'crossref',         label: 'Crossref',              description: '150M+ scholarly works via DOIs — open & free',  available: true  },
@@ -21,8 +21,8 @@ const ALL_DATABASES = [
   { id: 'eric',             label: 'ERIC',                  description: 'Education research (US Dept of Education)',    available: true  },
   { id: 'arxiv',            label: 'arXiv',                 description: 'CS, AI, physics, maths & biology preprints',  available: true  },
   // Key-gated: adapter built, dormant until an API key is set in .env.
-  { id: 'lens',             label: 'Lens.org',              description: 'Scholarly works + patents — needs a Lens API token', available: false, reason: 'key' },
-  { id: 'web_of_science',   label: 'Web of Science',        description: 'Multidisciplinary citation index (Clarivate)',             available: true  },
+  { id: 'lens',             label: 'Lens.org',              description: 'Scholarly works + patents — needs a Lens API token', available: true,  keyGated: true, reason: 'key' },
+  { id: 'web_of_science',   label: 'Web of Science',        description: 'Multidisciplinary citation index (Clarivate)',             available: true,  keyGated: true, reason: 'key' },
   // No official API — can only be scraped, which breaks ToS and gets blocked.
   { id: 'google_scholar',   label: 'Google Scholar',        description: 'No public API — scraping violates Google ToS and is blocked. Covered instead by OpenAlex + Crossref + Semantic Scholar.', available: false, reason: 'no_api' },
   { id: 'google_scholar_profile', label: 'Google Scholar Profile', description: 'No public API — author profiles can only be scraped.', available: false, reason: 'no_api' },
@@ -163,6 +163,21 @@ export default function DatabaseSelector() {
   // Papers are collapsed by default; a database expands on click to show them.
   const [expandedDbs, setExpandedDbs]   = useState({})   // dbId -> expanded?
   const [openOffTopic, setOpenOffTopic] = useState({})   // dbId -> off-topic dropdown open?
+  // Real per-database availability from the backend (which API keys are set), so
+  // a key-gated database shows "needs key" only when its key is genuinely absent.
+  // null until fetched; dbAvail() falls back to the static flag meanwhile.
+  const [keyAvail, setKeyAvail] = useState(null)   // { dbId: bool } | null
+
+  // Fetch the backend's real database availability once on mount. Read-only;
+  // on any failure we keep the static flags, so there is no regression.
+  useEffect(() => {
+    let cancelled = false
+    fetch(`${API_BASE}/databases/status`)
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => { if (!cancelled && d && d.available) setKeyAvail(d.available) })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [])
 
   // Fetch real papers for a database the first time it gets checked.
   // Results are cached in papersByDb, so unchecking/rechecking is instant.
@@ -344,11 +359,14 @@ export default function DatabaseSelector() {
   // suggested for the keywords). Everything else — searched-but-empty, key-gated,
   // no-API, unsupported — lives under "Show more databases".
   const dbHasPapers = (db) => Array.isArray(papersByDb[db.id]) && papersByDb[db.id].length > 0
-  const inPrimary = (db) => db.available && (dbHasPapers(db) || suggestedIds.includes(db.id))
+  // Effective availability: for key-gated databases, use the backend's real key
+  // status once fetched; otherwise fall back to the static flag.
+  const dbAvail = (db) => (db.keyGated && keyAvail) ? !!keyAvail[db.id] : db.available
+  const inPrimary = (db) => dbAvail(db) && (dbHasPapers(db) || suggestedIds.includes(db.id))
   const primaryDatabases = ALL_DATABASES.filter(inPrimary)
   const otherDatabases   = ALL_DATABASES.filter(db => !inPrimary(db))
   // Within "other", show available ones first, then unsupported
-  const otherSorted = [...otherDatabases].sort((a, b) => (b.available ? 1 : 0) - (a.available ? 1 : 0))
+  const otherSorted = [...otherDatabases].sort((a, b) => (dbAvail(b) ? 1 : 0) - (dbAvail(a) ? 1 : 0))
 
   // A database's papers, split by Claude's relevance verdict.
   // domain_relevant === false  -> off-topic (tucked into a dropdown)
@@ -401,7 +419,7 @@ export default function DatabaseSelector() {
   // has approved papers, still clickable). Clicking the row BODY expands it.
   const DatabaseRow = (db) => {
     const isSelected  = selectedDatabases.includes(db.id)
-    const isAvailable = db.available
+    const isAvailable = dbAvail(db)
     const isExpanded  = !!expandedDbs[db.id]
     const list        = papersByDb[db.id]
     const loaded      = Array.isArray(list)
