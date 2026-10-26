@@ -197,8 +197,17 @@ const [totalSteps, setTotalSteps]     = useState(13)
     }
 
     setFields(defaultFields)
-    // Default single-reviewer limitation in a thesis context
-    setLimitations(['Single-reviewer screening and data extraction (thesis context)'])
+    // Default limitation (thesis context). Review types (SR/meta/scoping/
+    // umbrella) screen and extract from included studies, so the single-
+    // reviewer caveat concerns screening/extraction. Primary-study types
+    // (cohort, RCT) have no literature screening, so use a study-conduct
+    // caveat instead of the review-style "single-reviewer screening".
+    const isPrimaryStudy = r.researchTypeKey === 'COHORT_STUDY' || r.researchTypeKey === 'RCT'
+    setLimitations([
+      isPrimaryStudy
+        ? 'Single-investigator study conducted as an MSc thesis (protocol design and analysis by one researcher); no external data-monitoring committee'
+        : 'Single-reviewer screening and data extraction (thesis context)'
+    ])
   }, [])
 
   // ── Study row operations ──
@@ -746,6 +755,7 @@ VERDICT: NEEDS WORK`
                 />
               </div>
 
+              {research?.researchTypeKey !== 'COHORT_STUDY' && research?.researchTypeKey !== 'RCT' && (
               <div>
                 <label className="block text-xs font-medium text-gray-400 mb-1">
                   OSF Registration Link <span className="text-gray-600">(if applicable)</span>
@@ -756,6 +766,7 @@ VERDICT: NEEDS WORK`
                   className="w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
                 />
               </div>
+              )}
 
               <div>
                 <label className="block text-xs font-medium text-gray-400 mb-1">Notes</label>
