@@ -78,7 +78,7 @@ ASCERTAINMENT: [How outcomes are identified and verified — passive (registry l
 FOLLOW_UP: [Follow-up schedule — how often participants are assessed, total follow-up duration, how the end of follow-up is defined for each participant; note if follow-up differs between exposed and unexposed groups]
 LOSS_TO_FOLLOW_UP: [Expected loss to follow-up rate, reasons for loss, how loss to follow-up will be handled analytically, and whether loss is likely to be differential between exposed and unexposed groups]
 
-STROBE Item 10: outcome definitions and ascertainment methods must be clearly described.`
+STROBE Items 7 & 8: outcome definitions and ascertainment methods must be clearly described.`
       const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) })
       const json = await res.json()
       parseDraft(json.feedback)
@@ -140,7 +140,7 @@ ${data.followUp}
 LOSS TO FOLLOW-UP:
 ${data.lossToFollowUp}
 
-Verify against STROBE 2007 Item 10 criteria:
+Verify against STROBE 2007 Items 7 & 8 criteria:
 1. Are outcomes operationally defined with specific diagnostic codes or clinical criteria?
 2. Is the ascertainment method described — passive vs active, blinding of assessors?
 3. Is the follow-up schedule clearly defined with total duration justified for this outcome?
@@ -199,7 +199,7 @@ VERDICT: NEEDS WORK`
           <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 5 of {totalSteps}</p>
           <h1 className="text-2xl font-bold mb-1">Outcome Definition &amp; Follow-up Assessment</h1>
           <p className="text-gray-400 text-sm">
-            STROBE 2007 Item 10 requires precise outcome definitions with diagnostic codes
+            STROBE 2007 Items 7 &amp; 8 require precise outcome definitions with diagnostic codes
             or clinical criteria, and a clear description of follow-up and loss to follow-up
             handling. Claude has drafted a plan from your PECO framework and study design.
             Edit any field, optionally request review and complete when ready.

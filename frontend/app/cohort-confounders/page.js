@@ -79,7 +79,7 @@ MEASUREMENT: [How each confounder is measured — data source, instrument, timin
 CONTROL_METHOD: [Statistical method used to control for confounders — multivariable regression (specify model type), propensity score matching/weighting, stratification, restriction; justify the chosen method for this study]
 RESIDUAL: [Acknowledgement of residual confounding — which confounders cannot be controlled, likely direction of residual confounding bias, and how this will be discussed as a limitation]
 
-STROBE Item 16: describe all statistical methods including those used to control for confounding.`
+STROBE Item 12: describe all statistical methods including those used to control for confounding.`
       const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) })
       const json = await res.json()
       parseDraft(json.feedback)
@@ -140,7 +140,7 @@ ${data.controlMethod}
 RESIDUAL CONFOUNDING:
 ${data.residual}
 
-Verify against STROBE 2007 Items 16 and 19 criteria:
+Verify against STROBE 2007 Items 12 and 19 criteria:
 1. Are identified confounders genuinely confounders — associated with both exposure AND outcome and not on the causal pathway?
 2. Are any mediators incorrectly included as confounders (over-adjustment)?
 3. Is the measurement of each confounder adequate — are important confounders unmeasured?
@@ -199,7 +199,7 @@ VERDICT: NEEDS WORK`
           <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 6 of {totalSteps}</p>
           <h1 className="text-2xl font-bold mb-1">Confounders — Identification &amp; Control Methods</h1>
           <p className="text-gray-400 text-sm">
-            STROBE 2007 Items 16 and 19 require all confounders to be identified with
+            STROBE 2007 Items 12 and 19 require all confounders to be identified with
             justification, measured adequately, and controlled statistically. Residual
             confounding must be acknowledged. Claude has drafted a plan from your
             exposure and outcome definitions. Edit any field, optionally request review and complete when ready.

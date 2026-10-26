@@ -77,7 +77,7 @@ SOURCE_POPULATION: [Description of the source population from which participants
 RECRUITMENT: [How participants are identified and recruited — from registers, clinical lists, referrals, records linkage; describe the process for both exposed and unexposed groups separately if applicable]
 NUMBERS: [Expected or actual numbers at each stage — eligible, approached, enrolled for both exposed and unexposed cohorts; if matched cohort, describe matching criteria and ratio]
 
-STROBE Item 9: eligibility criteria and sources of selection must be described for exposed and unexposed groups.`
+STROBE Item 6: eligibility criteria and sources of selection must be described for exposed and unexposed groups.`
       const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) })
       const json = await res.json()
       parseDraft(json.feedback)
@@ -138,7 +138,7 @@ ${data.recruitment}
 NUMBERS:
 ${data.numbers}
 
-Verify against STROBE 2007 Item 9 criteria:
+Verify against STROBE 2007 Item 6 criteria:
 1. Are eligibility criteria clearly defined for both exposed and unexposed groups?
 2. Is the source population described with enough detail to assess representativeness?
 3. Is the recruitment method described separately for exposed and unexposed groups where relevant?
@@ -197,7 +197,7 @@ VERDICT: NEEDS WORK`
           <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 3 of {totalSteps}</p>
           <h1 className="text-2xl font-bold mb-1">Participants — Eligibility, Source &amp; Recruitment</h1>
           <p className="text-gray-400 text-sm">
-            STROBE 2007 Item 9 requires eligibility criteria and sources of selection
+            STROBE 2007 Item 6 requires eligibility criteria and sources of selection
             to be described for both exposed and unexposed groups. Claude has drafted
             a description from your PECO framework and study design.
             Edit any field, optionally request review and complete when ready.

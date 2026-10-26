@@ -76,7 +76,7 @@ SETTING: [Describe the setting in detail — country, healthcare system, type of
 DATA_SOURCES: [List all data sources — electronic health records, disease registries, biobanks, administrative databases, prospective data collection forms; describe the reliability of each source]
 STUDY_PERIOD: [Dates of data collection or follow-up — recruitment start and end, follow-up duration, total study period; justify why this period is sufficient to observe the outcome]
 
-STROBE Item 8: study design, setting, and dates must be clearly described.`
+STROBE Items 4, 5 & 8: study design, setting, dates, and data sources must be clearly described.`
       const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) })
       const json = await res.json()
       parseDraft(json.feedback)
@@ -140,7 +140,7 @@ ${data.studyPeriod}
 
 SCOPE — assess the STUDY DESIGN, SETTING, high-level DATA SOURCES and STUDY PERIOD, plus the design-stage selection-bias features inherent to the design choice (STROBE items 4, 5 and 8). The following are each collected and reviewed in their OWN later step, so do NOT require their full specification here and do NOT withhold approval for their absence (note in at most one line that they are set in their step, if relevant): the exposure operational definition, measurement and habitual-use thresholds (exposure step); the outcome definitions, composite specification and ascertainment (outcomes step); the confounder list and over-adjustment check (confounders step); data-source validity/completeness figures and diagnostic code lists (data-sources step); and the statistical analysis plan — missing-data handling, competing-risk method, estimand (intention-to-treat vs per-protocol) and the power/precision calculation (statistical-methods step). DO assess whether the design choice itself is coherent and correctly characterised (for example prospective vs retrospective labelling, prevalent-user vs new-user, the comparator, and time zero) and whether the biases inherent to that choice are correctly identified and matched to an appropriate method. A design description that appropriately defers the detailed specifications above to a later step is NOT a deficiency here.
 
-Verify against STROBE 2007 Item 8 criteria:
+Verify against STROBE 2007 Items 4, 5 & 8 criteria:
 1. Is the cohort design (prospective vs retrospective) clearly stated and justified?
 2. Is the setting described in enough detail for replication — country, facility type, population served?
 3. Are data sources described with sufficient detail about reliability and completeness?
@@ -199,7 +199,7 @@ VERDICT: NEEDS WORK`
           <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 2 of {totalSteps}</p>
           <h1 className="text-2xl font-bold mb-1">Study Design &amp; Setting</h1>
           <p className="text-gray-400 text-sm">
-            STROBE 2007 Item 8 requires the study design, setting, and dates to be
+            STROBE 2007 Items 4, 5 &amp; 8 require the study design, setting, dates, and data sources to be
             clearly stated. Claude has drafted a description from your research question.
             Edit any field, optionally request review and complete when ready.
           </p>

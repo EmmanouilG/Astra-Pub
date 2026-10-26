@@ -77,7 +77,7 @@ MEASUREMENT: [How the exposure is measured — self-report questionnaire, clinic
 CATEGORIES: [How the exposure is categorised — binary (exposed/unexposed), ordinal (low/medium/high dose), continuous; define the cut-points and their justification if categorical]
 MISCLASSIFICATION: [Assessment of potential exposure misclassification — direction (differential or non-differential), likely magnitude, and how it will be addressed in the analysis or sensitivity analysis]
 
-STROBE Item 10: clearly define all variables and describe measurement methods for the exposure.`
+STROBE Items 7 & 8: clearly define all variables and describe measurement methods for the exposure.`
       const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) })
       const json = await res.json()
       parseDraft(json.feedback)
@@ -139,7 +139,7 @@ ${data.categories}
 MISCLASSIFICATION ASSESSMENT:
 ${data.misclassification}
 
-Verify against STROBE 2007 Item 10 criteria:
+Verify against STROBE 2007 Items 7 & 8 criteria:
 1. Is the exposure operationally defined with enough precision to apply consistently across all participants?
 2. Is the measurement method described with validity and reliability information?
 3. Are exposure categories clearly defined with justified cut-points?
@@ -198,7 +198,7 @@ VERDICT: NEEDS WORK`
           <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 4 of {totalSteps}</p>
           <h1 className="text-2xl font-bold mb-1">Exposure Definition &amp; Measurement</h1>
           <p className="text-gray-400 text-sm">
-            STROBE 2007 Item 10 requires a precise operational definition of the exposure
+            STROBE 2007 Items 7 &amp; 8 require a precise operational definition of the exposure
             and a full description of how it is measured. Claude has drafted a plan from
             your PECO framework and data sources. Edit any field, optionally request review
             and complete when ready.

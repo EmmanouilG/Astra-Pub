@@ -154,7 +154,7 @@ const TOOL_MAP = {
 
   // ── Cohort-specific steps ───────────────────────────────────────────
   '/cohort-design': {
-    phase: 'Study Design & Setting (STROBE Item 8)',
+    phase: 'Study Design & Setting (STROBE Items 4, 5 & 8)',
     tools: [
       'REDCap', 'NHS Digital', 'CPRD (Clinical Practice Research Datalink)',
       'SAIL Databank', 'UK Biobank', 'STROBE 2007 checklist',
@@ -162,7 +162,7 @@ const TOOL_MAP = {
     ],
   },
   '/cohort-participants': {
-    phase: 'Participant Recruitment (STROBE Item 9)',
+    phase: 'Participant Recruitment (STROBE Item 6)',
     tools: [
       'REDCap', 'Disease Registries', 'GP Practice Lists', 'UK Biobank',
       'Hospital Episode Statistics (HES)', 'Clinical Study Tracker',
@@ -170,7 +170,7 @@ const TOOL_MAP = {
     ],
   },
   '/cohort-exposure': {
-    phase: 'Exposure Measurement (STROBE Item 10)',
+    phase: 'Exposure Measurement (STROBE Items 7 & 8)',
     tools: [
       'REDCap', 'Wearables / Sensors', 'UK Biobank Accelerometery',
       'Prescription Databases', 'Biobanks', 'CPRD Aurum',
@@ -178,7 +178,7 @@ const TOOL_MAP = {
     ],
   },
   '/cohort-outcomes': {
-    phase: 'Outcome Ascertainment (STROBE Item 10)',
+    phase: 'Outcome Ascertainment (STROBE Items 7 & 8)',
     tools: [
       'NHS Digital Linkage', 'ONS Death Registers', 'Disease Registries',
       'REDCap', 'ICD-10 coding', 'OPCS-4 (procedures)', 'CPRD Read Codes',
@@ -186,7 +186,7 @@ const TOOL_MAP = {
     ],
   },
   '/cohort-confounders': {
-    phase: 'Confounder Control (STROBE Items 16 & 19)',
+    phase: 'Confounder Control (STROBE Items 12 & 19)',
     tools: [
       'R (tableone)', 'Stata', 'DAGitty (causal diagrams)', 'R (MatchIt)',
       'R (PSweight — propensity scoring)', 'R (cobalt — covariate balance)',
