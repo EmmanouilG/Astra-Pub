@@ -62,7 +62,7 @@ export default function RctSamplesizePage() {
       const s = summary ? JSON.parse(summary) : {}
       const pico = r?.data?.pico || {}
       const outcomes = r?.data?.rctOutcomes || {}
-      const prompt = `You are a clinical trial statistician and methodology expert following CONSORT 2010.
+      const prompt = `You are a clinical trial statistician and methodology expert following SPIRIT 2013.
 Draft a sample size and power calculation for an RCT based on the following:
 
 Research Title: ${s.title || 'Unknown'}
@@ -122,7 +122,7 @@ Be specific. The effect size must be clinically justified, not just statisticall
     try {
       const summary = sessionStorage.getItem('final_summary')
       const s = summary ? JSON.parse(summary) : {}
-      const prompt = `You are a strict clinical trial statistician following CONSORT 2010.
+      const prompt = `You are a strict clinical trial statistician following SPIRIT 2013.
 Verify this sample size and power calculation for an RCT.
 
 Research Title: ${s.title || 'Unknown'}
@@ -145,7 +145,7 @@ ${data.attrition}
 SOFTWARE / FORMULA:
 ${data.software}
 
-Verify against CONSORT 2010 Item 7 criteria:
+Verify against SPIRIT 2013 Item 14 criteria:
 1. Is the assumed effect size clinically justified (not just statistically convenient)?
 2. Are the alpha level and power standard and appropriate (alpha ≤ 0.05, power ≥ 80%)?
 3. Is the sample size calculation shown clearly with all inputs?
@@ -182,7 +182,7 @@ VERDICT: NEEDS WORK`
     APPROVED: {
       border: 'border-green-700', bg: 'bg-green-950/40', badge: 'bg-green-800 text-green-200',
       icon: '✓', title: 'Review Passed',
-      message: 'Claude found no issues. Your power calculation meets CONSORT 2010 standards.',
+      message: 'Claude found no issues. Your power calculation meets SPIRIT 2013 standards.',
     },
     'NEEDS WORK': {
       border: 'border-yellow-700', bg: 'bg-yellow-950/40', badge: 'bg-yellow-800 text-yellow-200',
@@ -204,7 +204,7 @@ VERDICT: NEEDS WORK`
           <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 6 of {totalSteps}</p>
           <h1 className="text-2xl font-bold mb-1">Sample Size &amp; Power Calculation</h1>
           <p className="text-gray-400 text-sm">
-            CONSORT 2010 Item 7 requires a pre-specified power calculation with a clinically
+            SPIRIT 2013 Item 14 requires a pre-specified power calculation with a clinically
             justified effect size. Claude has drafted a calculation from your primary outcome.
             Edit any field, optionally request review and complete when ready.
           </p>

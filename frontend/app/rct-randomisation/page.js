@@ -62,7 +62,7 @@ export default function RctRandomisationPage() {
       const s = summary ? JSON.parse(summary) : {}
       const pico = r?.data?.pico || {}
       const eligibility = r?.data?.rctEligibility || {}
-      const prompt = `You are a clinical trial methodology expert following CONSORT 2010.
+      const prompt = `You are a clinical trial methodology expert following SPIRIT 2013.
 Draft a randomisation plan for an RCT based on the following:
 
 Research Title: ${s.title || 'Unknown'}
@@ -77,7 +77,7 @@ ALLOCATION_RATIO: [Ratio of participants assigned to each arm — e.g. 1:1, 2:1;
 STRATIFICATION: [Stratification factors if used — e.g. age, site, disease severity; or state 'No stratification' with justification]
 CONCEALMENT: [Allocation concealment mechanism — e.g. central telephone randomisation, IVRS, sequentially numbered opaque sealed envelopes (SNOSE); describe how concealment is maintained until the moment of assignment]
 
-CONSORT Items 8a, 8b, 9: sequence generation, allocation ratio, and concealment must each be described separately and in sufficient detail for replication.`
+SPIRIT 2013 Items 16a and 16b: sequence generation (with allocation ratio and any blocking) and the allocation-concealment mechanism must each be described separately and in sufficient detail for replication.`
       const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) })
       const json = await res.json()
       parseDraft(json.feedback)
@@ -120,7 +120,7 @@ CONSORT Items 8a, 8b, 9: sequence generation, allocation ratio, and concealment 
     try {
       const summary = sessionStorage.getItem('final_summary')
       const s = summary ? JSON.parse(summary) : {}
-      const prompt = `You are a strict clinical trial methodology expert following CONSORT 2010.
+      const prompt = `You are a strict clinical trial methodology expert following SPIRIT 2013.
 Verify this randomisation plan for an RCT.
 
 Research Title: ${s.title || 'Unknown'}
@@ -137,7 +137,7 @@ ${data.stratification}
 ALLOCATION CONCEALMENT:
 ${data.concealment}
 
-Verify against CONSORT 2010 Items 8a, 8b, and 9:
+Verify against SPIRIT 2013 Items 16a and 16b:
 1. Is the sequence generation method truly random and unpredictable?
 2. Is the allocation ratio clearly stated with any blocking details?
 3. If stratification is used, are the factors clinically justified and not excessive?
@@ -174,7 +174,7 @@ VERDICT: NEEDS WORK`
     APPROVED: {
       border: 'border-green-700', bg: 'bg-green-950/40', badge: 'bg-green-800 text-green-200',
       icon: '✓', title: 'Review Passed',
-      message: 'Claude found no issues. Your randomisation plan meets CONSORT 2010 standards.',
+      message: 'Claude found no issues. Your randomisation plan meets SPIRIT 2013 standards.',
     },
     'NEEDS WORK': {
       border: 'border-yellow-700', bg: 'bg-yellow-950/40', badge: 'bg-yellow-800 text-yellow-200',
@@ -196,7 +196,7 @@ VERDICT: NEEDS WORK`
           <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Steps 7 &amp; 8 of {totalSteps}</p>
           <h1 className="text-2xl font-bold mb-1">Randomisation — Sequence Generation &amp; Allocation Concealment</h1>
           <p className="text-gray-400 text-sm">
-            CONSORT 2010 Items 8a, 8b, and 9 cover sequence generation, allocation ratio,
+            SPIRIT 2013 Items 16a and 16b cover sequence generation, allocation ratio,
             and concealment as three distinct requirements. Completing this page marks
             both steps 7 and 8. Claude has drafted a plan from your trial details.
             Edit any field, optionally request review and complete when ready.

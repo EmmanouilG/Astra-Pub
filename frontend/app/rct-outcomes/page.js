@@ -61,7 +61,7 @@ export default function RctOutcomesPage() {
       const summary = sessionStorage.getItem('final_summary')
       const s = summary ? JSON.parse(summary) : {}
       const pico = r?.data?.pico || {}
-      const prompt = `You are a clinical trial methodology expert following CONSORT 2010.
+      const prompt = `You are a clinical trial methodology expert following SPIRIT 2013.
 Draft outcome definitions for an RCT based on the following:
 
 Research Title: ${s.title || 'Unknown'}
@@ -119,7 +119,7 @@ Be specific. Each outcome must be pre-specified and measurable without ambiguity
     try {
       const summary = sessionStorage.getItem('final_summary')
       const s = summary ? JSON.parse(summary) : {}
-      const prompt = `You are a strict clinical trial methodology expert following CONSORT 2010.
+      const prompt = `You are a strict clinical trial methodology expert following SPIRIT 2013.
 Verify these outcome definitions for an RCT.
 
 Research Title: ${s.title || 'Unknown'}
@@ -136,7 +136,7 @@ ${data.tools}
 ASSESSMENT TIMEPOINTS:
 ${data.timepoints}
 
-Verify against CONSORT 2010 Items 6a and 6b:
+Verify against SPIRIT 2013 Item 12:
 1. Is there exactly one pre-specified primary outcome? Is it clinically meaningful and measurable?
 2. Are secondary outcomes clearly listed and distinct from the primary?
 3. Are measurement tools validated and appropriate for the outcomes?
@@ -173,7 +173,7 @@ VERDICT: NEEDS WORK`
     APPROVED: {
       border: 'border-green-700', bg: 'bg-green-950/40', badge: 'bg-green-800 text-green-200',
       icon: '✓', title: 'Review Passed',
-      message: 'Claude found no issues. Your outcomes meet CONSORT 2010 standards.',
+      message: 'Claude found no issues. Your outcomes meet SPIRIT 2013 standards.',
     },
     'NEEDS WORK': {
       border: 'border-yellow-700', bg: 'bg-yellow-950/40', badge: 'bg-yellow-800 text-yellow-200',
@@ -195,7 +195,7 @@ VERDICT: NEEDS WORK`
           <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 5 of {totalSteps}</p>
           <h1 className="text-2xl font-bold mb-1">Outcomes — Primary &amp; Secondary with Measurement Tools</h1>
           <p className="text-gray-400 text-sm">
-            CONSORT 2010 Items 6a–6b require all outcomes to be pre-specified with validated
+            SPIRIT 2013 Item 12 requires all outcomes to be pre-specified with validated
             measurement tools and assessment timepoints. Claude has drafted outcomes from your PICO O.
             Edit any field, optionally request review and complete when ready.
           </p>

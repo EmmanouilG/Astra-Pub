@@ -61,7 +61,7 @@ export default function RctEligibilityPage() {
       const summary = sessionStorage.getItem('final_summary')
       const s = summary ? JSON.parse(summary) : {}
       const pico = r?.data?.pico || {}
-      const prompt = `You are a clinical trial methodology expert following CONSORT 2010.
+      const prompt = `You are a clinical trial methodology expert following SPIRIT 2013.
 Draft participant eligibility criteria for an RCT based on the following:
 
 Research Title: ${s.title || 'Unknown'}
@@ -120,7 +120,7 @@ Be specific and operationalizable. Each criterion should be clear enough for any
     try {
       const summary = sessionStorage.getItem('final_summary')
       const s = summary ? JSON.parse(summary) : {}
-      const prompt = `You are a strict clinical trial methodology expert following CONSORT 2010.
+      const prompt = `You are a strict clinical trial methodology expert following SPIRIT 2013.
 Verify these participant eligibility criteria for an RCT.
 
 Research Title: ${s.title || 'Unknown'}
@@ -137,7 +137,7 @@ ${data.setting}
 JUSTIFICATION:
 ${data.justification}
 
-Verify against CONSORT 2010 Item 4 criteria:
+Verify against SPIRIT 2013 Item 10 criteria:
 1. Are inclusion criteria specific and operationalizable without ambiguity?
 2. Are exclusion criteria clinically justified (not redundant with inclusions)?
 3. Is the setting described with enough detail for replication?
@@ -174,7 +174,7 @@ VERDICT: NEEDS WORK`
     APPROVED: {
       border: 'border-green-700', bg: 'bg-green-950/40', badge: 'bg-green-800 text-green-200',
       icon: '✓', title: 'Review Passed',
-      message: 'Claude found no issues. Your eligibility criteria meet CONSORT 2010 standards. You may complete the step or continue refining.',
+      message: 'Claude found no issues. Your eligibility criteria meet SPIRIT 2013 standards. You may complete the step or continue refining.',
     },
     'NEEDS WORK': {
       border: 'border-yellow-700', bg: 'bg-yellow-950/40', badge: 'bg-yellow-800 text-yellow-200',
@@ -196,7 +196,7 @@ VERDICT: NEEDS WORK`
           <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 3 of {totalSteps}</p>
           <h1 className="text-2xl font-bold mb-1">Participant Eligibility Criteria</h1>
           <p className="text-gray-400 text-sm">
-            CONSORT 2010 Item 4 requires explicit inclusion and exclusion criteria defining
+            SPIRIT 2013 Item 10 requires explicit inclusion and exclusion criteria defining
             who is eligible to participate. Claude has drafted criteria from your PICO.
             Edit any field, optionally request review and complete when ready.
           </p>

@@ -534,7 +534,7 @@ export const RCT_STEPS = [
     page: '/registration',
     pageStatus: 'exists',
     reviewFocus:
-      'Trial registered in a WHO-approved registry before enrolment begins (CONSORT requirement); registration number recorded; protocol publicly accessible.',
+      'Trial registered in a WHO-approved registry before enrolment begins (SPIRIT 2013 Item 2 requirement); registration number recorded; protocol publicly accessible.',
   },
   {
     number: 3,
@@ -552,7 +552,7 @@ export const RCT_STEPS = [
     page: '/rct-interventions',
     pageStatus: 'exists',
     reviewFocus:
-      'Each intervention described with sufficient detail for replication (CONSORT Item 5); control/comparator described; procedures for each arm documented; fidelity monitoring plan stated.',
+      'Each intervention described with sufficient detail for replication (SPIRIT 2013 Item 11); control/comparator described; procedures for each arm documented; fidelity monitoring plan stated.',
   },
   {
     number: 5,

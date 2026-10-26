@@ -62,7 +62,7 @@ export default function RctBlindingPage() {
       const s = summary ? JSON.parse(summary) : {}
       const pico = r?.data?.pico || {}
       const interventions = r?.data?.rctInterventions || {}
-      const prompt = `You are a clinical trial methodology expert following CONSORT 2010.
+      const prompt = `You are a clinical trial methodology expert following SPIRIT 2013.
 Draft a blinding plan for an RCT based on the following:
 
 Research Title: ${s.title || 'Unknown'}
@@ -77,7 +77,7 @@ METHOD: [How blinding is achieved — identical appearance of active and placebo
 UNBLINDING_PROCEDURE: [When and how unblinding occurs — emergency unblinding criteria, who holds the code, procedure for breaking the blind]
 BIAS_DISCUSSION: [If any role cannot be blinded, state who, why it is not possible for this intervention type, and how the resulting performance/detection bias will be minimised]
 
-CONSORT Item 11: if blinding is not possible, this must be explicitly stated with the reason.`
+SPIRIT 2013 Item 17: if blinding is not possible, this must be explicitly stated with the reason.`
       const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) })
       const json = await res.json()
       parseDraft(json.feedback)
@@ -120,7 +120,7 @@ CONSORT Item 11: if blinding is not possible, this must be explicitly stated wit
     try {
       const summary = sessionStorage.getItem('final_summary')
       const s = summary ? JSON.parse(summary) : {}
-      const prompt = `You are a strict clinical trial methodology expert following CONSORT 2010.
+      const prompt = `You are a strict clinical trial methodology expert following SPIRIT 2013.
 Verify this blinding plan for an RCT.
 
 Research Title: ${s.title || 'Unknown'}
@@ -137,7 +137,7 @@ ${data.unblindingProcedure}
 BIAS DISCUSSION:
 ${data.biasDiscussion}
 
-Verify against CONSORT 2010 Item 11 criteria:
+Verify against SPIRIT 2013 Item 17 criteria:
 1. Is it explicitly stated for each role (participants, care providers, outcome assessors, analysts) whether they are blinded?
 2. Is the blinding method described specifically enough to assess its adequacy?
 3. Is there a clear emergency unblinding procedure with criteria?
@@ -174,7 +174,7 @@ VERDICT: NEEDS WORK`
     APPROVED: {
       border: 'border-green-700', bg: 'bg-green-950/40', badge: 'bg-green-800 text-green-200',
       icon: '✓', title: 'Review Passed',
-      message: 'Claude found no issues. Your blinding plan meets CONSORT 2010 standards.',
+      message: 'Claude found no issues. Your blinding plan meets SPIRIT 2013 standards.',
     },
     'NEEDS WORK': {
       border: 'border-yellow-700', bg: 'bg-yellow-950/40', badge: 'bg-yellow-800 text-yellow-200',
@@ -196,7 +196,7 @@ VERDICT: NEEDS WORK`
           <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 9 of {totalSteps}</p>
           <h1 className="text-2xl font-bold mb-1">Blinding — Who Is Blinded and How</h1>
           <p className="text-gray-400 text-sm">
-            CONSORT 2010 Item 11 requires explicit statement of who is blinded and the
+            SPIRIT 2013 Item 17 requires explicit statement of who is blinded and the
             method used. If blinding is not possible, the reason must be stated and
             bias implications discussed. Claude has drafted a plan from your intervention details.
             Edit any field, optionally request review and complete when ready.

@@ -63,7 +63,7 @@ export default function RctAnalysisPage() {
       const pico = r?.data?.pico || {}
       const outcomes = r?.data?.rctOutcomes || {}
       const samplesize = r?.data?.rctSamplesize || {}
-      const prompt = `You are a clinical trial statistician following CONSORT 2010.
+      const prompt = `You are a clinical trial statistician following SPIRIT 2013.
 Draft a statistical analysis plan for an RCT based on the following:
 
 Research Title: ${s.title || 'Unknown'}
@@ -124,7 +124,7 @@ All analyses must be pre-specified. Post-hoc analyses must be clearly labelled a
     try {
       const summary = sessionStorage.getItem('final_summary')
       const s = summary ? JSON.parse(summary) : {}
-      const prompt = `You are a strict clinical trial statistician following CONSORT 2010.
+      const prompt = `You are a strict clinical trial statistician following SPIRIT 2013.
 Verify this statistical analysis plan for an RCT.
 
 Research Title: ${s.title || 'Unknown'}
@@ -144,7 +144,7 @@ ${data.missingData}
 SUBGROUP ANALYSES:
 ${data.subgroups}
 
-Verify against CONSORT 2010 Item 12 criteria:
+Verify against SPIRIT 2013 Item 20 criteria:
 1. Is the primary statistical method appropriate for the outcome type and study design?
 2. Is ITT clearly defined — are all randomised participants included in the primary analysis?
 3. Is the per-protocol analysis described as a sensitivity analysis (not the primary analysis)?
@@ -181,7 +181,7 @@ VERDICT: NEEDS WORK`
     APPROVED: {
       border: 'border-green-700', bg: 'bg-green-950/40', badge: 'bg-green-800 text-green-200',
       icon: '✓', title: 'Review Passed',
-      message: 'Claude found no issues. Your analysis plan meets CONSORT 2010 standards.',
+      message: 'Claude found no issues. Your analysis plan meets SPIRIT 2013 standards.',
     },
     'NEEDS WORK': {
       border: 'border-yellow-700', bg: 'bg-yellow-950/40', badge: 'bg-yellow-800 text-yellow-200',
@@ -203,7 +203,7 @@ VERDICT: NEEDS WORK`
           <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 10 of {totalSteps}</p>
           <h1 className="text-2xl font-bold mb-1">Statistical Analysis Plan (ITT &amp; Per-Protocol)</h1>
           <p className="text-gray-400 text-sm">
-            CONSORT 2010 Item 12 requires all statistical methods to be pre-specified,
+            SPIRIT 2013 Item 20 requires all statistical methods to be pre-specified,
             including the primary analysis, ITT and per-protocol populations, missing
             data handling, and any subgroup analyses. Claude has drafted a plan from
             your outcomes and sample size. Edit any field, optionally request review
