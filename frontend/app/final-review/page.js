@@ -108,8 +108,8 @@ export default function FinalReviewPage() {
   const submissionFiles = isRCT ? [
     { key: 'manuscript',      label: 'Manuscript',               ext: '.docx', icon: '📄', url: `${API_BASE}/packager/manuscript`,      filename: 'Manuscript.docx',          build: buildPackagePayload },
     { key: 'cover_letter',    label: 'Cover Letter',              ext: '.docx', icon: '✉️', url: `${API_BASE}/packager/cover_letter`,    filename: 'Cover_Letter.docx',        build: buildPackagePayload },
-    { key: 'checklist',       label: 'CONSORT 2010 Checklist',    ext: '.pdf',  icon: '✅', url: `${API_BASE}/packager/checklist`,       filename: 'CONSORT_Checklist.pdf',    build: buildPackagePayload },
-    { key: 'flow_diagram',    label: 'CONSORT Flow Diagram',      ext: '.png',  icon: '📊', url: `${API_BASE}/packager/flow_diagram`,    filename: 'CONSORT_Flow_Diagram.png', build: buildPackagePayload },
+    { key: 'checklist',       label: 'SPIRIT 2013 Checklist',     ext: '.pdf',  icon: '✅', url: `${API_BASE}/packager/checklist`,       filename: 'SPIRIT_Checklist.pdf',     build: buildPackagePayload },
+    { key: 'flow_diagram',    label: 'Participant Flow Diagram',  ext: '.png',  icon: '📊', url: `${API_BASE}/packager/flow_diagram`,    filename: 'Participant_Flow_Diagram.png', build: buildPackagePayload },
   ] : isScoping ? [
     { key: 'manuscript',      label: 'Manuscript',               ext: '.docx', icon: '📄', url: `${API_BASE}/packager/manuscript`,      filename: 'Manuscript.docx',          build: buildPackagePayload },
     { key: 'cover_letter',    label: 'Cover Letter',              ext: '.docx', icon: '✉️', url: `${API_BASE}/packager/cover_letter`,    filename: 'Cover_Letter.docx',        build: buildPackagePayload },
@@ -258,7 +258,7 @@ export default function FinalReviewPage() {
             {(isRCT ? [
               'Consistency across all steps — does the protocol tell a coherent story?',
               'PICO/trial objectives match the eligibility criteria, interventions, and outcomes',
-              'Sample size calculation is consistent with the planned CONSORT flow diagram',
+              'Sample size calculation is consistent with the planned participant flow diagram',
               'Randomisation and allocation concealment are consistent with the blinding plan',
               'Statistical analysis plan matches the defined outcomes',
               'No contradictions between steps',

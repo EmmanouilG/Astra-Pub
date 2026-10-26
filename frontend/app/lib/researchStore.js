@@ -33,7 +33,7 @@ export const NO_REGISTRY_TYPES = [
 
 // ── Research types that use a CLINICAL TRIAL registry ─────────
 // These are primary studies, not evidence syntheses — PROSPERO/OSF/
-// INPLASY do not apply. CONSORT 2010 Item 23 requires prospective
+// INPLASY do not apply. SPIRIT 2013 Item 2 (and CONSORT Item 23) require prospective
 // registration in a WHO-recognised trial registry (ClinicalTrials.gov,
 // WHO ICTRP, ISRCTN, EU-CTR, etc.) before enrolment begins.
 export const CLINICAL_TRIAL_REGISTRY_TYPES = [
@@ -332,7 +332,7 @@ function _finalReviewReplacer(key, value) {
 
 export function buildFinalReviewPrompt(research) {
   if (research.researchTypeKey === 'RCT') {
-    return `You are a strict RCT reporting methodology expert following CONSORT 2010.
+    return `You are a strict RCT reporting methodology expert following SPIRIT 2013 (the protocol reporting standard).
 You are conducting a FINAL review of a complete RCT protocol pipeline.
 
 Research Title: ${research.title}
@@ -345,18 +345,18 @@ ${JSON.stringify(research.data, _finalReviewReplacer, 2)}
 IMPORTANT CONTEXT: This trial has not been conducted yet — steps 1-10 are
 protocol design (PICO, eligibility, interventions, outcomes, sample size,
 randomisation, blinding, analysis plan) and steps 11-13 assemble the
-CONSORT-structured reporting artifacts for that protocol. The Step 11 flow
+SPIRIT-structured protocol reporting artifacts for that protocol. The Step 11 flow
 diagram numbers are a PLANNED/TARGET participant flow, not actual trial
 results — do not penalise it for being "planned" rather than "actual".
 
 Your task:
 1. Check consistency across ALL steps — do they tell a coherent trial protocol?
 2. Check the PICO/trial objectives (Step 1) match the eligibility criteria (Step 3), interventions (Step 4), and outcomes (Step 5).
-3. Check the sample size calculation (Step 6) is consistent with the planned CONSORT flow diagram (Step 11) — does the target randomised total match?
+3. Check the sample size calculation (Step 6) is consistent with the planned participant flow diagram (Step 11) — does the target randomised total match?
 4. Check the randomisation and allocation concealment (Steps 7-8) are consistent with the blinding plan (Step 9).
 5. Check the statistical analysis plan (Step 10) matches the outcomes defined in Step 5.
 6. Check for any contradictions between steps.
-7. List any CONSORT 2010 items still not addressed.
+7. List any SPIRIT 2013 items still not addressed.
 8. Check all limitations are properly disclosed.
 
 End with exactly one of:

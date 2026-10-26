@@ -51,7 +51,7 @@ SHORT_LABEL_BY_TYPE = {
     "META_ANALYSIS":     "PRISMA",
     "SCOPING_REVIEW":    "PRISMA-ScR",
     "UMBRELLA_REVIEW":   "PRIOR",
-    "RCT":               "CONSORT",
+    "RCT":               "SPIRIT",
     "COHORT_STUDY":      "STROBE",
 }
 

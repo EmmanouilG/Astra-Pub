@@ -513,7 +513,7 @@ export const UMBRELLA_REVIEW_STEPS = [
 ]
 
 // ============================================================
-// 5. RCT PROTOCOL — CONSORT 2010 (13 steps)
+// 5. RCT PROTOCOL — SPIRIT 2013 (13 steps)
 // Note: This is a prospective TRIAL DESIGN, not a literature review.
 // No database search or screening steps — different workflow entirely.
 // ============================================================
@@ -611,20 +611,20 @@ export const RCT_STEPS = [
   {
     number: 11,
     key: 'flow_diagram',
-    label: 'Generate CONSORT flow diagram',
+    label: 'Generate planned participant-flow diagram',
     page: '/reporting',
     pageStatus: 'partial',
     reviewFocus:
-      'CONSORT flow diagram shows: enrolled, allocated, follow-up, analysed for each arm; all dropout and exclusion counts present; mathematically consistent across arms.',
+      'Planned participant-flow diagram shows: enrolled, allocated, follow-up, analysed for each arm (planned/target numbers for a protocol); all dropout and exclusion counts present; mathematically consistent across arms.',
   },
   {
     number: 12,
     key: 'manuscript',
-    label: 'Write manuscript (25-item CONSORT checklist)',
+    label: 'Write manuscript (SPIRIT 2013 33-item checklist)',
     page: '/reporting',
     pageStatus: 'shared',
     reviewFocus:
-      'All 25 CONSORT 2010 items addressed; trial registration number included in abstract; CONSORT checklist completed with page numbers; harms reporting included.',
+      'SPIRIT 2013 protocol items addressed as appropriate for a protocol; trial registration number or a clear statement of intent to register included; SPIRIT checklist completed; harms monitoring and data-monitoring plans described.',
   },
   {
     number: 13,
@@ -633,7 +633,7 @@ export const RCT_STEPS = [
     page: '/packager',
     pageStatus: 'partial',
     reviewFocus:
-      'Package complete: manuscript, CONSORT flow diagram, cover letter, CONSORT checklist, statistical analysis plan, ethics approval documentation — submission-ready.',
+      'Package complete: manuscript, planned participant-flow diagram, cover letter, SPIRIT 2013 checklist, statistical analysis plan, ethics approval plan — submission-ready.',
   },
 ]
 
@@ -783,7 +783,7 @@ export const RESEARCH_TYPE_REGISTRY = {
   },
   RCT: {
     label: 'RCT Protocol',
-    checklist: 'CONSORT 2010',
+    checklist: 'SPIRIT 2013',
     steps: RCT_STEPS,
     hasFinalReview: true,
   },

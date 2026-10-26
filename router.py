@@ -195,9 +195,9 @@ RESEARCH_TYPES = {
     "5": {
         "id":        "RCT",
         "label":     "Randomized Controlled Trial (RCT)",
-        "checklist": "CONSORT 2010",
+        "checklist": "SPIRIT 2013",
         "playbook": {
-            "checklist": "CONSORT 2010",
+            "checklist": "SPIRIT 2013",
             "sections": [
                 "Title",
                 "Abstract",
@@ -211,7 +211,7 @@ RESEARCH_TYPES = {
                 "Randomization — Allocation Concealment",
                 "Blinding",
                 "Statistical Methods",
-                "Results — Participant Flow (CONSORT diagram)",
+                "Results — Participant Flow (planned participant-flow diagram)",
                 "Results — Baseline Data",
                 "Results — Outcomes",
                 "Results — Adverse Events",
@@ -228,8 +228,8 @@ RESEARCH_TYPES = {
                 "Collect outcome data at defined timepoints",
                 "Record all adverse events",
                 "Analyse using ANCOVA adjusting for baseline",
-                "Generate CONSORT participant flow diagram",
-                "Write manuscript following CONSORT 2010 checklist"
+                "Generate planned participant flow diagram",
+                "Write manuscript following SPIRIT 2013 checklist"
             ]
         }
     },

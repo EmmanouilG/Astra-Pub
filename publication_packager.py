@@ -391,7 +391,7 @@ The database searches identified [PLACEHOLDER] records. After duplicate removal,
 
 ### Participant Flow
 
-*[Insert CONSORT flow diagram here]*
+*[Insert participant flow diagram here]*
 
 ### Baseline Characteristics
 
@@ -585,7 +585,7 @@ def generate_flow_diagram_data(playbook: Dict, screening: Dict) -> Dict:
 
     elif research_type == "RCT":
         return {
-            "type":     "CONSORT",
+            "type":     "Participant",
             "standard": checklist,
             "stages": [
                 {

@@ -58,7 +58,7 @@ export default function Packager() {
   const [isRCT, setIsRCT] = useState(false)
   const [researchTypeKey, setResearchTypeKey] = useState('SYSTEMATIC_REVIEW')
   const [flowNumbers, setFlowNumbers] = useState({ identified: 0, identified_databases: 0, identified_registers: 0, duplicates_removed: 0, screened: 0, excluded_title: 0, full_text: 0, excluded_fulltext: 0, included: 0 })
-  // RCT — planned/target CONSORT flow, carried over from the reporting step
+  // RCT — planned/target participant flow, carried over from the reporting step
   const [rctFlowNumbers, setRctFlowNumbers] = useState({
     assessedEligibility: 0, excludedPreRandomisation: 0, randomised: 0,
     allocatedIntervention: 0, allocatedComparator: 0,
@@ -76,12 +76,12 @@ export default function Packager() {
   const isScoping = researchTypeKey === 'SCOPING_REVIEW'
   const isCohort = researchTypeKey === 'COHORT_STUDY'
   const isMeta = researchTypeKey === 'META_ANALYSIS'
-  const checklistName = isUmbrella ? 'PRIOR 2022' : isScoping ? 'PRISMA-ScR 2018' : isRCT ? 'CONSORT 2010' : isCohort ? 'STROBE 2007' : isMeta ? 'PRISMA 2020 + MOOSE' : 'PRISMA 2020'
+  const checklistName = isUmbrella ? 'PRIOR 2022' : isScoping ? 'PRISMA-ScR 2018' : isRCT ? 'SPIRIT 2013' : isCohort ? 'STROBE 2007' : isMeta ? 'PRISMA 2020 + MOOSE' : 'PRISMA 2020'
   // Flow diagram stays PRISMA for a Meta-Analysis, so the short label (used for
   // the flow-diagram heading/filename) remains 'PRISMA'; the checklist total
   // below is the combined PRISMA 27 + MOOSE 34 = 61.
-  const checklistShortLabel = isUmbrella ? 'PRIOR' : isScoping ? 'PRISMA-ScR' : isRCT ? 'CONSORT' : isCohort ? 'STROBE' : 'PRISMA'
-  const checklistTotal = isRCT ? 25 : isScoping ? 22 : isCohort ? 22 : isMeta ? 61 : 27
+  const checklistShortLabel = isUmbrella ? 'PRIOR' : isScoping ? 'PRISMA-ScR' : isRCT ? 'SPIRIT' : isCohort ? 'STROBE' : 'PRISMA'
+  const checklistTotal = isRCT ? 33 : isScoping ? 22 : isCohort ? 22 : isMeta ? 61 : 27
   const [coverLetter, setCoverLetter]     = useState('')
   const [targetJournal, setTargetJournal] = useState('')
   const [authorChecklist, setAuthorChecklist] = useState([])
@@ -277,7 +277,7 @@ export default function Packager() {
   const updateUserNotes     = (v) => { recordEdit('user_notes', userNotes, v); setUserNotes(v) }
 
   // Note: flow_diagram here always means the SR/PRISMA shape and
-  // rct_flow_diagram always means the RCT/CONSORT shape — this object is
+  // rct_flow_diagram always means the RCT participant-flow shape — this object is
   // also what gets cached to localStorage (loadData() restores flow_diagram
   // into flowNumbers unconditionally), so its keys must stay fixed-meaning.
   // The download payload picks the correct one via research_type instead —
@@ -298,7 +298,7 @@ export default function Packager() {
     return Math.abs(afterScreen - flowNumbers.full_text) <= 1 && Math.abs(flowNumbers.full_text - flowNumbers.excluded_fulltext - flowNumbers.included) <= 1
   }
 
-  // RCT — planned/target CONSORT flow consistency (mirrors the reporting step's check)
+  // RCT — planned/target participant-flow consistency (mirrors the reporting step's check)
   const rctFlowConsistent = () => {
     const afterExclusion = rctFlowNumbers.assessedEligibility - rctFlowNumbers.excludedPreRandomisation
     const allocatedTotal  = rctFlowNumbers.allocatedIntervention + rctFlowNumbers.allocatedComparator
@@ -319,7 +319,7 @@ export default function Packager() {
   const downloadFile = async (endpoint, filename) => {
     try {
       // The backend expects flow_diagram in whichever shape research_type
-      // says to render (CONSORT for RCT, PRISMA otherwise) — buildCurrentData()
+      // says to render (RCT participant-flow for RCT, PRISMA otherwise) — buildCurrentData()
       // keeps flow_diagram/rct_flow_diagram as fixed-meaning cache keys, so
       // override just for this request.
       const payload = { ...buildCurrentData(), flow_diagram: isRCT ? rctFlowNumbers : isCohort ? cohortFlowNumbers : flowNumbers }
@@ -334,7 +334,7 @@ export default function Packager() {
     setReviewing(true); saveEdits()
     const id = sessionStorage.getItem('active_research_id'); const r = id ? getResearch(id) : null
     const sectionKeys = Object.keys(sections)
-    const prompt = isRCT ? `You are a strict RCT reporting methodology expert following CONSORT 2010.
+    const prompt = isRCT ? `You are a strict RCT reporting methodology expert following SPIRIT 2013 (the protocol reporting standard).
 Reviewing Step ${lastStepNumber} (Publication Packager) — assembling the final submission package for an RCT PROTOCOL.
 
 Research Title: ${r?.title || 'Unknown'}
@@ -345,7 +345,7 @@ IMPORTANT CONTEXT: This trial has not been conducted — the flow numbers below 
 PLANNED/TARGET participant flow (a normal artifact for a protocol submission), not
 actual results. Do not penalise it for being "planned" rather than "actual".
 
-Planned CONSORT Flow:
+Planned participant flow:
 - Planned to be assessed for eligibility: ${rctFlowNumbers.assessedEligibility}
 - Planned exclusions before randomisation: ${rctFlowNumbers.excludedPreRandomisation}
 - Planned to be randomised: ${rctFlowNumbers.randomised}
@@ -358,10 +358,10 @@ Planned CONSORT Flow:
 
 Cover Letter: ${coverLetter}
 Funding statement: ${r?.data?.reporting?.fundingStatement || 'Not provided'}
-Author Checklist Items: ${authorChecklist.length} (CONSORT 2010 requires 25)
+Author Checklist Items: ${authorChecklist.length} (SPIRIT 2013 requires 33)
 User Edits: ${userEdits.length}
 
-Review: Are all required manuscript sections present? Is the planned CONSORT flow arithmetically consistent? Is the cover letter professional? Is the checklist sufficient (25 items)? Any issues that would cause desk rejection at a Q1 journal (e.g. Trials, BMC)?
+Review: Are all required manuscript sections present? Is the planned participant flow arithmetically consistent? Is the cover letter professional? Is the checklist sufficient (33 items)? Any issues that would cause desk rejection at a Q1 journal (e.g. Trials, BMC)?
 
 End with exactly one of:
 VERDICT: APPROVED
@@ -424,7 +424,7 @@ VERDICT: NEEDS WORK`
     try {
       const res = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) })
       const data = await res.json()
-      const result = { stepNumber: lastStepNumber, stepLabel: isRCT ? 'Publication Packager (CONSORT)' : isUmbrella ? 'Publication Packager (PRIOR)' : isScoping ? 'Publication Packager (PRISMA-ScR)' : isCohort ? 'Publication Packager (STROBE)' : 'Publication Packager', verdict: data.verdict, feedback: data.feedback, userEdits: userEdits.length, timestamp: Date.now() }
+      const result = { stepNumber: lastStepNumber, stepLabel: isRCT ? 'Publication Packager (SPIRIT 2013)' : isUmbrella ? 'Publication Packager (PRIOR)' : isScoping ? 'Publication Packager (PRISMA-ScR)' : isCohort ? 'Publication Packager (STROBE)' : 'Publication Packager', verdict: data.verdict, feedback: data.feedback, userEdits: userEdits.length, timestamp: Date.now() }
       setReviewResult(result); if (id) saveStepReview(id, lastStepNumber, result)
     } catch { setReviewResult({ verdict: 'ERROR', feedback: 'Could not connect to API.', timestamp: Date.now() }) }
     setReviewing(false)
@@ -477,7 +477,7 @@ VERDICT: NEEDS WORK`
 
         {activeTab === 'flow diagram' && isRCT && (
           <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-5">
-            <div><h2 className="text-sm font-medium text-white mb-1">CONSORT 2010 Flow Diagram</h2><p className="text-gray-500 text-xs">Planned/target numbers, carried from Step 11 — the trial hasn't been conducted yet. Must be mathematically consistent.</p></div>
+            <div><h2 className="text-sm font-medium text-white mb-1">Planned Participant Flow Diagram</h2><p className="text-gray-500 text-xs">Planned/target numbers, carried from Step 11 — the trial hasn't been conducted yet. Must be mathematically consistent.</p></div>
             <div className="space-y-3 border-b border-gray-800 pb-4">
               <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Enrollment</p>
               <FlowNumber label="Planned to be assessed for eligibility" value={rctFlowNumbers.assessedEligibility} onChange={v => updateRctFlowNumber('assessedEligibility', v)} />
@@ -612,7 +612,7 @@ VERDICT: NEEDS WORK`
             {[
               { key: 'manuscriptReviewed', label: `I have reviewed all ${sectionKeys.length} manuscript sections and they accurately represent my research` },
               { key: 'flowAccurate',       label: isRCT
-                  ? 'The planned CONSORT flow diagram numbers are accurate and consistent with my Step 6 sample size'
+                  ? 'The planned participant flow diagram numbers are accurate and consistent with my Step 6 sample size'
                   : isCohort
                   ? 'The STROBE flow diagram numbers are accurate and reflect the actual enrolment and follow-up'
                   : `The ${checklistShortLabel} flow diagram numbers are accurate and reflect the actual screening process` },

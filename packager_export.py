@@ -246,7 +246,7 @@ def markdown_from_checklist(items: list, is_rct: bool = False, checklist_name: s
     only when no checklist_name is supplied, preserving old call sites."""
     items = items or []
     title = f"{checklist_name} Author Checklist" if checklist_name else (
-        "CONSORT 2010 Author Checklist" if is_rct else "PRISMA 2020 Author Checklist"
+        "SPIRIT 2013 Author Checklist" if is_rct else "PRISMA 2020 Author Checklist"
     )
     lines = [f"# {title}", ""]
     for item in items:
@@ -315,8 +315,8 @@ def flow_dict_from_numbers(flow: dict, is_rct: bool = False, is_cohort: bool = F
 
     if is_rct:
         return {
-            "type": "CONSORT 2010",
-            "standard": "Planned/Target Flow",
+            "type": "Participant",
+            "standard": "Planned/Target Flow (SPIRIT 2013 protocol)",
             "stages": [
                 {"label": "Enrollment", "boxes": [
                     {"label": "Planned to be assessed for eligibility", "count": n("assessedEligibility")},

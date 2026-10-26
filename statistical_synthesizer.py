@@ -95,7 +95,7 @@ ANALYSIS_TEMPLATES = {
         "effect_measures":   ["Mean Difference (MD)", "Cohen's d", "Odds Ratio (OR)", "Number Needed to Treat (NNT)"],
         "heterogeneity":     "Not applicable for single RCT",
         "software":          ["SPSS", "R (lme4, emmeans)", "Stata", "SAS"],
-        "reporting":         "CONSORT 2010",
+        "reporting":         "SPIRIT 2013 (protocol); CONSORT 2010 at completed-trial report stage",
         "icc_model":         "ICC (2,1) — two-way mixed model, absolute agreement — for reliability of outcome measures",
         "mixed_model":       "Linear Mixed Model (LMM) for repeated measures outcomes",
         "key_tests": [
@@ -611,7 +611,7 @@ def build_reporting_checklist(research_type: str, checklist: str) -> List[Dict]:
             {"item": "Report subgroup analyses if conducted", "mandatory": False},
         ],
         "RCT": [
-            {"item": "Report CONSORT participant flow diagram", "mandatory": True},
+            {"item": "Report planned participant flow diagram", "mandatory": True},
             {"item": "Report baseline characteristics (Table 1)", "mandatory": True},
             {"item": "Report primary and secondary outcomes", "mandatory": True},
             {"item": "Report both ITT and per-protocol analyses", "mandatory": True},
