@@ -43,7 +43,7 @@ from paper_export import papers_excel_bytes, ris_bytes
 CHECKLIST_NAME_BY_TYPE = {v["id"]: v["checklist"] for v in RESEARCH_TYPES.values()}
 
 # Short standard label per research type — drives download filenames so a
-# CONSORT/STROBE/PRISMA-ScR package doesn't ship files literally named "PRISMA".
+# SPIRIT/STROBE/PRISMA-ScR package doesn't ship files literally named "PRISMA".
 # Meta-Analysis keeps "PRISMA" because its flow diagram is a PRISMA flow (the
 # combined PRISMA 2020 + MOOSE reporting checklist is titled inside the file).
 SHORT_LABEL_BY_TYPE = {
@@ -147,9 +147,9 @@ class PackagerRequest(BaseModel):
     # researcher already entered).
     search:      Optional[dict] = None
     rob_data:    Optional[dict] = None
-    # Which reporting standard applies — 'RCT' selects CONSORT 2010 for the
-    # checklist/flow-diagram downloads below; anything else (or omitted)
-    # keeps the original PRISMA 2020 rendering.
+    # Which reporting standard applies — 'RCT' selects SPIRIT 2013 (the trial
+    # PROTOCOL standard) for the checklist/flow-diagram downloads below; anything
+    # else (or omitted) keeps the original PRISMA 2020 rendering.
     research_type: Optional[str] = None
 
 class VFinalRequest(BaseModel):

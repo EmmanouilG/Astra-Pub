@@ -242,7 +242,7 @@ def markdown_from_checklist(items: list, is_rct: bool = False, checklist_name: s
     actually-confirmed checklist items. checklist_name (e.g. "PRISMA 2020 +
     MOOSE", "PRISMA-ScR 2018") takes precedence when given — it's the
     research type's actual declared standard, from RESEARCH_TYPES in
-    router.py. Falls back to the is_rct binary (PRISMA 2020 / CONSORT 2010)
+    router.py. Falls back to the is_rct binary (PRISMA 2020 / SPIRIT 2013)
     only when no checklist_name is supplied, preserving old call sites."""
     items = items or []
     title = f"{checklist_name} Author Checklist" if checklist_name else (
@@ -278,8 +278,8 @@ def flow_dict_from_numbers(flow: dict, is_rct: bool = False, is_cohort: bool = F
     and Umbrella Review alike — only the reporting-standard label differs
     (PRISMA 2020 / PRISMA 2020 + MOOSE / PRISMA-ScR 2018 / PRIOR 2022), so the
     caller passes the correct name in via checklist_name rather than this
-    function hardcoding "PRISMA 2020" for all four. CONSORT 2010's
-    enrollment/randomisation/allocation/follow-up/analysis flow for RCTs
+    function hardcoding "PRISMA 2020" for all four. The RCT's planned
+    enrollment/randomisation/allocation/follow-up/analysis participant flow
     (a *planned/target* flow, since the trial hasn't been conducted yet), or
     STROBE 2007's eligibility/enrolment/follow-up/analysis flow for Cohort
     Studies (split into exposed/unexposed groups throughout) are unaffected."""
