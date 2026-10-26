@@ -259,8 +259,40 @@ export default function Synthesizer() {
       ? `Assessed with ${q.toolLabel || q.tool || 'a risk-of-bias tool'} — ${q.studies.length} ${q.studies.length === 1 ? 'study' : 'studies'}; overall across the body: ${q.overallJudgement || 'not stated'}. Per study: ${q.studies.map(s => `${s.citation || 'study'}: ${s.overallJudgement || 'not assessed'}`).join('; ')}.`
       : 'Risk of bias not yet recorded in the pipeline.'
 
+    // Cohort studies have no protocol-registration or literature-screening
+    // pipeline — the analysis plan is judged against the design (Step 2) and
+    // the confounders identified in Step 6, which must enter the multivariable
+    // model. Read-only summaries; nothing stored changes.
+    const cDesign = r?.data?.cohortDesign || {}
+    const cConf   = r?.data?.cohortConfounders || {}
+    const cohortDesignSummary = cDesign.designType
+      ? String(cDesign.designType).replace(/\s+/g, ' ').trim().slice(0, 400)
+      : 'Study design not recorded in the pipeline.'
+    const cohortConfSummary = cConf.identified
+      ? `Identified: ${String(cConf.identified).replace(/\s+/g, ' ').trim().slice(0, 500)}. Stated control method: ${cConf.controlMethod ? String(cConf.controlMethod).replace(/\s+/g, ' ').trim().slice(0, 200) : 'not stated'}.`
+      : 'Confounders not yet recorded in the pipeline.'
+
+    const upstreamContext = isCohortS
+      ? `Upstream context — already completed in earlier steps. Do NOT flag these as "not provided" or "missing"; a cohort study has no protocol-registration or literature-screening step, so never ask for those. Use these only to judge whether the analysis plan is consistent:
+Study design (Step 2): ${cohortDesignSummary}
+Confounders to control for (Step 6): ${cohortConfSummary}`
+      : `Upstream context — already completed in earlier steps. Do NOT flag these as "not provided" or "missing"; use them only to judge whether the synthesis plan is consistent with them:
+Registration / protocol (Step 2): ${regSummary}
+Risk of bias (Step 9): ${robSummary}`
+
+    const reviewQuestion = isCohortS
+      ? `Review as a cohort-study statistical analysis plan (STROBE 2007 Item 12):
+1. Is the primary method appropriate for cohort data — e.g. Cox proportional-hazards for time-to-event, Poisson/negative-binomial for rates, or logistic regression for risk — and matched to the outcome and to the prospective/retrospective design above?
+2. Does the multivariable model include the confounders identified in Step 6 (above), with a control approach (adjustment / propensity score / stratification) consistent with that step?
+3. Are time-to-event assumptions handled where relevant — proportional hazards, person-time, and competing risks?
+4. Is the handling of missing data and loss to follow-up stated?
+5. Are prespecified sensitivity analyses appropriate — e.g. lag/latency windows, alternative exposure definitions, negative-control outcomes, or E-values for unmeasured confounding?
+6. Is the R code consistent with the stated method?
+Do NOT ask for meta-analysis, pooling, heterogeneity (I²), funnel plots or publication-bias tests — this is a single primary study, not an evidence synthesis.`
+      : `Review: Is the primary method appropriate? If meta-analysis, is heterogeneity (I²) planned? Is R code consistent with method? Is reporting checklist complete? Does the synthesis method match the registration/protocol status above? (For an unregistered review it is correct to note that a priori timing cannot be independently verified — that is an honest limitation, not a missing-data defect.)`
+
     const prompt = `You are ${expertFramingS}.
-Reviewing ${synthStepsLabel} (Synthesise Results / Statistical Synthesizer).
+Reviewing ${synthStepsLabel} (${isCohortS ? 'Statistical analysis plan' : 'Synthesise Results / Statistical Synthesizer'}).
 
 Research Title: ${r?.title || 'Unknown'}
 Primary Analysis Method: ${primaryMethod}
@@ -271,11 +303,9 @@ Reporting Checklist (${reportingChecklist.length}): ${reportingChecklist.map(ite
 User Notes: ${userNotes || 'None'}
 User Edits: ${userEdits.length}
 
-Upstream context — already completed in earlier steps. Do NOT flag these as "not provided" or "missing"; use them only to judge whether the synthesis plan is consistent with them:
-Registration / protocol (Step 2): ${regSummary}
-Risk of bias (Step 9): ${robSummary}
+${upstreamContext}
 
-Review: Is the primary method appropriate? If meta-analysis, is heterogeneity (I²) planned? Is R code consistent with method? Is reporting checklist complete? Does the synthesis method match the registration/protocol status above? (For an unregistered review it is correct to note that a priori timing cannot be independently verified — that is an honest limitation, not a missing-data defect.)
+${reviewQuestion}
 
 End with exactly one of:
 VERDICT: APPROVED
