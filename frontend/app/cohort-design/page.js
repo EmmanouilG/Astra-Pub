@@ -138,6 +138,8 @@ ${data.dataSources}
 STUDY PERIOD:
 ${data.studyPeriod}
 
+SCOPE — assess the STUDY DESIGN, SETTING, high-level DATA SOURCES and STUDY PERIOD, plus the design-stage selection-bias features inherent to the design choice (STROBE items 4, 5 and 8). The following are each collected and reviewed in their OWN later step, so do NOT require their full specification here and do NOT withhold approval for their absence (note in at most one line that they are set in their step, if relevant): the exposure operational definition, measurement and habitual-use thresholds (exposure step); the outcome definitions, composite specification and ascertainment (outcomes step); the confounder list and over-adjustment check (confounders step); data-source validity/completeness figures and diagnostic code lists (data-sources step); and the statistical analysis plan — missing-data handling, competing-risk method, estimand (intention-to-treat vs per-protocol) and the power/precision calculation (statistical-methods step). DO assess whether the design choice itself is coherent and correctly characterised (for example prospective vs retrospective labelling, prevalent-user vs new-user, the comparator, and time zero) and whether the biases inherent to that choice are correctly identified and matched to an appropriate method. A design description that appropriately defers the detailed specifications above to a later step is NOT a deficiency here.
+
 Verify against STROBE 2007 Item 8 criteria:
 1. Is the cohort design (prospective vs retrospective) clearly stated and justified?
 2. Is the setting described in enough detail for replication — country, facility type, population served?
