@@ -348,8 +348,37 @@ export default function QualityPage() {
       ? 'a strict epidemiologist following STROBE 2007'
       : `a strict ${(getTypeMeta(r?.researchTypeKey)?.label || 'systematic review').toLowerCase()} methodology expert following ${checklistNameQ}`
 
+    // For a cohort study this step is STROBE 2007 Item 9 — describe efforts to
+    // address bias in THIS single primary study (selection / information /
+    // confounding) — not a risk-of-bias appraisal of a body of included
+    // studies. Reframe the per-study/tool note and the check criteria for
+    // cohort only; every other type keeps the original wording verbatim.
+    const toolNote = isCohortQ
+      ? `Note: this is the researcher's OWN single cohort study — assess the bias in THIS study (selection, information, confounding), not a body of included studies. Any appraisal tool (ROBINS-I / Newcastle-Ottawa) is only an optional way to structure that self-appraisal.`
+      : `Note: each study below may use its own tool (overriding the default) —
+verify EACH study's tool matches ITS OWN design, not just the default
+(e.g. an RCT must use RoB 2 even if the review's default tool is ROBINS-I).`
+
+    const reviewCriteria = isCohortQ
+      ? `Check per STROBE 2007 Item 9 — "describe any efforts to address potential sources of bias" (this is the researcher's OWN cohort study, not a body of included studies):
+1. SELECTION bias: are the efforts to address it described — cohort entry/eligibility, representativeness and any volunteer / prevalent-user / collider selection, and loss to follow-up (extent and handling)?
+2. INFORMATION bias: are exposure and outcome measurement quality and any misclassification (direction — differential vs non-differential) described, with efforts to reduce it (validated instruments, record-linked or blinded outcome ascertainment)?
+3. CONFOUNDING: is the adequacy of confounder control assessed and residual / unmeasured confounding acknowledged, with quantitative approaches where used (e.g. E-values, negative-control outcomes or exposures)? The confounder CONTROL METHOD itself is the statistical-methods step (Item 12) — do not re-demand it here.
+4. For each bias, are the likely DIRECTION and MAGNITUDE discussed, not just named?
+5. Will these bias efforts be reported transparently in the manuscript's bias / limitations section per STROBE 2007 (Items 9 and 19)?
+Do NOT require a scoring tool, per-study grading, or that "all included studies" be assessed — STROBE Item 9 is a bias-mitigation narrative for a single primary study; a ROBINS-I / Newcastle-Ottawa appraisal is acceptable only as an optional supplement.`
+      : `Check per ${checklistNameQ}:
+1. Is the tool assigned to EACH individual study appropriate for THAT study's own design?
+   (RCTs → ROB-2, observational → ROBINS-I/Newcastle-Ottawa, qualitative → CASP, SRs → AMSTAR-2.
+   Flag any study whose assigned tool doesn't match its own design, even if it matches the default.)
+2. Have all ${studies.length} included studies been assessed?
+3. Is risk of bias assessed at both study level and outcome level where applicable?
+4. Are high/critical risk studies (${highRiskCount}) handled appropriately in the synthesis plan?
+5. Is the overall quality judgement reasonable given the individual assessments?
+6. Will the quality assessment be reported transparently in the manuscript's risk-of-bias / quality section, per ${checklistNameQ} reporting requirements?`
+
     const prompt = `You are ${expertFramingQ}.
-Reviewing Step ${qualityStepNumber} (Risk-of-Bias / Quality Assessment).
+Reviewing Step ${qualityStepNumber} (${isCohortQ ? 'Bias assessment — STROBE 2007 Item 9' : 'Risk-of-Bias / Quality Assessment'}).
 
 Research Title  : ${r?.title || 'Unknown'}
 Review Type     : ${getTypeMeta(r?.researchTypeKey)?.label || 'Unknown'}
@@ -357,9 +386,7 @@ Studies included: ${studies.length}
 
 Default Quality Assessment Tool: ${toolDetails?.fullLabel || customTool || 'Not selected'}
 Appropriate for                : ${toolDetails?.forTypes || 'Unknown'}
-Note: each study below may use its own tool (overriding the default) —
-verify EACH study's tool matches ITS OWN design, not just the default
-(e.g. an RCT must use RoB 2 even if the review's default tool is ROBINS-I).
+${toolNote}
 
 Studies assessed (tool shown per study):
 ${studySummary || '  None recorded'}
@@ -373,15 +400,7 @@ High-risk study handling: ${highRiskHandling || 'Not described'}
 
 Notes: ${notes || 'None'}
 
-Check per ${checklistNameQ}:
-1. Is the tool assigned to EACH individual study appropriate for THAT study's own design?
-   (RCTs → ROB-2, observational → ROBINS-I/Newcastle-Ottawa, qualitative → CASP, SRs → AMSTAR-2.
-   Flag any study whose assigned tool doesn't match its own design, even if it matches the default.)
-2. Have all ${studies.length} included studies been assessed?
-3. Is risk of bias assessed at both study level and outcome level where applicable?
-4. Are high/critical risk studies (${highRiskCount}) handled appropriately in the synthesis plan?
-5. Is the overall quality judgement reasonable given the individual assessments?
-6. Will the quality assessment be reported transparently in the manuscript's risk-of-bias / quality section, per ${checklistNameQ} reporting requirements?
+${reviewCriteria}
 
 End with exactly one of:
 VERDICT: APPROVED
