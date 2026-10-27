@@ -691,14 +691,14 @@ VERDICT: NEEDS WORK`
             {studies.length > 0 && (
               <button onClick={addStudy}
                 className="w-full bg-gray-900 border border-gray-700 hover:border-blue-500 text-gray-300 hover:text-white text-sm font-medium py-3 rounded-xl transition">
-                + Add Study
+                {isCohort ? '+ Add Data Source' : '+ Add Study'}
               </button>
             )}
 
             {hasMinData && (
               <button onClick={downloadVFinal} disabled={downloading}
                 className="w-full bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 text-white text-sm font-medium py-3 rounded-xl transition">
-                {downloading ? 'Generating…' : '⬇ Download vFINAL Excel'}
+                {downloading ? 'Generating…' : (isCohort ? '⬇ Download Data Sources (Excel)' : '⬇ Download vFINAL Excel')}
               </button>
             )}
           </div>
@@ -709,22 +709,22 @@ VERDICT: NEEDS WORK`
           <div className="space-y-4">
             <div className="bg-blue-950 border border-blue-800 rounded-xl px-4 py-3">
               <p className="text-blue-300 text-xs leading-relaxed">
-                ✦ These fields are the columns of your extraction table. They are pre-populated with
+                ✦ These fields are the columns of your {isCohort ? 'data sources table' : 'extraction table'}. They are pre-populated with
                 standard fields — add or remove to match your research question and outcomes.
               </p>
             </div>
             <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6">
               <EditableList
-                label="Extraction Fields (columns)"
+                label={isCohort ? 'Data Source Fields (columns)' : 'Extraction Fields (columns)'}
                 items={fields}
                 onSave={v => { setFields(v); setReviewResult(null) }}
-                addLabel="Add extraction field..."
-                hint="Each field becomes a column applied to every study. Keep consistent across all studies."
+                addLabel={isCohort ? 'Add data source field...' : 'Add extraction field...'}
+                hint={isCohort ? 'Each field becomes a column applied to every data source. Keep consistent across all sources.' : 'Each field becomes a column applied to every study. Keep consistent across all studies.'}
               />
             </div>
             {studies.length > 0 && (
               <p className="text-gray-500 text-xs">
-                Editing fields updates the columns for all {studyCount} studies in the table.
+                Editing fields updates the columns for all {studyCount} {isCohort ? 'data sources' : 'studies'} in the table.
               </p>
             )}
           </div>
@@ -739,7 +739,7 @@ VERDICT: NEEDS WORK`
                 items={limitations}
                 onSave={v => { setLimitations(v); setReviewResult(null) }}
                 addLabel="Add a limitation..."
-                hint="All limitations must be disclosed in your manuscript. Include methodological, search, and context limitations."
+                hint={isCohort ? 'All limitations must be disclosed in your manuscript. Include methodological, measurement, and design limitations.' : 'All limitations must be disclosed in your manuscript. Include methodological, search, and context limitations.'}
               />
             </div>
 
@@ -771,7 +771,7 @@ VERDICT: NEEDS WORK`
               <div>
                 <label className="block text-xs font-medium text-gray-400 mb-1">Notes</label>
                 <textarea value={notes} onChange={e => setNotes(e.target.value)} rows={2}
-                  placeholder="Any additional notes about the extraction process..."
+                  placeholder={isCohort ? 'Any additional notes about your data sources...' : 'Any additional notes about the extraction process...'}
                   className="w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 resize-none"
                 />
               </div>
