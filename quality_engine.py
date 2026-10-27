@@ -108,6 +108,12 @@ QUALITY_TOOLS = {
 # STEP 1: BUILD PHASE AUDIT TRAIL
 # ============================================================
 
+# Research types that perform a systematic literature search + screening.
+# Primary-study types (RCT, COHORT_STUDY) collect their own data instead, so
+# "screening" concepts (PICO inclusion/exclusion, PROSPERO) do not apply to them.
+REVIEW_TYPES = {"SYSTEMATIC_REVIEW", "META_ANALYSIS", "SCOPING_REVIEW", "UMBRELLA_REVIEW"}
+
+
 def build_phase_audit_trail(
     summary:            Dict,
     audit:              Dict,
@@ -188,23 +194,44 @@ def build_phase_audit_trail(
             "rationale":   "User-driven selection ensures the correct methodology is applied. No automatic assumption of research type.",
             "reproducible": True
         },
-        {
-            "phase":       5,
-            "name":        "Systematic Screening Setup",
-            "status":      "COMPLETE",
-            "timestamp":   now,
-            "inputs":      ["Research summary", "Playbook", "Claude API"],
-            "outputs":     ["PICO/PCC elements", "Inclusion/exclusion criteria", "Search strings", "vFINAL Excel schema", "Screening SOP"],
-            "decisions":   [
-                f"Framework: {screening.get('framework_elements', {}).get('framework', 'N/A')}",
-                f"Inclusion criteria: {len(screening.get('screening_criteria', {}).get('inclusion_criteria', []))} defined",
-                f"Exclusion criteria: {len(screening.get('screening_criteria', {}).get('exclusion_criteria', []))} defined",
-                f"Search strings: PubMed, Scopus, Web of Science",
-                f"vFINAL Excel: {len(screening.get('excel_schema', {}).get('sheets', {}))} sheets"
-            ],
-            "rationale":   "PICO/PCC extraction ensures structured eligibility criteria. vFINAL Excel serves as single source of truth for all screening data.",
-            "reproducible": True
-        },
+        (
+            # Review types run a systematic literature search + screening.
+            {
+                "phase":       5,
+                "name":        "Systematic Screening Setup",
+                "status":      "COMPLETE",
+                "timestamp":   now,
+                "inputs":      ["Research summary", "Playbook", "Claude API"],
+                "outputs":     ["PICO/PCC elements", "Inclusion/exclusion criteria", "Search strings", "vFINAL Excel schema", "Screening SOP"],
+                "decisions":   [
+                    f"Framework: {screening.get('framework_elements', {}).get('framework', 'N/A')}",
+                    f"Inclusion criteria: {len(screening.get('screening_criteria', {}).get('inclusion_criteria', []))} defined",
+                    f"Exclusion criteria: {len(screening.get('screening_criteria', {}).get('exclusion_criteria', []))} defined",
+                    f"Search strings: PubMed, Scopus, Web of Science",
+                    f"vFINAL Excel: {len(screening.get('excel_schema', {}).get('sheets', {}))} sheets"
+                ],
+                "rationale":   "PICO/PCC extraction ensures structured eligibility criteria. vFINAL Excel serves as single source of truth for all screening data.",
+                "reproducible": True
+            }
+            if playbook.get("research_id") in REVIEW_TYPES else
+            # Primary studies (RCT, cohort) design their own study — no literature
+            # screening; eligibility is participant-level, set in the design steps.
+            {
+                "phase":       5,
+                "name":        "Study Design & Eligibility Setup",
+                "status":      "COMPLETE",
+                "timestamp":   now,
+                "inputs":      ["Research summary", "Playbook", "Claude API"],
+                "outputs":     ["Study design", "Participant eligibility criteria", "Exposure/intervention and outcome definitions"],
+                "decisions":   [
+                    f"Research type: {playbook.get('research_label', 'N/A')}",
+                    "Participant eligibility, exposure/intervention and outcomes are pre-specified in the study-design steps",
+                    "No literature screening — this is a primary study, not an evidence synthesis"
+                ],
+                "rationale":   "A primary study pre-specifies its population, exposure/intervention and outcomes a priori; eligibility is participant-level and there is no systematic literature screening.",
+                "reproducible": True
+            }
+        ),
         {
             "phase":       6,
             "name":        "Statistical Analysis Plan",
@@ -371,7 +398,8 @@ def calculate_reproducibility_score(
     rationale_log:  List[Dict],
     ethics_checklist: List[Dict],
     screening:      Dict,
-    synthesizer:    Dict
+    synthesizer:    Dict,
+    research_type:  str = "SYSTEMATIC_REVIEW"
 ) -> Dict:
     """
     Calculates an overall reproducibility score for the research.
@@ -398,13 +426,24 @@ def calculate_reproducibility_score(
     breakdown.append({"category": "Decision Rationale", "score": rationale_score, "max": 20,
                        "note": f"{documented}/{len(rationale_log)} decisions with rationale"})
 
-    # Screening criteria defined (20 pts)
-    inc = len(screening.get("screening_criteria", {}).get("inclusion_criteria", []))
-    exc = len(screening.get("screening_criteria", {}).get("exclusion_criteria", []))
-    criteria_score = min(20, int(((inc + exc) / 10) * 20)) if (inc + exc) > 0 else 0
-    score += criteria_score
-    breakdown.append({"category": "Screening Criteria", "score": criteria_score, "max": 20,
-                       "note": f"{inc} inclusion + {exc} exclusion criteria"})
+    # Eligibility pre-specification (20 pts). Review types define literature
+    # screening criteria; primary studies (RCT, cohort) have no screening, so
+    # they are credited for pre-specifying the design + analysis plan a priori
+    # instead of being penalised for a step they correctly do not perform.
+    if research_type in REVIEW_TYPES:
+        inc = len(screening.get("screening_criteria", {}).get("inclusion_criteria", []))
+        exc = len(screening.get("screening_criteria", {}).get("exclusion_criteria", []))
+        criteria_score = min(20, int(((inc + exc) / 10) * 20)) if (inc + exc) > 0 else 0
+        score += criteria_score
+        breakdown.append({"category": "Screening Criteria", "score": criteria_score, "max": 20,
+                           "note": f"{inc} inclusion + {exc} exclusion criteria"})
+    else:
+        has_type = any(p.get("phase") == 4 and p.get("status") == "COMPLETE" for p in phase_trail)
+        has_plan = bool(synthesizer.get("customisation", {}).get("primary_method_confirmed"))
+        criteria_score = (10 if has_type else 0) + (10 if has_plan else 0)
+        score += criteria_score
+        breakdown.append({"category": "Protocol Pre-specification", "score": criteria_score, "max": 20,
+                           "note": "Design type selected + analysis plan pre-specified a priori"})
 
     # Statistical plan pre-specified (20 pts)
     has_method   = bool(synthesizer.get("customisation", {}).get("primary_method_confirmed"))
@@ -491,17 +530,19 @@ def generate_risk_flags(
             "recommendation": "Broaden search strategy. Add synonyms and MeSH terms to search strings."
         })
 
-    # Check screening criteria
-    inc = len(screening.get("screening_criteria", {}).get("inclusion_criteria", []))
-    exc = len(screening.get("screening_criteria", {}).get("exclusion_criteria", []))
-    if inc < 3 or exc < 3:
-        flags.append({
-            "severity":       "MEDIUM",
-            "category":       "Screening",
-            "flag":           "INSUFFICIENT_CRITERIA",
-            "detail":         f"Only {inc} inclusion and {exc} exclusion criteria defined.",
-            "recommendation": "Define at least 5 inclusion and 5 exclusion criteria for rigorous screening."
-        })
+    # Check screening criteria — only review types perform literature screening;
+    # primary studies (RCT, cohort) have participant eligibility, not screening.
+    if playbook.get("research_id", "") in REVIEW_TYPES:
+        inc = len(screening.get("screening_criteria", {}).get("inclusion_criteria", []))
+        exc = len(screening.get("screening_criteria", {}).get("exclusion_criteria", []))
+        if inc < 3 or exc < 3:
+            flags.append({
+                "severity":       "MEDIUM",
+                "category":       "Screening",
+                "flag":           "INSUFFICIENT_CRITERIA",
+                "detail":         f"Only {inc} inclusion and {exc} exclusion criteria defined.",
+                "recommendation": "Define at least 5 inclusion and 5 exclusion criteria for rigorous screening."
+            })
 
     # Check pre-registration for reviews
     research_type = playbook.get("research_id", "")
@@ -641,7 +682,7 @@ def run_quality_engine(
     # Step 4: Reproducibility score
     print("📊 Calculating reproducibility score...")
     reproducibility = calculate_reproducibility_score(
-        phase_trail, rationale_log, ethics_checklist, screening, synthesizer
+        phase_trail, rationale_log, ethics_checklist, screening, synthesizer, research_type
     )
     print(f"  ✅ Score: {reproducibility['score']}/100 — {reproducibility['grade']}")
 
