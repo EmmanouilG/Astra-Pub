@@ -120,6 +120,7 @@ export default function Synthesizer() {
   const [reviewResult, setReviewResult] = useState(null)
   const router = useRouter()
   const hasRun = useRef(false)
+  const [isCohortView, setIsCohortView] = useState(false)
 
   useEffect(() => {
     if (hasRun.current) return
@@ -127,6 +128,7 @@ export default function Synthesizer() {
     const id = sessionStorage.getItem('active_research_id')
     if (id) {
       const r = getResearch(id)
+      if (r) setIsCohortView(r.researchTypeKey === 'COHORT_STUDY')
       if (r) setTotalSteps(getStepCount(r.researchTypeKey || 'SYSTEMATIC_REVIEW'))
       if (r) setSynthStepNumbers(getSynthesizerStepNumbers(r.researchTypeKey))
       if (r?.data?.synthesizer) {
@@ -360,13 +362,13 @@ VERDICT: NEEDS WORK`
           <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">
             {synthStepNumbers.length === 1 ? `Step ${synthStepNumbers[0]}` : `Steps ${synthStepNumbers[0]}-${synthStepNumbers[synthStepNumbers.length - 1]}`} of {totalSteps}
           </p>
-          <h1 className="text-2xl font-bold mb-1">Synthesise Results</h1>
+          <h1 className="text-2xl font-bold mb-1">{isCohortView ? 'Statistical analysis plan' : 'Synthesise Results'}</h1>
           <p className="text-gray-400 text-sm">Review and confirm your analysis plan before seeing any results. All edits are recorded in your audit trail.</p>
         </div>
 
         <div className="bg-blue-950 border border-blue-800 rounded-2xl px-5 py-4">
           <p className="text-blue-300 text-sm font-medium mb-1">⚠ Pre-Registration Principle</p>
-          <p className="text-gray-400 text-xs leading-relaxed">Your analysis plan must be decided <span className="text-white font-medium">before</span> screening results are seen. Changing the primary method after seeing results is outcome switching and must be disclosed.</p>
+          <p className="text-gray-400 text-xs leading-relaxed">Your analysis plan must be decided <span className="text-white font-medium">before</span> {isCohortView ? 'any results are seen' : 'screening results are seen'}. Changing the primary method after seeing results is outcome switching and must be disclosed.</p>
         </div>
 
         {userEdits.length > 0 && (
@@ -427,7 +429,7 @@ VERDICT: NEEDS WORK`
               { key: 'testsReviewed',   label: 'I have reviewed the key statistical tests and understand what each one measures' },
               { key: 'codeReviewed',    label: 'I have reviewed the R code template and it reflects my chosen analysis method' },
               { key: 'matchesProtocol', label: 'This analysis plan is consistent with the methodology committed to in my playbook protocol' },
-              { key: 'preRegistered',   label: 'I confirm this analysis plan was decided before seeing screening results' },
+              { key: 'preRegistered',   label: isCohortView ? 'I confirm this analysis plan was decided before seeing any results' : 'I confirm this analysis plan was decided before seeing screening results' },
             ].map(item => (
               <div key={item.key} onClick={() => toggleCheck(item.key)}
                 className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition ${checks[item.key] ? 'border-green-700 bg-green-950/40' : 'border-gray-700 bg-gray-800 hover:border-gray-500'}`}>
