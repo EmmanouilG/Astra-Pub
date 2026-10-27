@@ -140,7 +140,7 @@ OUTCOME_TYPE_MAP = {
     "SCOPING_REVIEW":     "mixed",
     "UMBRELLA_REVIEW":    "mixed",
     "RCT":                "continuous",
-    "COHORT_STUDY":       "continuous"
+    "COHORT_STUDY":       "time-to-event"
 }
 
 SOFTWARE_MAP = {
