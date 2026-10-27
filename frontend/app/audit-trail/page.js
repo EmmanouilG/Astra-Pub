@@ -215,12 +215,14 @@ export default function AuditTrailPage() {
     if (id && auditData) saveStepData(id, 'auditTrail', { ...auditData, _ethicsChecks: next })
   }
 
-  const score = auditData?.reproducibility_score ?? null
-  const phases = auditData?.audit_trail ?? []
-  const decisions = auditData?.decision_rationale ?? []
+  // Keys must match the /quality/run (run_quality_engine) response shape:
+  // phase_audit_trail / rationale_log / reproducibility.score / quality_tool.
+  const score = auditData?.reproducibility?.score ?? null
+  const phases = auditData?.phase_audit_trail ?? []
+  const decisions = auditData?.rationale_log ?? []
   const ethics = auditData?.ethics_checklist ?? []
   const flags = auditData?.risk_flags ?? []
-  const qualityAssessment = auditData?.quality_assessment ?? null
+  const qualityAssessment = auditData?.quality_tool ?? null
   const osmMeta = auditData?.osf_metadata ?? null
 
   const requiredEthics = ethics.filter(e => e.required)
@@ -260,7 +262,18 @@ export default function AuditTrailPage() {
                 {flags.map((f, i) => (
                   <div key={i} className="flex items-start gap-2 bg-yellow-950/40 border border-yellow-800 rounded-xl px-3 py-2">
                     <span className="text-yellow-400 shrink-0">⚠</span>
-                    <p className="text-yellow-300 text-xs leading-relaxed">{f}</p>
+                    {typeof f === 'string' ? (
+                      <p className="text-yellow-300 text-xs leading-relaxed">{f}</p>
+                    ) : (
+                      <div className="flex-1">
+                        <p className="text-yellow-300 text-xs leading-relaxed font-medium">
+                          {f.category ? `${f.category}: ` : ''}{f.detail || f.flag}{f.severity ? ` [${f.severity}]` : ''}
+                        </p>
+                        {f.recommendation && (
+                          <p className="text-yellow-400/70 text-xs leading-relaxed mt-0.5">→ {f.recommendation}</p>
+                        )}
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
