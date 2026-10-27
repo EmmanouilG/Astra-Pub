@@ -288,13 +288,28 @@ export default function DatabaseSelector() {
     loadLiveFlow(s, priorSelection)
   }, [])
 
+  // Persist the current database/paper choice immediately, so revisiting this
+  // page always shows what was already chosen — regardless of how the user
+  // leaves it (nav tabs, export, etc.), not only via "Continue to Setup".
+  // Small payload (a handful of selected databases + papers), so saving on
+  // every toggle is cheap. New values are passed in because setState is async.
+  const persistSelection = (papersMap, dbList) => {
+    const id = sessionStorage.getItem('active_research_id')
+    if (id) saveStepData(id, 'databases', {
+      selectedDatabases: dbList,
+      selectedPapers:    Object.values(papersMap),
+    })
+  }
+
   const toggleDatabase = (dbId) => {
     // Never allow selecting an unsupported database
     if (!AVAILABLE_IDS.includes(dbId)) return
     const alreadySelected = selectedDatabases.includes(dbId)
-    setSelectedDatabases(prev =>
-      alreadySelected ? prev.filter(id => id !== dbId) : [...prev, dbId]
-    )
+    const nextDbs = alreadySelected
+      ? selectedDatabases.filter(id => id !== dbId)
+      : [...selectedDatabases, dbId]
+    setSelectedDatabases(nextDbs)
+    persistSelection(selectedPapers, nextDbs)
     // Newly checked, and not fetched before -> fetch its real papers now
     if (!alreadySelected && !papersByDb[dbId]) {
       fetchPapersForDb(dbId)
@@ -303,12 +318,11 @@ export default function DatabaseSelector() {
 
   const togglePaper = (paper) => {
     const key = paperKey(paper)
-    setSelectedPapers(prev => {
-      const next = { ...prev }
-      if (next[key]) delete next[key]
-      else next[key] = paper
-      return next
-    })
+    const next = { ...selectedPapers }
+    if (next[key]) delete next[key]
+    else next[key] = paper
+    setSelectedPapers(next)
+    persistSelection(next, selectedDatabases)
   }
 
   const selectedList  = Object.values(selectedPapers)
