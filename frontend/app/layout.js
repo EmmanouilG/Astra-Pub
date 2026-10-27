@@ -20,9 +20,13 @@ export const metadata = {
 };
 
 export default function RootLayout({ children }) {
+  // Browser extensions (e.g. Katalon Recorder) inject attributes onto <html>
+  // before React hydrates, causing a dev-only hydration-mismatch warning.
+  // suppressHydrationWarning is the Next.js-recommended way to ignore it.
   return (
     <html
       lang="en"
+      suppressHydrationWarning
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">
