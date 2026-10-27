@@ -292,7 +292,7 @@ export default function ScreeningPage() {
     const isScoping = r?.researchTypeKey === 'SCOPING_REVIEW'
     const criteriaBasisLabel = isScoping ? 'PCC framework' : 'PICO'
     const exclusionReasonsRequirement = isPrisma2020Family
-      ? `${reviewChecklistName} Item 17`
+      ? `${reviewChecklistName} Item 16b`
       : `${reviewChecklistName}'s exclusion-reporting requirement`
 
     // Thread upstream context so the screening review can SEE the Step-3 filter
@@ -402,7 +402,7 @@ VERDICT: NEEDS WORK`
   const flowDiagramLabel = `${getTypeMeta(research?.researchTypeKey)?.checklist || 'PRISMA 2020'} flow diagram`
   const displayChecklistName = getTypeMeta(research?.researchTypeKey)?.checklist || 'PRISMA 2020'
   const displayExclusionReasonsRequirement = displayChecklistName.startsWith('PRISMA 2020')
-    ? `${displayChecklistName} Item 17`
+    ? `${displayChecklistName} Item 16b`
     : `${displayChecklistName}'s exclusion-reporting requirement`
 
   return (

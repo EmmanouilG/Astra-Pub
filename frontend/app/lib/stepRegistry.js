@@ -93,7 +93,7 @@ export const SYSTEMATIC_REVIEW_STEPS = [
     page: '/screening',
     pageStatus: 'shared',
     reviewFocus:
-      'Full-text assessed and excluded counts are consistent; reasons for each full-text exclusion recorded per PRISMA 2020 Item 17; final included study count documented.',
+      'Full-text assessed and excluded counts are consistent; reasons for each full-text exclusion recorded per PRISMA 2020 Item 16b; final included study count documented.',
   },
   {
     number: 8,
@@ -207,7 +207,7 @@ export const META_ANALYSIS_STEPS = [
     page: '/screening',
     pageStatus: 'shared',
     reviewFocus:
-      'Full-text assessed and excluded counts consistent; all exclusion reasons recorded per PRISMA Item 17; final included study count documented.',
+      'Full-text assessed and excluded counts consistent; all exclusion reasons recorded per PRISMA Item 16b; final included study count documented.',
   },
   {
     number: 7,
