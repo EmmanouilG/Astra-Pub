@@ -312,10 +312,15 @@ const [totalSteps, setTotalSteps]     = useState(13)
       screeningRows = screeningData.records
     } else {
       // Derive from the included studies — they are, by definition, included.
+      // NOTE: do NOT use s.source here — that is the AI-draft provenance
+      // ("full text" | "abstract" | "title only"), not the bibliographic
+      // Source Database (PubMed/Scopus/…). Without a per-record screening log
+      // the source database is not tracked at this level, so record 'N/A'
+      // rather than mislabelling the draft provenance as the database.
       screeningRows = studies.map((s, i) => ({
         id: i + 1,
         citation: s.citation || `Study ${i + 1}`,
-        source: s.source || 'N/A',
+        source: 'N/A',
         ta_decision: 'Include',
         ft_decision: 'Include',
         exclusion_reason: '',
