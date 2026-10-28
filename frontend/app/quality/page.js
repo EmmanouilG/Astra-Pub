@@ -314,6 +314,11 @@ export default function QualityPage() {
     return j.includes('high') || j.includes('critical')
   }
   const highRiskCount = studies.filter(isStudyOfConcern).length
+  // Only studies with an overall judgement actually set are "assessed".
+  // Without this, un-assessed rows would be mislabelled low/moderate risk
+  // (they are simply not yet of concern), implying a clean bill of health
+  // before any appraisal has been done.
+  const assessedCount = studies.filter(s => s.overallJudgement).length
 
   const allChecked = Object.values(checks).every(Boolean)
   const hasMinData = selectedTool && studies.length > 0 && summary && overallJudgement
@@ -559,7 +564,7 @@ VERDICT: NEEDS WORK`
                   <div className="bg-gray-900 border border-gray-800 rounded-xl px-4 py-3">
                     <div className="flex justify-between text-xs text-gray-400 mb-2">
                       <span>Studies assessed</span>
-                      <span className="text-white font-medium">{studies.length}</span>
+                      <span className="text-white font-medium">{assessedCount} / {studies.length}</span>
                     </div>
                     <div className="flex justify-between text-xs text-gray-400 mb-2">
                       <span>High / critical risk</span>
@@ -569,7 +574,7 @@ VERDICT: NEEDS WORK`
                     </div>
                     <div className="flex justify-between text-xs text-gray-400">
                       <span>Low / moderate risk</span>
-                      <span className="text-green-400 font-medium">{studies.length - highRiskCount}</span>
+                      <span className="text-green-400 font-medium">{assessedCount - highRiskCount}</span>
                     </div>
                   </div>
                 )}
