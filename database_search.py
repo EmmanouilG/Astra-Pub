@@ -96,6 +96,73 @@ def _throttled_get(throttle, url, attempts=2, **kwargs):
     return resp
 
 
+# ============================================================
+# MeSH HEADING VERIFICATION (zero-hallucination for Step 3)
+# The search-string generator can emit a [MeSH Terms] heading that does not
+# exist (observed 2026-10-29: "Game-Based Learning"[MeSH Terms], which NCBI
+# MeSH returns as "not found"). The Step-3 review deliberately will NOT
+# challenge a heading's validity unless it is handed a verified result (to
+# avoid false-positives against real-but-new descriptors). So we verify each
+# tagged MeSH heading against NCBI E-utilities (db=mesh) and feed the result
+# to the reviewer. Reuses the same throttle + API key as the live PubMed
+# search. Verification fails OPEN: a network/API problem yields "unverified"
+# (None), never a false "invalid".
+# ============================================================
+
+_ESEARCH_URL = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi"
+
+# A quoted heading immediately before a MeSH-style field tag in a PubMed
+# string, e.g. "Education, Pharmacy"[MeSH Terms] or "Gamification"[Mesh].
+_MESH_TAG_RE = re.compile(
+    r'"([^"]+)"\s*\[\s*(?:mesh(?:\s+terms?)?|mesh\s+major\s+topic|mh|majr)\s*\]',
+    re.IGNORECASE,
+)
+
+
+def extract_mesh_headings(pubmed_string):
+    """Unique MeSH headings tagged in a PubMed-syntax search string, in order."""
+    seen, out = set(), []
+    for m in _MESH_TAG_RE.finditer(pubmed_string or ""):
+        h = m.group(1).strip()
+        key = h.lower()
+        if h and key not in seen:
+            seen.add(key)
+            out.append(h)
+    return out
+
+
+def _mesh_exists(heading):
+    """True/False when NCBI confirms/denies the MeSH heading; None if it could
+    not be checked. Valid = esearch on db=mesh resolves the heading to >= 1
+    descriptor, which also accepts a valid entry term that maps to one."""
+    params = {"db": "mesh", "term": f'"{heading}"', "retmode": "json", "retmax": "0"}
+    if NCBI_API_KEY:
+        params["api_key"] = NCBI_API_KEY
+    try:
+        resp = _throttled_get(_PUBMED_THROTTLE, _ESEARCH_URL, params=params, timeout=10)
+        if resp.status_code != 200:
+            return None
+        res = resp.json().get("esearchresult", {})
+        # An unresolved phrase comes back as a "quotednotfound" warning (and/or
+        # count 0); a real descriptor / entry term resolves to >= 1 record.
+        warnings = res.get("warninglist", {}) or {}
+        notfound = [w.lower() for w in warnings.get("quotednotfound", [])]
+        if heading.lower() in notfound:
+            return False
+        try:
+            return int(res.get("count", "0")) > 0
+        except (TypeError, ValueError):
+            return None
+    except Exception:
+        return None
+
+
+def verify_mesh_headings(pubmed_string):
+    """Map each tagged MeSH heading in a PubMed string to True / False / None
+    (verified-valid / verified-invalid / could-not-verify)."""
+    return {h: _mesh_exists(h) for h in extract_mesh_headings(pubmed_string)}
+
+
 def grouped_and_query(keywords, field_prefix=""):
     """Build "(half1 OR'd) AND (half2 OR'd)" from the FULL keyword list.
 

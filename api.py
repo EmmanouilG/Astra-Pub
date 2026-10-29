@@ -168,6 +168,11 @@ class SearchGenerateRequest(BaseModel):
     keywords: Optional[List[str]] = None
     databases: Optional[List[str]] = None
 
+class VerifyHeadingsRequest(BaseModel):
+    # {dbId: searchString}. PubMed/Cochrane strings carry [MeSH] tags to verify;
+    # Scopus/ERIC strings carry none and simply contribute nothing.
+    strings: dict = {}
+
 class PaperPreviewRequest(BaseModel):
     keywords: List[str]
     databases: List[str]
@@ -877,6 +882,28 @@ _FILTER_DEFAULTS = {
     "language":   "Suggested: English — note that an English-only limit introduces language bias and should be justified",
     "studyTypes": "Suggested: the study designs your review type and PICO imply (confirm against the eligibility criteria)",
 }
+
+
+@app.post("/search/verify_headings")
+async def search_verify_headings(req: VerifyHeadingsRequest):
+    """Verify every tagged MeSH heading in the search strings against NCBI
+    (db=mesh) so the Step-3 review can be handed real validity results instead
+    of guessing. Returns {heading: true/false/null} and the invalid list.
+    Fails open: on timeout/error, headings come back as null (unverified)."""
+    from database_search import verify_mesh_headings
+    # Union all strings; the regex only matches [MeSH]-style tags, so Scopus /
+    # ERIC syntax contributes nothing and PubMed / Cochrane are covered.
+    combined = "\n".join(str(v) for v in (req.strings or {}).values())
+    loop = asyncio.get_event_loop()
+    try:
+        result = await asyncio.wait_for(
+            loop.run_in_executor(executor, verify_mesh_headings, combined),
+            timeout=60.0,
+        )
+    except asyncio.TimeoutError:
+        result = {}
+    invalid = [h for h, v in result.items() if v is False]
+    return {"headings": result, "invalid": invalid}
 
 
 @app.post("/search/generate")

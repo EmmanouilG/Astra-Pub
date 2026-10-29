@@ -295,6 +295,30 @@ if (!sessionStorage.getItem('final_summary')) {
     const dbLabels = databases.map(id => ALL_DATABASES.find(d => d.id === id)?.label || id)
     const checklistLabel = getTypeMeta(r?.researchTypeKey)?.checklist || 'PRISMA 2020'
 
+    // Verify the MeSH headings against NCBI so the reviewer is handed real
+    // validity results instead of guessing. The review prompt only challenges a
+    // heading when a verified result says it is invalid, so without this a
+    // fabricated [MeSH Terms] heading would pass. Fails open: on any error we
+    // supply nothing and the reviewer keeps its "treat as valid" default.
+    let meshVerificationBlock = ''
+    try {
+      const vres = await fetch(`${API_BASE}/search/verify_headings`, {
+        method:  'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body:    JSON.stringify({ strings: searchStrings }),
+      })
+      if (vres.ok) {
+        const vdata = await vres.json()
+        const entries = Object.entries(vdata.headings || {}).filter(([, v]) => v === true || v === false)
+        if (entries.length) {
+          const lines = entries.map(([h, v]) => v
+            ? `- "${h}": VALID (confirmed in MeSH).`
+            : `- "${h}": INVALID — not a MeSH descriptor or entry term. This is a BLOCKING defect: require it be removed or replaced with free-text ([Title/Abstract]) terms.`)
+          meshVerificationBlock = `\n\nVERIFIED MeSH HEADING RESULTS (checked just now against NCBI db=mesh — treat these as authoritative; any heading not listed was not checked, so keep treating it as valid):\n${lines.join('\n')}`
+        }
+      }
+    } catch { /* fail open — supply no verified results, reviewer keeps its default */ }
+
     const prompt = `You are a strict systematic review methodology expert following ${checklistLabel}.
 Reviewing Step 3 (Search Strategy).
 
@@ -320,7 +344,7 @@ SEARCH SENSITIVITY (systematic-review practice) — the search is built for RECA
 
 SCOPE — assess the SEARCH STRATEGY DESIGN only: concept coverage, the per-database search strings (controlled vocabulary + free text + Boolean), the database choice, and the researcher's FILTER DECISIONS (date limit / language / study-type). The SEARCH EXECUTION is performed and documented at the NEXT pipeline step (Execute search & deduplicate): do NOT require, and do NOT withhold approval for the absence of — the date each database was actually searched, the number of records retrieved per database, the deduplication method, a record of who ran the search, or a PRESS/peer-review log; note in at most one line that these are recorded at the execution step. Judge whether the strategy is correct, grounded, comprehensive, and reproducible AS A STRATEGY (complete, unambiguous strings another searcher could run), NOT on execution metadata that is not collected yet.
 
-CONTROLLED VOCABULARY (do not hallucinate headings) — you do NOT have access to the MeSH / Emtree / thesaurus browser. Do NOT claim that any subject heading (e.g. a [MeSH Terms] or [mh ...] term) is invalid, non-existent, outdated, or should be removed, and do NOT lower the verdict on that basis, UNLESS a verified validity result is supplied to you in this prompt. The reclassified Lactobacillus genus names (e.g. Lacticaseibacillus, Limosilactobacillus, Lactiplantibacillus) ARE real, current MeSH descriptors. If a heading's validity is uncertain, treat it as valid; you may, as an optional note only, suggest the researcher confirm it in the MeSH browser.
+CONTROLLED VOCABULARY (do not hallucinate headings) — you do NOT have access to the MeSH / Emtree / thesaurus browser. Do NOT claim that any subject heading (e.g. a [MeSH Terms] or [mh ...] term) is invalid, non-existent, outdated, or should be removed, and do NOT lower the verdict on that basis, UNLESS a verified validity result is supplied to you in this prompt. The reclassified Lactobacillus genus names (e.g. Lacticaseibacillus, Limosilactobacillus, Lactiplantibacillus) ARE real, current MeSH descriptors. If a heading's validity is uncertain, treat it as valid; you may, as an optional note only, suggest the researcher confirm it in the MeSH browser.${meshVerificationBlock}
 
 Check per ${checklistLabel}:
 1. Are at least ${minDatabases} databases covered? (${checklistLabel} minimum for this research type)
