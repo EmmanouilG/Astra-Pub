@@ -459,8 +459,8 @@ Research Title: ${s.title || 'Unknown'}
 
 PCC Framework:
 P (Population): ${pico.P}
-Concept (stored in the I field): ${pico.I}
-Context (stored in the C field): ${pico.C}
+Concept: ${pico.I}
+Context: ${pico.C}
 Research Question: ${pico.question}
 Research Value Statement: ${pico.valueStatement}
 
