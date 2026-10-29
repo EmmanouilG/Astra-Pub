@@ -799,7 +799,7 @@ VERDICT: NEEDS WORK`
                 { key: 'studiesEntered',    label: isCohort ? `All ${studyCount} data sources/instruments have been entered into the data sources table` : `All ${studyCount} included ${isScoping ? 'sources' : 'studies'} have been entered into the ${isScoping ? 'charting' : 'extraction'} table` },
                 { key: 'fieldsConsistent',  label: isCohort ? `The ${fields.length} data source fields were applied consistently across every source` : `The ${fields.length} ${isScoping ? 'charting' : 'extraction'} fields were applied consistently across every ${isScoping ? 'source' : 'study'}` },
                 { key: 'accessTracked',     label: isCohort ? `Reliability/validity evidence is recorded for the data sources (${accessKnown}/${studyCount})` : `Full-text access status is recorded for the included ${isScoping ? 'sources' : 'studies'} (${accessKnown}/${studyCount})` },
-                { key: 'limitationsListed', label: `All ${limitations.length} limitations are acknowledged and will be disclosed in my manuscript` },
+                { key: 'limitationsListed', label: `All ${limitations.length} limitation${limitations.length === 1 ? '' : 's'} ${limitations.length === 1 ? 'is' : 'are'} acknowledged and will be disclosed in my manuscript` },
                 { key: 'conflictDeclared',  label: 'The conflict of interest statement is accurate and complete' },
               ].map(item => (
                 <div key={item.key} onClick={() => toggleCheck(item.key)}

@@ -521,7 +521,10 @@ def flow_diagram_png_bytes(flow: dict) -> bytes:
     ax.axis("off")
 
     title = f"{diagram_type} Flow Diagram"
-    if standard:
+    # Only append the standard when it differs from the type; flow_dict_from_numbers
+    # sets both to the checklist name, which would otherwise duplicate the label
+    # (e.g. "PRISMA-ScR 2018 Flow Diagram  (PRISMA-ScR 2018)").
+    if standard and standard != diagram_type:
         title += f"  ({standard})"
     ax.text(5, n + 0.6, title, ha="center", va="center", fontsize=13, fontweight="bold", color="#1F3864")
 

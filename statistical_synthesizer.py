@@ -146,7 +146,7 @@ OUTCOME_TYPE_MAP = {
 SOFTWARE_MAP = {
     "SYSTEMATIC_REVIEW": "R + NVivo",
     "META_ANALYSIS":      "R (metafor, meta packages)",
-    "SCOPING_REVIEW":     "Excel + NVivo",
+    "SCOPING_REVIEW":     "R (readxl, dplyr, ggplot2) + NVivo",
     "UMBRELLA_REVIEW":    "Excel + R (robumeta)",
     "RCT":                "R (lme4, emmeans) or SPSS",
     "COHORT_STUDY":       "R (survival, coxph) or Stata"
@@ -499,26 +499,30 @@ data %>%
 library(readxl)
 library(dplyr)
 library(ggplot2)
+library(janitor)   # clean_names(): make the vFINAL headers R-friendly
 
-# Load charting data
-# data <- read_xlsx("AstraPub_vFINAL.xlsx", sheet = "Data_Extraction")
+# Load charting data. The vFINAL workbook's charting sheet is named "Extraction";
+# clean_names() converts headers like "Country / setting" -> country_setting.
+# data <- read_xlsx("AstraPub_vFINAL.xlsx", sheet = "Extraction") %>% clean_names()
 
-# ── Frequency counts ──
+# ── Frequency counts (map the breadth of the evidence) ──
 table(data$study_design)
-table(data$country)
-table(data$year)
+table(data$country_setting)
 
 # ── Publication trend ──
-ggplot(data, aes(x = year)) +
-  geom_bar(fill = "steelblue") +
-  labs(title = "Sources by Year", x = "Year", y = "Count") +
-  theme_minimal()
+# 'year' is not a separate charting column; derive it from the citation first:
+# data <- data %>% mutate(year = as.integer(stringr::str_extract(citation, "[0-9]{4}")))
+# ggplot(data, aes(x = year)) +
+#   geom_bar(fill = "steelblue") +
+#   labs(title = "Sources by Year", x = "Year", y = "Count") +
+#   theme_minimal()
 
 # ── Thematic categorisation ──
-table(data$theme)
+# Add a 'theme' column during charting, then tabulate:
+# table(data$theme)
 
 # ── Country mapping ──
-data %>% count(country, sort = TRUE)
+data %>% count(country_setting, sort = TRUE)
 """
 
     elif research_type == "UMBRELLA_REVIEW":
