@@ -6,12 +6,6 @@ import { getStepsForType } from '../lib/stepRegistry'
 import { parseLabeledSections } from '../lib/parseLabeledSections'
 import { API_BASE } from '../lib/apiBase'
 
-// The local-folder Zotero option reads ~/Zotero on the BACKEND machine, so it
-// only works when the backend runs on the user's own computer. On a hosted
-// deployment (Vercel + Railway) there is no such folder, so hide it and point
-// the researcher to the web option instead.
-const LOCAL_ZOTERO_AVAILABLE = /localhost|127\.0\.0\.1/.test(API_BASE)
-
 // QA fix (E1, 2026-10-15): facts about existing reviews (search dates,
 // databases, scope) must come from their PUBLISHED records, fetched by DOI
 // from Europe PMC during the Innovation Audit (audit.existing_reviews) --
@@ -729,20 +723,20 @@ VERDICT: NEEDS WORK`
                 className="text-left border border-gray-700 hover:border-blue-500 rounded-xl p-4 transition">
                 <p className="text-white text-sm font-medium">📚 From my Zotero papers</p>
                 <p className="text-gray-500 text-xs mt-1">{isReviewType
-                  ? 'Reads your Zotero papers (web account or local) and induces the PICO from them — grounded and traceable to each one.'
-                  : 'Reads your Zotero papers (web account or local) and grounds the draft in them — the design stays yours, with the background traceable to each paper.'}</p>
+                  ? `Reads your Zotero papers (web) and induces the ${researchTypeKey === 'SCOPING_REVIEW' ? 'PCC' : 'PICO'} from them — grounded and traceable to each one.`
+                  : 'Reads your Zotero papers (web) and grounds the draft in them — the design stays yours, with the background traceable to each paper.'}</p>
               </button>
               <button onClick={() => { setDraftSource('dialogue'); setRechoose(false); setZProvenance([]); draftPICO(researchTypeKey, []) }}
                 className="text-left border border-gray-700 hover:border-blue-500 rounded-xl p-4 transition">
                 <p className="text-white text-sm font-medium">💬 From the dialogue &amp; audit</p>
-                <p className="text-gray-500 text-xs mt-1">Drafts the PICO from your research idea, keywords and innovation audit.</p>
+                <p className="text-gray-500 text-xs mt-1">Drafts the {researchTypeKey === 'SCOPING_REVIEW' ? 'PCC' : 'PICO'} from your research idea, keywords and innovation audit.</p>
               </button>
             </div>
           </div>
         ) : showZoteroPicker ? (
           <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
             <div className="flex items-center justify-between">
-              <p className="text-white font-semibold text-sm">Draft PICO from your Zotero papers</p>
+              <p className="text-white font-semibold text-sm">Draft {researchTypeKey === 'SCOPING_REVIEW' ? 'PCC' : 'PICO'} from your Zotero papers</p>
               <button onClick={() => { setDraftSource(null); setZMode(null); setZConnected(false); setZErr(''); setZSel(null); setReinduce(false) }} className="text-gray-500 hover:text-white text-xs transition">← change source</button>
             </div>
             {zErr && <div className="bg-red-950 border border-red-800 rounded-xl px-3 py-2 text-red-400 text-xs">{zErr}</div>}
@@ -756,15 +750,6 @@ VERDICT: NEEDS WORK`
                   <span className="text-sm font-medium">My Zotero account (web)</span>
                   <span className="block text-xs text-gray-500 mt-0.5">Reads your synced library — works from anywhere. Needs a Zotero API key.</span>
                 </button>
-                {LOCAL_ZOTERO_AVAILABLE ? (
-                  <button onClick={() => { setZMode('local'); loadZoteroCollections('local') }}
-                    className="w-full text-left border border-gray-800 hover:border-blue-500 hover:bg-gray-800 rounded-xl px-4 py-3 transition">
-                    <span className="text-sm font-medium">My computer (local folder)</span>
-                    <span className="block text-xs text-gray-500 mt-0.5">Reads ~/Zotero on this machine. Only when you run Astra-Pub locally.</span>
-                  </button>
-                ) : (
-                  <p className="text-gray-600 text-xs px-1 leading-relaxed">The local-folder option isn’t available on the hosted app — use <span className="text-gray-400">My Zotero account (web)</span> above. (It reads ~/Zotero on the server, so it only works when you run Astra-Pub on your own computer.)</p>
-                )}
               </div>
             ) : zBusy ? (
               <div className="flex items-center gap-3 py-2">
