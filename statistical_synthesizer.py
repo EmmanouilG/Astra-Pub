@@ -95,7 +95,7 @@ ANALYSIS_TEMPLATES = {
         "effect_measures":   ["Mean Difference (MD)", "Cohen's d", "Odds Ratio (OR)", "Number Needed to Treat (NNT)"],
         "heterogeneity":     "Not applicable for single RCT",
         "software":          ["SPSS", "R (lme4, emmeans)", "Stata", "SAS"],
-        "reporting":         "SPIRIT 2013 (protocol); CONSORT 2010 at completed-trial report stage",
+        "reporting":         "SPIRIT 2025 (protocol); CONSORT 2010 at completed-trial report stage",
         "icc_model":         "ICC (2,1) — two-way mixed model, absolute agreement — for reliability of outcome measures",
         "mixed_model":       "Linear Mixed Model (LMM) for repeated measures outcomes",
         "key_tests": [

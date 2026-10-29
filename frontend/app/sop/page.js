@@ -97,22 +97,22 @@ const TOOL_MAP = {
 
   // ── RCT-specific steps ──────────────────────────────────────────────
   '/rct-eligibility': {
-    phase: 'Eligibility Criteria (SPIRIT 2013 Item 10)',
+    phase: 'Eligibility Criteria (SPIRIT 2025 Item 14)',
     tools: [
       'ClinicalTrials.gov', 'WHO ICTRP', 'REDCap', 'SPIRIT checklist',
-      'SPIRIT 2013 checklist', 'OpenClinica', 'Castor EDC', 'CDISC standards',
+      'SPIRIT 2025 checklist', 'OpenClinica', 'Castor EDC', 'CDISC standards',
     ],
   },
   '/rct-interventions': {
-    phase: 'Intervention Description (SPIRIT 2013 Item 11)',
+    phase: 'Intervention Description (SPIRIT 2025 Item 15)',
     tools: [
       'REDCap', 'Castor EDC', 'OpenClinica', 'Medidata Rave',
-      'Oracle InForm', 'TIDieR checklist', 'SPIRIT 2013 Item 11',
+      'Oracle InForm', 'TIDieR checklist', 'SPIRIT 2025 Item 15',
       'Intervention Complexity Assessment (iCAT-SR)',
     ],
   },
   '/rct-outcomes': {
-    phase: 'Outcome Measurement (SPIRIT 2013 Item 12)',
+    phase: 'Outcome Measurement (SPIRIT 2025 Item 16)',
     tools: [
       'REDCap', 'COSMIN', 'COMET Initiative', 'ClinRO instruments',
       'Patient-Reported Outcome Measures (PROMs)', 'ePRO/eCOA platforms',
@@ -120,7 +120,7 @@ const TOOL_MAP = {
     ],
   },
   '/rct-samplesize': {
-    phase: 'Sample Size & Power (SPIRIT 2013 Item 14)',
+    phase: 'Sample Size & Power (SPIRIT 2025 Item 19)',
     tools: [
       'G*Power 3.1', 'R (pwr package)', 'PASS 2023', 'PS Software',
       'nQuery Advisor', 'Sealed Envelope sample size calculator',
@@ -128,27 +128,27 @@ const TOOL_MAP = {
     ],
   },
   '/rct-randomisation': {
-    phase: 'Randomisation (SPIRIT 2013 Items 16a-16b)',
+    phase: 'Randomisation (SPIRIT 2025 Items 21-22)',
     tools: [
       'Sealed Envelope', 'RITA (randomisation tool)', 'REDCap randomisation module',
       'Randomize.net', 'MinimPy (minimisation)', 'Clinstat (D. Altman)',
-      'SPIRIT 2013 Items 16a-16b',
+      'SPIRIT 2025 Items 21-22',
     ],
   },
   '/rct-blinding': {
-    phase: 'Blinding (SPIRIT 2013 Item 17)',
+    phase: 'Blinding (SPIRIT 2025 Item 24)',
     tools: [
       'REDCap', 'Castor EDC', 'IWRS / IVRS systems', 'Medidata Rave',
       'Blind allocation / pharmacy randomisation', 'Blinding Adequacy Assessment',
-      'SPIRIT 2013 Item 17',
+      'SPIRIT 2025 Item 24',
     ],
   },
   '/rct-analysis': {
-    phase: 'Statistical Analysis Plan (SPIRIT 2013 Item 20)',
+    phase: 'Statistical Analysis Plan (SPIRIT 2025 Item 27)',
     tools: [
       'R', 'Stata', 'SAS', 'SPSS', 'PASS — SAP template',
       'SAP Writing Tool (SAMPL guidelines)', 'R (lme4, nlme)', 'MICE (multiple imputation)',
-      'R (survival package)', 'SPIRIT 2013 SAP guidance',
+      'R (survival package)', 'SPIRIT 2025 SAP guidance',
     ],
   },
 

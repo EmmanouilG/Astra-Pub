@@ -215,7 +215,7 @@ QUESTION: [One clear, answerable question about the association between the expo
 VALUE: [2-3 sentences on what real-world value this cohort study adds, what gap it fills, and who benefits]
 
 Be specific and operationalizable. Each element should be clear enough to inform participant recruitment,
-exposure ascertainment, and confounder identification (STROBE Items 3, 6, 7).` : isRCT ? `You are a SPIRIT 2013 randomised controlled trial (protocol) methodology expert.
+exposure ascertainment, and confounder identification (STROBE Items 3, 6, 7).` : isRCT ? `You are a SPIRIT 2025 randomised controlled trial (protocol) methodology expert.
 Based on the following research information, draft the core trial design elements for this RCT protocol.
 This PICO defines the trial itself (participant eligibility, the intervention and control arms, and
 trial outcomes) — it is NOT eligibility criteria for selecting studies in a review.
@@ -389,7 +389,7 @@ For each issue found, state exactly what needs to be changed and why.
 
 End with exactly one of:
 VERDICT: APPROVED
-VERDICT: NEEDS WORK` : isRCT ? `You are a strict SPIRIT 2013 randomised controlled trial (protocol) methodology expert.
+VERDICT: NEEDS WORK` : isRCT ? `You are a strict SPIRIT 2025 randomised controlled trial (protocol) methodology expert.
 Verify this PICO / trial design framework for an RCT protocol. This defines the trial itself
 (participant eligibility, intervention and control arms, trial outcomes) — it is NOT eligibility
 criteria for selecting studies in a systematic review, so do not apply PRISMA or evaluate it as
@@ -405,14 +405,14 @@ O (Outcome): ${pico.O}
 Research Question: ${pico.question}
 Research Value Statement: ${pico.valueStatement}
 
-SCOPE — assess the trial's PICO / design question ONLY: SPIRIT 2013 Item 7 (objectives) and whether P/I/C/O correctly frame the trial. The items below are each collected in a LATER pipeline step, so do NOT require them here and do NOT withhold approval for their absence (note in at most one line that they are set later, if relevant): detailed eligibility operationalisation — exact cognitive/organ-function cut-offs, washout periods, full contraindication list (Item 10 — eligibility step); full intervention replication detail — exact mg dose, formulation, manufacturer, precise timing, NPO/missed-dose and concomitant-medication rules (Item 11 — interventions step); outcome measurement instruments, exact assessment schedule, adjudication rules and multiplicity handling (Item 12 — outcomes step); sample size and power inputs (Item 14 — sample-size step); randomisation sequence generation, block sizes, allocation ratio and concealment mechanism (Items 16a-16b — randomisation & allocation steps); the blinding mechanism (Item 17 — blinding step); and the statistical analysis plan, ITT/per-protocol and missing-data handling (Item 20 — analysis-plan step). A design decision the framework explicitly and appropriately defers to a later step is NOT a deficiency.
+SCOPE — assess the trial's PICO / design question ONLY: SPIRIT 2025 Item 10 (objectives) and whether P/I/C/O correctly frame the trial. The items below are each collected in a LATER pipeline step, so do NOT require them here and do NOT withhold approval for their absence (note in at most one line that they are set later, if relevant): detailed eligibility operationalisation — exact cognitive/organ-function cut-offs, washout periods, full contraindication list (Item 10 — eligibility step); full intervention replication detail — exact mg dose, formulation, manufacturer, precise timing, NPO/missed-dose and concomitant-medication rules (Item 11 — interventions step); outcome measurement instruments, exact assessment schedule, adjudication rules and multiplicity handling (Item 12 — outcomes step); sample size and power inputs (Item 14 — sample-size step); randomisation sequence generation, block sizes, allocation ratio and concealment mechanism (Items 16a-16b — randomisation & allocation steps); the blinding mechanism (Item 17 — blinding step); and the statistical analysis plan, ITT/per-protocol and missing-data handling (Item 20 — analysis-plan step). A design decision the framework explicitly and appropriately defers to a later step is NOT a deficiency.
 
-Verify each element against SPIRIT 2013 (at the design-question level):
+Verify each element against SPIRIT 2025 (at the design-question level):
 1. P — Is the population specific enough to frame the trial (age, condition, clinical/surgical setting)? Do NOT demand exact eligibility cut-offs, washout periods, or the full contraindication list — those are set in the eligibility step.
 2. I — Is the intervention/experimental arm clearly identified (agent, route, and the general regimen)? Do NOT demand the exact mg dose, formulation, manufacturer, or missed-dose rules — those are set in the interventions step.
-3. C — Is the comparator/control condition clearly defined? (SPIRIT 2013 Item 11)
+3. C — Is the comparator/control condition clearly defined? (SPIRIT 2025 Item 15)
 4. O — Are the primary and secondary outcomes named, clinical, and measurable, and do they include important harms / adverse events? Do NOT demand exact measurement instruments, assessment schedules, or a multiplicity plan — those are set in the outcomes step.
-5. Research Question — Does it clearly state the trial's hypothesis, framed as testing an intervention via randomisation (not as a review question)? (SPIRIT 2013 Item 7)
+5. Research Question — Does it clearly state the trial's hypothesis, framed as testing an intervention via randomisation (not as a review question)? (SPIRIT 2025 Item 10)
 6. Value Statement — Does it articulate the trial's contribution and the clinical gap it fills, with every claim about prior studies grounded in the source papers above? It need not state the final dose or sample size (set later).
 
 A PICO whose elements are correct, grounded, and cover primary + secondary outcomes (including harms) should be APPROVED even when downstream protocol detail (exact eligibility, dose, sample size, randomisation mechanics, analysis plan) is not yet specified.
@@ -541,7 +541,7 @@ VERDICT: NEEDS WORK`
       border: 'border-green-700', bg: 'bg-green-950/40', badge: 'bg-green-800 text-green-200',
       icon: '✓', title: 'Review Passed',
       message: researchTypeKey === 'RCT'
-        ? 'Claude found no methodological issues. Your PICO meets SPIRIT 2013 standards. You may complete the step or continue refining.'
+        ? 'Claude found no methodological issues. Your PICO meets SPIRIT 2025 standards. You may complete the step or continue refining.'
         : researchTypeKey === 'UMBRELLA_REVIEW'
         ? 'Claude found no methodological issues. Your PICO meets PRIOR 2022 standards. You may complete the step or continue refining.'
         : researchTypeKey === 'SCOPING_REVIEW'

@@ -108,7 +108,7 @@ export default function FinalReviewPage() {
   const submissionFiles = isRCT ? [
     { key: 'manuscript',      label: 'Manuscript',               ext: '.docx', icon: '📄', url: `${API_BASE}/packager/manuscript`,      filename: 'Manuscript.docx',          build: buildPackagePayload },
     { key: 'cover_letter',    label: 'Cover Letter',              ext: '.docx', icon: '✉️', url: `${API_BASE}/packager/cover_letter`,    filename: 'Cover_Letter.docx',        build: buildPackagePayload },
-    { key: 'checklist',       label: 'SPIRIT 2013 Checklist',     ext: '.pdf',  icon: '✅', url: `${API_BASE}/packager/checklist`,       filename: 'SPIRIT_Checklist.pdf',     build: buildPackagePayload },
+    { key: 'checklist',       label: 'SPIRIT 2025 Checklist',     ext: '.pdf',  icon: '✅', url: `${API_BASE}/packager/checklist`,       filename: 'SPIRIT_Checklist.pdf',     build: buildPackagePayload },
     { key: 'flow_diagram',    label: 'Participant Flow Diagram',  ext: '.png',  icon: '📊', url: `${API_BASE}/packager/flow_diagram`,    filename: 'Participant_Flow_Diagram.png', build: buildPackagePayload },
   ] : isScoping ? [
     { key: 'manuscript',      label: 'Manuscript',               ext: '.docx', icon: '📄', url: `${API_BASE}/packager/manuscript`,      filename: 'Manuscript.docx',          build: buildPackagePayload },

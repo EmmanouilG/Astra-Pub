@@ -33,7 +33,7 @@ export const NO_REGISTRY_TYPES = [
 
 // ── Research types that use a CLINICAL TRIAL registry ─────────
 // These are primary studies, not evidence syntheses — PROSPERO/OSF/
-// INPLASY do not apply. SPIRIT 2013 Item 2 (and CONSORT Item 23) require prospective
+// INPLASY do not apply. SPIRIT 2025 Item 4 (and CONSORT Item 23) require prospective
 // registration in a WHO-recognised trial registry (ClinicalTrials.gov,
 // WHO ICTRP, ISRCTN, EU-CTR, etc.) before enrolment begins.
 export const CLINICAL_TRIAL_REGISTRY_TYPES = [
@@ -343,7 +343,7 @@ function _finalReviewReplacer(key, value) {
 
 export function buildFinalReviewPrompt(research) {
   if (research.researchTypeKey === 'RCT') {
-    return `You are a strict RCT reporting methodology expert following SPIRIT 2013 (the protocol reporting standard).
+    return `You are a strict RCT reporting methodology expert following SPIRIT 2025 (the protocol reporting standard).
 You are conducting a FINAL review of a complete RCT protocol pipeline.
 
 Research Title: ${research.title}
@@ -367,7 +367,7 @@ Your task:
 4. Check the randomisation and allocation concealment (Steps 7-8) are consistent with the blinding plan (Step 9).
 5. Check the statistical analysis plan (Step 10) matches the outcomes defined in Step 5.
 6. Check for any contradictions between steps.
-7. List any SPIRIT 2013 items still not addressed.
+7. List any SPIRIT 2025 items still not addressed.
 8. Check all limitations are properly disclosed.
 
 End with exactly one of:

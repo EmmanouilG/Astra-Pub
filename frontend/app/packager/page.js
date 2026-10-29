@@ -76,7 +76,7 @@ export default function Packager() {
   const isScoping = researchTypeKey === 'SCOPING_REVIEW'
   const isCohort = researchTypeKey === 'COHORT_STUDY'
   const isMeta = researchTypeKey === 'META_ANALYSIS'
-  const checklistName = isUmbrella ? 'PRIOR 2022' : isScoping ? 'PRISMA-ScR 2018' : isRCT ? 'SPIRIT 2013' : isCohort ? 'STROBE 2007' : isMeta ? 'PRISMA 2020 + MOOSE' : 'PRISMA 2020'
+  const checklistName = isUmbrella ? 'PRIOR 2022' : isScoping ? 'PRISMA-ScR 2018' : isRCT ? 'SPIRIT 2025' : isCohort ? 'STROBE 2007' : isMeta ? 'PRISMA 2020 + MOOSE' : 'PRISMA 2020'
   // Flow diagram stays PRISMA for a Meta-Analysis, so the short label (used for
   // the flow-diagram heading/filename) remains 'PRISMA'; the checklist total
   // below is the combined PRISMA 27 + MOOSE 34 = 61.
@@ -334,7 +334,7 @@ export default function Packager() {
     setReviewing(true); saveEdits()
     const id = sessionStorage.getItem('active_research_id'); const r = id ? getResearch(id) : null
     const sectionKeys = Object.keys(sections)
-    const prompt = isRCT ? `You are a strict RCT reporting methodology expert following SPIRIT 2013 (the protocol reporting standard).
+    const prompt = isRCT ? `You are a strict RCT reporting methodology expert following SPIRIT 2025 (the protocol reporting standard).
 Reviewing Step ${lastStepNumber} (Publication Packager) — assembling the final submission package for an RCT PROTOCOL.
 
 Research Title: ${r?.title || 'Unknown'}
@@ -358,7 +358,7 @@ Planned participant flow:
 
 Cover Letter: ${coverLetter}
 Funding statement: ${r?.data?.reporting?.fundingStatement || 'Not provided'}
-Author Checklist Items: ${authorChecklist.length} (SPIRIT 2013 requires 33)
+Author Checklist Items: ${authorChecklist.length} (SPIRIT 2025 requires 34)
 User Edits: ${userEdits.length}
 
 Review: Are all required manuscript sections present? Is the planned participant flow arithmetically consistent? Is the cover letter professional? Is the checklist sufficient (33 items)? Any issues that would cause desk rejection at a Q1 journal (e.g. Trials, BMC)?
@@ -424,7 +424,7 @@ VERDICT: NEEDS WORK`
     try {
       const res = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) })
       const data = await res.json()
-      const result = { stepNumber: lastStepNumber, stepLabel: isRCT ? 'Publication Packager (SPIRIT 2013)' : isUmbrella ? 'Publication Packager (PRIOR)' : isScoping ? 'Publication Packager (PRISMA-ScR)' : isCohort ? 'Publication Packager (STROBE)' : 'Publication Packager', verdict: data.verdict, feedback: data.feedback, userEdits: userEdits.length, timestamp: Date.now() }
+      const result = { stepNumber: lastStepNumber, stepLabel: isRCT ? 'Publication Packager (SPIRIT 2025)' : isUmbrella ? 'Publication Packager (PRIOR)' : isScoping ? 'Publication Packager (PRISMA-ScR)' : isCohort ? 'Publication Packager (STROBE)' : 'Publication Packager', verdict: data.verdict, feedback: data.feedback, userEdits: userEdits.length, timestamp: Date.now() }
       setReviewResult(result); if (id) saveStepReview(id, lastStepNumber, result)
     } catch { setReviewResult({ verdict: 'ERROR', feedback: 'Could not connect to API.', timestamp: Date.now() }) }
     setReviewing(false)

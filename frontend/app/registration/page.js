@@ -179,10 +179,10 @@ export default function RegistrationPage() {
     const checklistName = getTypeMeta(r?.researchTypeKey)?.checklist || 'PRISMA 2020'
     const isPrismaFamily = checklistName.startsWith('PRISMA 2020')
     const expertLabel = isTrial
-      ? 'RCT methodology expert following SPIRIT 2013'
+      ? 'RCT methodology expert following SPIRIT 2025'
       : `systematic review methodology expert following ${checklistName}`
     const checkHeading = isTrial
-      ? 'Check per SPIRIT 2013 Item 2:'
+      ? 'Check per SPIRIT 2025 Item 4:'
       : isPrismaFamily
         ? 'Check per PRISMA 2020 Item 2:'
         : `Check per ${checklistName}'s prospective-registration requirement:`
@@ -293,7 +293,7 @@ VERDICT: NEEDS WORK`
           {regPath === 'trial_registry' ? (
             <p className="text-gray-400 text-sm">
               Register your trial <span className="text-white font-medium">before</span> enrolment
-              begins. This is required by SPIRIT 2013 Item 2 for transparency and to prevent
+              begins. This is required by SPIRIT 2025 Item 4 for transparency and to prevent
               selective outcome reporting.
             </p>
           ) : (
@@ -311,7 +311,7 @@ VERDICT: NEEDS WORK`
             <p className="text-gray-400 text-sm leading-relaxed">
               Prospective trial registration prevents selective outcome reporting and
               publication bias, and lets readers verify the trial was conducted as planned.
-              It is a mandatory requirement of SPIRIT 2013 (Item 2) and most Q1 journals —
+              It is a mandatory requirement of SPIRIT 2025 (Item 4) and most Q1 journals —
               many require the registration number in the abstract.
             </p>
           ) : (
@@ -590,7 +590,7 @@ VERDICT: NEEDS WORK`
                 <div className="mt-3 bg-yellow-950 border border-yellow-800 rounded-xl px-4 py-3 space-y-2">
                   <p className="text-yellow-300 text-xs leading-relaxed">
                     ⚠ Retrospective registration must be disclosed in your Methods section per
-                    SPIRIT 2013 Item 2. Claude will flag this during the review.
+                    SPIRIT 2025 Item 4. Claude will flag this during the review.
                   </p>
                 </div>
               )}

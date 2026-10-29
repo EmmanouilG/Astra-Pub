@@ -120,47 +120,50 @@ const PRISMA_SCR_CHECKLIST_ITEMS = [
   { section: 'Other',        item: 22, label: 'Describes funding sources for included sources of evidence and for the scoping review, and the role of funders' },
 ]
 
-// SPIRIT 2013 checklist, flattened to 33 rows (merging each item's a/b/c/d
+// SPIRIT 2025 checklist, flattened to 34 rows (merging each item's a/b/c/d
 // sub-parts into one descriptive line, same simplification style as the
-// PRISMA list above) — Chan A-W, Tetzlaff JM, Altman DG, et al. SPIRIT 2013
-// Statement: defining standard protocol items for clinical trials. Ann Intern
-// Med 2013;158:200-207. This is the PROTOCOL reporting standard — the correct
-// instrument for a trial protocol. (CONSORT 2010 governs the COMPLETED-trial
-// report, whose results items a design-stage protocol cannot yet satisfy.)
-const SPIRIT_2013_CHECKLIST_ITEMS = [
-  { section: 'Administrative information', item: 1,  label: 'Descriptive title identifying the study design, population, interventions, and, if applicable, trial acronym' },
-  { section: 'Administrative information', item: 2,  label: 'Trial identifier and registry name (or a statement that it will be registered); WHO Trial Registration Data Set' },
-  { section: 'Administrative information', item: 3,  label: 'Protocol version number and date' },
-  { section: 'Administrative information', item: 4,  label: 'Sources and types of financial, material, and other support' },
-  { section: 'Administrative information', item: 5,  label: 'Roles and responsibilities — contributors, sponsor, role of sponsor/funders, and coordinating/oversight committees' },
-  { section: 'Introduction',               item: 6,  label: 'Background and rationale, including choice of comparators and a summary of relevant studies' },
-  { section: 'Introduction',               item: 7,  label: 'Specific objectives or hypotheses' },
-  { section: 'Introduction',               item: 8,  label: 'Trial design — type (e.g. parallel group), allocation ratio, and framework (superiority, equivalence, non-inferiority)' },
-  { section: 'Methods: Participants, interventions, outcomes', item: 9,  label: 'Study setting and list of sites where data will be collected' },
-  { section: 'Methods: Participants, interventions, outcomes', item: 10, label: 'Eligibility criteria for participants (and for sites/individuals delivering the interventions)' },
-  { section: 'Methods: Participants, interventions, outcomes', item: 11, label: 'Interventions for each arm with enough detail for replication; criteria for modifying/discontinuing; adherence strategies; permitted/prohibited concomitant care' },
-  { section: 'Methods: Participants, interventions, outcomes', item: 12, label: 'Primary and secondary outcomes, each with its measurement tool and assessment timepoint' },
-  { section: 'Methods: Participants, interventions, outcomes', item: 13, label: 'Participant timeline — schedule of enrolment, interventions, and assessments' },
-  { section: 'Methods: Participants, interventions, outcomes', item: 14, label: 'Sample size and how it was determined (assumptions, effect size, power, attrition)' },
-  { section: 'Methods: Participants, interventions, outcomes', item: 15, label: 'Recruitment strategies to reach the target sample size' },
-  { section: 'Methods: Assignment of interventions', item: 16, label: 'Allocation — sequence generation, concealment mechanism, and who generates/enrols/assigns' },
-  { section: 'Methods: Assignment of interventions', item: 17, label: 'Blinding (masking) — who is blinded and how; circumstances for and procedure to reveal allocation' },
-  { section: 'Methods: Data collection, management, analysis', item: 18, label: 'Data collection methods (with instrument reliability) and plans to promote retention and complete follow-up' },
-  { section: 'Methods: Data collection, management, analysis', item: 19, label: 'Data management — entry, coding, security, and storage' },
-  { section: 'Methods: Data collection, management, analysis', item: 20, label: 'Statistical methods for primary and secondary outcomes, additional analyses, and handling of analysis populations and missing data' },
-  { section: 'Methods: Monitoring', item: 21, label: 'Data monitoring committee and its remit; any interim analyses and stopping guidelines' },
-  { section: 'Methods: Monitoring', item: 22, label: 'Plans for collecting, assessing, reporting, and managing harms (adverse events)' },
-  { section: 'Methods: Monitoring', item: 23, label: 'Frequency and procedures for auditing trial conduct, if any' },
-  { section: 'Ethics and dissemination', item: 24, label: 'Plans for seeking research ethics committee / institutional review board approval' },
-  { section: 'Ethics and dissemination', item: 25, label: 'Plans for communicating important protocol amendments to relevant parties' },
-  { section: 'Ethics and dissemination', item: 26, label: 'Consent or assent process; and consent for collection/use of data and biological specimens, if applicable' },
-  { section: 'Ethics and dissemination', item: 27, label: 'How confidentiality of participant data is maintained' },
-  { section: 'Ethics and dissemination', item: 28, label: 'Financial and other competing interests for the sponsor and investigators' },
-  { section: 'Ethics and dissemination', item: 29, label: 'Statement of who will have access to the final trial dataset' },
-  { section: 'Ethics and dissemination', item: 30, label: 'Provisions for ancillary and post-trial care, and compensation for harm' },
-  { section: 'Ethics and dissemination', item: 31, label: 'Dissemination policy — results communication, authorship eligibility, and public access to protocol, data, and code' },
-  { section: 'Appendices', item: 32, label: 'Model consent form and other related documentation given to participants' },
-  { section: 'Appendices', item: 33, label: 'Plans for collection, laboratory evaluation, and storage of biological specimens, if applicable' },
+// PRISMA list above) — SPIRIT 2025 Statement, BMJ 2025;389:e081477
+// (doi:10.1136/bmj-2024-081477). SPIRIT 2025 SUPERSEDES SPIRIT 2013, which
+// should no longer be used or cited. This is the PROTOCOL reporting standard —
+// the correct instrument for a trial protocol. (CONSORT 2010/2025 governs the
+// COMPLETED-trial report, whose results items a design-stage protocol cannot
+// yet satisfy.) New in 2025: an Open Science section (items 4-8), patient and
+// public involvement (item 11), and trial monitoring (item 29); 34 items (was 33).
+const SPIRIT_2025_CHECKLIST_ITEMS = [
+  { section: 'Administrative information', item: 1,  label: 'Title stating the trial design, population, and interventions, identified as a protocol; and a structured summary including WHO Trial Registration Data Set items' },
+  { section: 'Administrative information', item: 2,  label: 'Protocol version — date and identifier' },
+  { section: 'Administrative information', item: 3,  label: 'Roles and responsibilities — protocol contributors, sponsor contact, role of sponsor/funders, and coordinating/steering/adjudication/data-management committees' },
+  { section: 'Open science', item: 4,  label: 'Trial registration — registry name, identifying number (with URL), and date of registration; or the intended registry if not yet registered' },
+  { section: 'Open science', item: 5,  label: 'Where the trial protocol and statistical analysis plan can be accessed' },
+  { section: 'Open science', item: 6,  label: 'Where and how the de-identified participant data (with data dictionary), statistical code, and other materials will be accessible' },
+  { section: 'Open science', item: 7,  label: 'Sources of funding and other support; and financial and other conflicts of interest for principal investigators and steering committee members' },
+  { section: 'Open science', item: 8,  label: 'Dissemination policy — plans to communicate results to participants, professionals, the public and others (registry reporting, plain-language summary, publication)' },
+  { section: 'Introduction',   item: 9,  label: 'Background and rationale, including benefits and harms of each intervention, and the explanation for the choice of comparator' },
+  { section: 'Introduction',   item: 10, label: 'Specific objectives related to benefits and harms' },
+  { section: 'Methods: Patient and public involvement, trial design', item: 11, label: 'Patient and public involvement in the design, conduct, and reporting of the trial (or plans for it) — NEW in SPIRIT 2025' },
+  { section: 'Methods: Patient and public involvement, trial design', item: 12, label: 'Trial design — type (e.g. parallel group, crossover), allocation ratio, and framework (superiority, equivalence, non-inferiority, exploratory)' },
+  { section: 'Methods: Participants, interventions, outcomes', item: 13, label: 'Trial setting — settings and locations (e.g. community, hospital; countries, sites) where the trial will be conducted' },
+  { section: 'Methods: Participants, interventions, outcomes', item: 14, label: 'Eligibility criteria for participants, and if applicable for sites and for individuals who will deliver the interventions' },
+  { section: 'Methods: Participants, interventions, outcomes', item: 15, label: 'Intervention and comparator with enough detail for replication; criteria for discontinuing/modifying; adherence strategies; and permitted/prohibited concomitant care' },
+  { section: 'Methods: Participants, interventions, outcomes', item: 16, label: 'Primary and secondary outcomes — measurement variable, analysis metric, method of aggregation, and timepoint for each' },
+  { section: 'Methods: Participants, interventions, outcomes', item: 17, label: 'Harms — how they are defined and will be assessed (systematically or non-systematically)' },
+  { section: 'Methods: Participants, interventions, outcomes', item: 18, label: 'Participant timeline — schedule of enrolment, interventions (incl. run-ins/washouts), assessments and visits; a schematic diagram is recommended' },
+  { section: 'Methods: Participants, interventions, outcomes', item: 19, label: 'Sample size — how it was determined, including all supporting assumptions' },
+  { section: 'Methods: Participants, interventions, outcomes', item: 20, label: 'Recruitment — strategies for achieving adequate enrolment to reach the target sample size' },
+  { section: 'Methods: Assignment of interventions', item: 21, label: 'Randomisation — who generates the allocation sequence and the method; type of randomisation and any stratification/restriction (e.g. blocking)' },
+  { section: 'Methods: Assignment of interventions', item: 22, label: 'Allocation concealment mechanism used to implement the random sequence, with steps to conceal it until interventions are assigned' },
+  { section: 'Methods: Assignment of interventions', item: 23, label: 'Implementation — whether those who enrol and those who assign participants will have access to the random allocation sequence' },
+  { section: 'Methods: Assignment of interventions', item: 24, label: 'Blinding — who will be blinded; how blinding will be achieved and the similarity of interventions; and circumstances/procedure for unblinding' },
+  { section: 'Methods: Data collection, management, analysis', item: 25, label: 'Data collection methods (with instrument reliability/validity and quality processes) and plans to promote retention and complete follow-up' },
+  { section: 'Methods: Data collection, management, analysis', item: 26, label: 'Data management — entry, coding, security, storage, and access to data for trial investigators' },
+  { section: 'Methods: Data collection, management, analysis', item: 27, label: 'Statistical methods for primary/secondary outcomes (incl. harms); the analysis population; handling of missing data; and additional analyses (subgroup/sensitivity)' },
+  { section: 'Methods: Monitoring', item: 28, label: 'Data monitoring committee — composition, role, independence, and conflicts of interest (or why none is needed); and any interim analyses and stopping guidelines' },
+  { section: 'Methods: Monitoring', item: 29, label: 'Trial monitoring — frequency and procedures for monitoring trial conduct; if none, an explanation — NEW in SPIRIT 2025 (replaces the 2013 auditing item)' },
+  { section: 'Ethics', item: 30, label: 'Plans for seeking research ethics committee / institutional review board approval' },
+  { section: 'Ethics', item: 31, label: 'Plans for communicating important protocol modifications to relevant parties' },
+  { section: 'Ethics', item: 32, label: 'Consent or assent — who will obtain it and how; and additional provisions for use of data and biological specimens in ancillary studies, if applicable' },
+  { section: 'Ethics', item: 33, label: 'Confidentiality — how personal information is collected, shared, and maintained before, during, and after the trial' },
+  { section: 'Ethics', item: 34, label: 'Ancillary and post-trial care — provisions, if any, and compensation for those harmed by trial participation' },
 ]
 
 // STROBE 2007 checklist, flattened to 22 rows (merging each item's a/b/c/d/e
@@ -273,14 +276,14 @@ const SECTION_DRAFT_GUIDE = {
   appendices:   'Only supplementary material that exists in the data (e.g. a verbatim search strategy, competing-interests or data-availability statements). Do not fabricate supplementary content.',
 }
 
-// SPIRIT 2013 (protocol) section guides for a randomised-trial manuscript — a
+// SPIRIT 2025 (protocol) section guides for a randomised-trial manuscript — a
 // primary study, NOT a systematic review. Sections not overridden fall back to
 // the review guide above.
 const RCT_SECTION_GUIDE = {
   title:        'A concise title identifying the design as a randomised controlled trial (state "protocol" if the trial has no results yet) and the topic/population.',
   abstract:     'A structured protocol abstract: Background, Methods (design, participants, interventions for each arm, primary outcome, randomisation, blinding, sample size), Results, and Conclusions, taken from the trial-design data. If the trial has no participant or outcome data yet (a protocol), state plainly that results are not yet available and NEVER fabricate results.',
   introduction: 'Scientific background and rationale, and an explicit objective/hypothesis framed around the PICO (population, intervention, comparator, primary outcome). Cite prior studies only if they appear in the data. One to two short paragraphs.',
-  methods:      'SPIRIT 2013 Methods for a TRIAL PROTOCOL, drawn from the trial-design data fields (eligibility, interventions, outcomes, sample_size, randomisation, blinding, analysis_plan): trial design and setting; participant eligibility; the intervention and comparator for each arm described in enough detail to replicate (agent, dose, schedule, route); primary and secondary outcomes with how and when they are assessed; the sample size with its assumptions; randomisation (sequence generation, allocation concealment, implementation) and stratification; blinding (who is blinded and how); and the statistical analysis plan (primary estimand/estimator, ITT, per-protocol, missing data, subgroups). Do NOT describe a literature search, study selection, data extraction, evidence synthesis, meta-analysis, heterogeneity or GRADE — those are systematic-review concepts and MUST NOT appear in a primary-trial manuscript.',
+  methods:      'SPIRIT 2025 Methods for a TRIAL PROTOCOL, drawn from the trial-design data fields (eligibility, interventions, outcomes, sample_size, randomisation, blinding, analysis_plan): trial design and setting; participant eligibility; the intervention and comparator for each arm described in enough detail to replicate (agent, dose, schedule, route); primary and secondary outcomes with how and when they are assessed; the sample size with its assumptions; randomisation (sequence generation, allocation concealment, implementation) and stratification; blinding (who is blinded and how); and the statistical analysis plan (primary estimand/estimator, ITT, per-protocol, missing data, subgroups). Do NOT describe a literature search, study selection, data extraction, evidence synthesis, meta-analysis, heterogeneity or GRADE — those are systematic-review concepts and MUST NOT appear in a primary-trial manuscript.',
   results:      'Results for a TRIAL (at protocol stage, state results are not yet available): participant flow (from the trial flow data), recruitment and follow-up periods, baseline characteristics by arm, the primary-outcome result (effect estimate with CI), secondary outcomes and harms — using ONLY numbers present in the data. If the trial has not been conducted (no participant-level or outcome data), state clearly that results are not yet available and do NOT fabricate any; do NOT present the background studies as results of this trial.',
   discussion:   'Interpretation of the trial in the context of prior evidence, strengths and limitations, and implications for practice and research. If there are no results yet, discuss the design rationale and the prior evidence that motivated it; do not interpret results that do not exist.',
   conclusion:   'A brief, cautious conclusion. If the trial has no results yet, state that no conclusion about efficacy or safety can be drawn until the trial is completed.',
@@ -409,7 +412,7 @@ export default function ReportingPage() {
   const isScoping = research?.researchTypeKey === 'SCOPING_REVIEW'
   const isCohort = research?.researchTypeKey === 'COHORT_STUDY'
   const isMeta = research?.researchTypeKey === 'META_ANALYSIS'
-  const checklistName = isUmbrella ? 'PRIOR 2022' : isScoping ? 'PRISMA-ScR 2018' : isRCT ? 'SPIRIT 2013' : isCohort ? 'STROBE 2007' : isMeta ? 'PRISMA 2020 + MOOSE' : 'PRISMA 2020'
+  const checklistName = isUmbrella ? 'PRIOR 2022' : isScoping ? 'PRISMA-ScR 2018' : isRCT ? 'SPIRIT 2025' : isCohort ? 'STROBE 2007' : isMeta ? 'PRISMA 2020 + MOOSE' : 'PRISMA 2020'
   // Short label drives the FLOW-DIAGRAM heading/filename, which for a
   // Meta-Analysis is still a PRISMA flow — so it stays 'PRISMA' even though the
   // reporting checklist is the combined PRISMA 2020 + MOOSE set below.
@@ -461,7 +464,7 @@ export default function ReportingPage() {
   // Manuscript sections
   const [sections, setSections] = useState({})
 
-  // Reporting checklist (PRISMA for reviews, SPIRIT 2013 for the RCT protocol)
+  // Reporting checklist (PRISMA for reviews, SPIRIT 2025 for the RCT protocol)
   const [checkedItems, setCheckedItems] = useState({})
 
   // Other fields
@@ -620,7 +623,7 @@ export default function ReportingPage() {
   // Returns the drafted text, or '' on failure.
   const draftSection = async (sectionKey, sectionLabel) => {
     const d = research?.data || {}
-    const guideline = isRCT ? 'SPIRIT 2013' : isUmbrella ? 'PRIOR 2022'
+    const guideline = isRCT ? 'SPIRIT 2025' : isUmbrella ? 'PRIOR 2022'
       : isScoping ? 'PRISMA-ScR 2018' : isCohort ? 'STROBE 2007'
       : isMeta ? 'PRISMA 2020 and MOOSE' : 'PRISMA 2020'
     // Grounding is type-conditional: review types get the review-pipeline fields
@@ -707,7 +710,7 @@ ${JSON.stringify(grounding, _draftReplacer, 2)}`
   // competing-interests or data-availability statements) — so the reviewer
   // judges content that exists instead of flagging it absent.
   const reviewSections      = MANUSCRIPT_SECTIONS.filter(s => s.required || (sections[s.key] || '').trim())
-  const checklistItems      = isRCT ? SPIRIT_2013_CHECKLIST_ITEMS : isUmbrella ? PRIOR_CHECKLIST_ITEMS : isScoping ? PRISMA_SCR_CHECKLIST_ITEMS : isCohort ? STROBE_CHECKLIST_ITEMS : isMeta ? META_ANALYSIS_CHECKLIST_ITEMS : PRISMA_CHECKLIST_ITEMS
+  const checklistItems      = isRCT ? SPIRIT_2025_CHECKLIST_ITEMS : isUmbrella ? PRIOR_CHECKLIST_ITEMS : isScoping ? PRISMA_SCR_CHECKLIST_ITEMS : isCohort ? STROBE_CHECKLIST_ITEMS : isMeta ? META_ANALYSIS_CHECKLIST_ITEMS : PRISMA_CHECKLIST_ITEMS
   const checklistTotal      = checklistItems.length
   const checkedPrismaCount  = Object.values(checkedItems).filter(Boolean).length
   const groupedChecklist    = checklistItems.reduce((acc, item) => {
@@ -806,7 +809,7 @@ ${JSON.stringify(grounding, _draftReplacer, 2)}`
       .map(i => `${checkedItems[i.item] ? '[x]' : '[ ]'} #${i.item} ${i.label}`)
       .join('\n')
 
-    const prompt = isRCT ? `You are a strict RCT reporting methodology expert following SPIRIT 2013 (the protocol reporting standard).
+    const prompt = isRCT ? `You are a strict RCT reporting methodology expert following SPIRIT 2025 (the protocol reporting standard).
 Reviewing ${reportStepsLabel} (planned participant-flow diagram + Manuscript writing) for an RCT PROTOCOL.
 
 Research Title  : ${r?.title || 'Unknown'}
@@ -835,16 +838,16 @@ Planned participant flow (target numbers):
 Manuscript sections (${completedSections.length}/${requiredSections.length} required written) — FULL CONTENT below, so verify what is ACTUALLY reported, not merely that a section exists. Check every content-level item (protocol/registration e.g. PROSPERO, verbatim search strategy, risk-of-bias tool and results, synthesis method and its rationale, certainty/GRADE, single- vs dual-reviewer disclosure, data-availability statement, discussion subsections) against THIS text; flag an item as missing ONLY if it is genuinely absent here. "[PLACEHOLDER]" marks a spot the researcher reserved for data not yet available — treat it as addressed-but-pending, neither fabricated nor missing:
 ${reviewSections.map(s => { const t = (sections[s.key] || '').trim(); return `\n----- ${s.label} -----\n${t ? (t.length > 16000 ? t.slice(0, 16000) + ' …[truncated for review only; the full section is complete in the manuscript]' : t) : '(empty — not written)'}` }).join('\n')}
 
-SPIRIT 2013 checklist — ${checkedPrismaCount}/33 items marked addressed. Per-item status below ([x] = addressed, [ ] = not yet); treat the [ ] items as the ones not yet addressed and do NOT guess which are missing:
+SPIRIT 2025 checklist — ${checkedPrismaCount}/34 items marked addressed. Per-item status below ([x] = addressed, [ ] = not yet); treat the [ ] items as the ones not yet addressed and do NOT guess which are missing:
 ${checklistStatus}
 Cover letter: ${coverLetter.length > 50 ? 'Written' : 'Missing or too short'}
 Funding statement: ${fundingStatement}
 
-Check per SPIRIT 2013:
+Check per SPIRIT 2025:
 1. Is the planned participant flow arithmetically consistent (randomised = allocated intervention + allocated comparator; analysed ≤ allocated − lost to follow-up per arm)?
 2. Does the planned randomised total align with the sample size calculated in Step 6?
 3. Are all required manuscript sections completed? (Step 12)
-4. Are at least ${minChecklistItems}/33 SPIRIT 2013 checklist items addressed?
+4. Are at least ${minChecklistItems}/34 SPIRIT 2025 checklist items addressed?
 5. Are results-dependent sections (Results, Discussion, Harms, Baseline data) appropriately marked as pending trial completion rather than fabricated?
 6. Are funding sources and conflicts of interest properly declared?
 7. Is the manuscript ready to move to final submission packaging (Step 13)?
@@ -975,7 +978,7 @@ VERDICT: NEEDS WORK`
           {isRCT ? (
             <p className="text-gray-400 text-sm">
               Complete your planned participant flow (step 11) and write your manuscript
-              sections (step 12), checking compliance with the SPIRIT 2013 33-item checklist. Since
+              sections (step 12), checking compliance with the SPIRIT 2025 34-item checklist. Since
               the trial hasn't been conducted yet, the flow numbers are a planned/target enrollment —
               a normal artifact for a protocol. The final submission package is assembled in the next step.
             </p>
@@ -1327,7 +1330,7 @@ I am pleased to submit our randomised controlled trial protocol titled "${resear
 
 This trial addresses [brief description of the clinical gap and contribution].
 
-The manuscript follows the SPIRIT 2013 reporting guidelines for clinical trial protocols. [Add any specific points relevant to the journal.]
+The manuscript follows the SPIRIT 2025 reporting guidelines for clinical trial protocols. [Add any specific points relevant to the journal.]
 
 We confirm that this work is original, has not been published elsewhere, and is not under consideration by another journal.
 

@@ -195,9 +195,9 @@ RESEARCH_TYPES = {
     "5": {
         "id":        "RCT",
         "label":     "Randomized Controlled Trial (RCT)",
-        "checklist": "SPIRIT 2013",
+        "checklist": "SPIRIT 2025",
         "playbook": {
-            "checklist": "SPIRIT 2013",
+            "checklist": "SPIRIT 2025",
             "sections": [
                 "Title",
                 "Abstract",
@@ -229,7 +229,7 @@ RESEARCH_TYPES = {
                 "Record all adverse events",
                 "Analyse using ANCOVA adjusting for baseline",
                 "Generate planned participant flow diagram",
-                "Write manuscript following SPIRIT 2013 checklist"
+                "Write manuscript following SPIRIT 2025 checklist"
             ]
         }
     },

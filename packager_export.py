@@ -242,11 +242,11 @@ def markdown_from_checklist(items: list, is_rct: bool = False, checklist_name: s
     actually-confirmed checklist items. checklist_name (e.g. "PRISMA 2020 +
     MOOSE", "PRISMA-ScR 2018") takes precedence when given — it's the
     research type's actual declared standard, from RESEARCH_TYPES in
-    router.py. Falls back to the is_rct binary (PRISMA 2020 / SPIRIT 2013)
+    router.py. Falls back to the is_rct binary (PRISMA 2020 / SPIRIT 2025)
     only when no checklist_name is supplied, preserving old call sites."""
     items = items or []
     title = f"{checklist_name} Author Checklist" if checklist_name else (
-        "SPIRIT 2013 Author Checklist" if is_rct else "PRISMA 2020 Author Checklist"
+        "SPIRIT 2025 Author Checklist" if is_rct else "PRISMA 2020 Author Checklist"
     )
     lines = [f"# {title}", ""]
     for item in items:
@@ -316,7 +316,7 @@ def flow_dict_from_numbers(flow: dict, is_rct: bool = False, is_cohort: bool = F
     if is_rct:
         return {
             "type": "Participant",
-            "standard": "Planned/Target Flow (SPIRIT 2013 protocol)",
+            "standard": "Planned/Target Flow (SPIRIT 2025 protocol)",
             "stages": [
                 {"label": "Enrollment", "boxes": [
                     {"label": "Planned to be assessed for eligibility", "count": n("assessedEligibility")},

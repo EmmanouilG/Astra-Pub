@@ -147,7 +147,7 @@ class PackagerRequest(BaseModel):
     # researcher already entered).
     search:      Optional[dict] = None
     rob_data:    Optional[dict] = None
-    # Which reporting standard applies — 'RCT' selects SPIRIT 2013 (the trial
+    # Which reporting standard applies — 'RCT' selects SPIRIT 2025 (the trial
     # PROTOCOL standard) for the checklist/flow-diagram downloads below; anything
     # else (or omitted) keeps the original PRISMA 2020 rendering.
     research_type: Optional[str] = None

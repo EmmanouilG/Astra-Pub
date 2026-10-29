@@ -23,7 +23,7 @@ const RESEARCH_TYPES = [
   { key: '2', id: 'META_ANALYSIS',     label: 'Meta-Analysis',      checklist: 'PRISMA 2020 + MOOSE', color: 'purple', prospero: true  },
   { key: '3', id: 'SCOPING_REVIEW',    label: 'Scoping Review',     checklist: 'PRISMA-ScR 2018',     color: 'teal',   prospero: false },
   { key: '4', id: 'UMBRELLA_REVIEW',   label: 'Umbrella Review',    checklist: 'PRIOR 2022',          color: 'orange', prospero: true  },
-  { key: '5', id: 'RCT',               label: 'RCT Protocol',       checklist: 'SPIRIT 2013',         color: 'green',  prospero: false },
+  { key: '5', id: 'RCT',               label: 'RCT Protocol',       checklist: 'SPIRIT 2025',         color: 'green',  prospero: false },
   { key: '6', id: 'COHORT_STUDY',      label: 'Cohort Study',       checklist: 'STROBE 2007',         color: 'red',    prospero: false },
 ]
 

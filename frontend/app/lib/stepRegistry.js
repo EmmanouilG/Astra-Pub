@@ -513,7 +513,7 @@ export const UMBRELLA_REVIEW_STEPS = [
 ]
 
 // ============================================================
-// 5. RCT PROTOCOL — SPIRIT 2013 (13 steps)
+// 5. RCT PROTOCOL — SPIRIT 2025 (13 steps)
 // Note: This is a prospective TRIAL DESIGN, not a literature review.
 // No database search or screening steps — different workflow entirely.
 // ============================================================
@@ -534,7 +534,7 @@ export const RCT_STEPS = [
     page: '/registration',
     pageStatus: 'exists',
     reviewFocus:
-      'Trial registered in a WHO-approved registry before enrolment begins (SPIRIT 2013 Item 2 requirement); registration number recorded; protocol publicly accessible.',
+      'Trial registered in a WHO-approved registry before enrolment begins (SPIRIT 2025 Item 4 requirement); registration number recorded; protocol publicly accessible.',
   },
   {
     number: 3,
@@ -552,7 +552,7 @@ export const RCT_STEPS = [
     page: '/rct-interventions',
     pageStatus: 'exists',
     reviewFocus:
-      'Each intervention described with sufficient detail for replication (SPIRIT 2013 Item 11); control/comparator described; procedures for each arm documented; fidelity monitoring plan stated.',
+      'Each intervention described with sufficient detail for replication (SPIRIT 2025 Item 15); control/comparator described; procedures for each arm documented; fidelity monitoring plan stated.',
   },
   {
     number: 5,
@@ -620,11 +620,11 @@ export const RCT_STEPS = [
   {
     number: 12,
     key: 'manuscript',
-    label: 'Write manuscript (SPIRIT 2013 33-item checklist)',
+    label: 'Write manuscript (SPIRIT 2025 34-item checklist)',
     page: '/reporting',
     pageStatus: 'shared',
     reviewFocus:
-      'SPIRIT 2013 protocol items addressed as appropriate for a protocol; trial registration number or a clear statement of intent to register included; SPIRIT checklist completed; harms monitoring and data-monitoring plans described.',
+      'SPIRIT 2025 protocol items addressed as appropriate for a protocol; trial registration number or a clear statement of intent to register included; SPIRIT checklist completed; harms monitoring and data-monitoring plans described.',
   },
   {
     number: 13,
@@ -633,7 +633,7 @@ export const RCT_STEPS = [
     page: '/packager',
     pageStatus: 'partial',
     reviewFocus:
-      'Package complete: manuscript, planned participant-flow diagram, cover letter, SPIRIT 2013 checklist, statistical analysis plan, ethics approval plan — submission-ready.',
+      'Package complete: manuscript, planned participant-flow diagram, cover letter, SPIRIT 2025 checklist, statistical analysis plan, ethics approval plan — submission-ready.',
   },
 ]
 
@@ -783,7 +783,7 @@ export const RESEARCH_TYPE_REGISTRY = {
   },
   RCT: {
     label: 'RCT Protocol',
-    checklist: 'SPIRIT 2013',
+    checklist: 'SPIRIT 2025',
     steps: RCT_STEPS,
     hasFinalReview: true,
   },
