@@ -324,6 +324,17 @@ function stepNumberFor(researchTypeKey, key) {
 // those heavy raw-paper arrays (and any other array over ~40 items) from the
 // serialised data — the final review needs the methodology, not the raw corpus.
 function _finalReviewReplacer(key, value) {
+  // `preRegistered` is the synthesizer's analysis PRE-SPECIFICATION confirmation
+  // ("analysis plan decided before seeing results"), NOT a PROSPERO/protocol
+  // registration status — the real registration lives in data.registration.
+  // Serialised bare, the reviewer misreads the field name as a registration
+  // claim and invents a false "not registered vs preRegistered:true"
+  // contradiction, so annotate the value to disambiguate it for the review only.
+  if (key === 'preRegistered' && typeof value === 'boolean') {
+    return value
+      ? 'true — analysis plan pre-specified before results (NOT a PROSPERO/protocol registration; see data.registration for registration status)'
+      : 'false — analysis plan not confirmed as pre-specified (NOT a registration status)'
+  }
   if (Array.isArray(value) && value.length > 40) {
     return `[${value.length} ${key || 'items'} omitted for length — not needed for the final methodology review]`
   }
