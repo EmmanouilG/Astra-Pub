@@ -773,6 +773,9 @@ ${JSON.stringify(grounding, _draftReplacer, 2)}`
   // which stay at 20 via the max). For the 61-item combined PRISMA 2020 + MOOSE
   // list it would be far too lenient (20/61 = 33%), so scale to checklistTotal-7
   // for large lists — keeps every existing type's threshold unchanged.
+  // The peer-review prompt below uses this SAME value for its "items addressed"
+  // question, so the review and the continue-gate never disagree on the bar
+  // (previously the review asked for checklistTotal-2, e.g. 59/61 vs a 54 gate).
   const minChecklistItems = Math.max(20, checklistTotal - 7)
   // This stage covers two PRISMA steps (flow + manuscript), so label the range
   // to match the peer review, which reports on "Steps 11-12".
@@ -841,7 +844,7 @@ Check per SPIRIT 2013:
 1. Is the planned participant flow arithmetically consistent (randomised = allocated intervention + allocated comparator; analysed ≤ allocated − lost to follow-up per arm)?
 2. Does the planned randomised total align with the sample size calculated in Step 6?
 3. Are all required manuscript sections completed? (Step 12)
-4. Are at least 27/33 SPIRIT 2013 checklist items addressed?
+4. Are at least ${minChecklistItems}/33 SPIRIT 2013 checklist items addressed?
 5. Are results-dependent sections (Results, Discussion, Harms, Baseline data) appropriately marked as pending trial completion rather than fabricated?
 6. Are funding sources and conflicts of interest properly declared?
 7. Is the manuscript ready to move to final submission packaging (Step 13)?
@@ -882,7 +885,7 @@ Funding statement: ${fundingStatement}
 Check per STROBE 2007:
 1. Is the participant flow (eligible → excluded → enrolled exposed/unexposed → lost to follow-up → analysed) arithmetically consistent? (Item 13)
 2. Are all required manuscript sections completed? (Step ${reportSteps[1]})
-3. Are at least ${checklistTotal - 2}/${checklistTotal} STROBE 2007 checklist items addressed?
+3. Are at least ${minChecklistItems}/${checklistTotal} STROBE 2007 checklist items addressed?
 4. Does the manuscript report both unadjusted and confounder-adjusted estimates with 95% CIs, stating which confounders were adjusted for? (Item 16)
 5. Are limitations discussed, including selection, information, and confounding bias with direction/magnitude? (Item 19)
 6. Are funding sources and conflicts of interest properly declared?
@@ -918,7 +921,7 @@ Funding statement: ${fundingStatement}
 Check per ${checklistName}:
 1. Is the ${checklistShortLabel} flow diagram complete and mathematically consistent? (Step ${reportSteps[0]})
 2. Are all required manuscript sections completed? (Step ${reportSteps[1]})
-3. Are at least ${checklistTotal - 2}/${checklistTotal} ${checklistName} checklist items addressed?
+3. Are at least ${minChecklistItems}/${checklistTotal} ${checklistName} checklist items addressed?
 4. Is the manuscript structured per ${checklistName} reporting requirements?
 5. Are funding sources and conflicts of interest properly declared?
 6. Are all limitations disclosed (including single-reviewer if applicable)?${isUmbrella ? '\n7. Is primary study overlap (CCA) and AMSTAR-2/GRADE quality and certainty reporting adequately reflected in the manuscript?' : isScoping ? '\n7. Does the manuscript correctly use "charting" (not "extraction") and "sources of evidence" (not "studies") terminology, and does it explicitly state that no critical appraisal / risk-of-bias assessment was required for this scoping review?' : ''}
@@ -1006,7 +1009,7 @@ VERDICT: NEEDS WORK`
           {[
             { label: 'Flow diagram',  value: flowOk ? '✓' : '–', ok: flowOk },
             { label: 'Manuscript',    value: `${completedSections.length}/${requiredSections.length}`, ok: completedSections.length >= requiredSections.length },
-            { label: `${checklistShortLabel} items`,  value: `${checkedPrismaCount}/${checklistTotal}`, ok: checkedPrismaCount >= checklistTotal - 2 },
+            { label: `${checklistShortLabel} items`,  value: `${checkedPrismaCount}/${checklistTotal}`, ok: checkedPrismaCount >= minChecklistItems },
           ].map(stat => (
             <div key={stat.label} className={`bg-gray-900 border rounded-xl p-4 text-center ${stat.ok ? 'border-green-800' : 'border-gray-800'}`}>
               <p className={`text-2xl font-bold ${stat.ok ? 'text-green-400' : 'text-white'}`}>{stat.value}</p>
@@ -1260,7 +1263,7 @@ VERDICT: NEEDS WORK`
           <div className="space-y-4">
             <div className="bg-gray-800 border border-gray-700 rounded-xl px-4 py-3 flex items-center justify-between">
               <p className="text-gray-400 text-xs">{checklistName} — {checklistTotal} item reporting checklist</p>
-              <span className={`text-xs font-bold ${checkedPrismaCount >= checklistTotal - 2 ? 'text-green-400' : 'text-yellow-400'}`}>
+              <span className={`text-xs font-bold ${checkedPrismaCount >= minChecklistItems ? 'text-green-400' : 'text-yellow-400'}`}>
                 {checkedPrismaCount}/{checklistTotal}
               </span>
             </div>
