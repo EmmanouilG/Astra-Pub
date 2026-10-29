@@ -73,6 +73,9 @@ export default function FinalReviewPage() {
       research: {
         title: research?.title || 'Untitled research',
         review_type: typeMeta?.label || research?.researchTypeKey || 'Systematic Review',
+        // Reporting standard for this type (e.g. "PRISMA-ScR 2018") so the vFINAL
+        // Screening sheet names the correct standard instead of a hardcoded one.
+        standard: typeMeta?.checklist || 'PRISMA 2020',
       },
       // `source` is the Source DATABASE column; s.source is the AI-draft
       // provenance (abstract / full text / title only), NOT a database, so

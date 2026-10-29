@@ -124,7 +124,8 @@ SCREENING_COLUMNS = [
 ]
 
 
-def _build_screening_sheet(ws, research_title: str, screening: List[Dict], generated: str):
+def _build_screening_sheet(ws, research_title: str, screening: List[Dict], generated: str,
+                           standard: str = "PRISMA 2020"):
     n = len(screening)
     included = sum(
         1 for r in screening
@@ -135,7 +136,7 @@ def _build_screening_sheet(ws, research_title: str, screening: List[Dict], gener
         "Astra-Pub — vFINAL: Screening Log",
         research_title,
         f"Generated: {generated}    |    Records: {n}    |    Included after full-text: {included}",
-        "Title/abstract then full-text screening decisions per PRISMA 2020. Rows shaded by full-text decision.",
+        f"Title/abstract then full-text screening decisions per {standard}. Rows shaded by full-text decision.",
     )
 
     header_row = 6
@@ -234,18 +235,27 @@ def _build_access_sheet(ws, research_title: str, access: List[Dict], generated: 
 EXTRACTION_FIXED = ["#", "Citation"]
 
 
-def _build_extraction_sheet(ws, research_title: str, extraction: Dict, generated: str):
+def _build_extraction_sheet(ws, research_title: str, extraction: Dict, generated: str,
+                            is_scoping: bool = False):
     fields  = extraction.get("fields", []) or []
     studies = extraction.get("studies", []) or []
 
     columns = EXTRACTION_FIXED + list(fields)
 
+    # Scoping reviews chart characteristics rather than extract data for
+    # synthesis, so the data sheet is labelled "Charting" for them (the sheet
+    # NAME stays "Extraction" so existing references/templates are unaffected).
+    noun = "Charting" if is_scoping else "Data Extraction"
+    field_label = "Charting fields" if is_scoping else "Extraction fields"
+    subtitle = ("Key characteristics charted from each included source (sources x fields). The core charting table."
+                if is_scoping else
+                "Data extracted from each included study (studies x fields). The core extraction table.")
     _write_header_block(
         ws,
-        "Astra-Pub — vFINAL: Data Extraction",
+        f"Astra-Pub — vFINAL: {noun}",
         research_title,
-        f"Generated: {generated}    |    Included studies: {len(studies)}    |    Extraction fields: {len(fields)}",
-        "Data extracted from each included study (studies x fields). The core extraction table.",
+        f"Generated: {generated}    |    Included studies: {len(studies)}    |    {field_label}: {len(fields)}",
+        subtitle,
     )
 
     header_row = 6
@@ -282,6 +292,13 @@ def build_vfinal_workbook(payload: Dict) -> Workbook:
     research_title = research.get("title", "N/A")
     generated = payload.get("generated_at") or datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
+    # Reporting standard + review-type wording. The standard is supplied by the
+    # frontend (typeMeta.checklist, e.g. "PRISMA-ScR 2018"); the default keeps the
+    # historical "PRISMA 2020" so partial payloads still generate. Scoping reviews
+    # chart rather than extract, so the data sheet is labelled "Charting".
+    standard = research.get("standard") or "PRISMA 2020"
+    is_scoping = "scoping" in (research.get("review_type") or "").lower()
+
     screening  = payload.get("screening", []) or []
     access     = payload.get("access", []) or []
     extraction = payload.get("extraction", {}) or {}
@@ -291,7 +308,7 @@ def build_vfinal_workbook(payload: Dict) -> Workbook:
     # First sheet (reuse the default active sheet) = Screening
     ws_screen = wb.active
     ws_screen.title = "Screening"
-    _build_screening_sheet(ws_screen, research_title, screening, generated)
+    _build_screening_sheet(ws_screen, research_title, screening, generated, standard)
 
     # Second sheet = Access
     ws_access = wb.create_sheet(title="Access")
@@ -299,7 +316,7 @@ def build_vfinal_workbook(payload: Dict) -> Workbook:
 
     # Third sheet = Extraction
     ws_extract = wb.create_sheet(title="Extraction")
-    _build_extraction_sheet(ws_extract, research_title, extraction, generated)
+    _build_extraction_sheet(ws_extract, research_title, extraction, generated, is_scoping)
 
     return wb
 

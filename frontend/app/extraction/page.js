@@ -339,6 +339,9 @@ const [totalSteps, setTotalSteps]     = useState(13)
       research: {
         title: r?.title || 'Untitled research',
         review_type: getTypeMeta(r?.researchTypeKey)?.label || r?.researchTypeKey || 'Systematic Review',
+        // Reporting standard for this type (e.g. "PRISMA-ScR 2018") so the vFINAL
+        // Screening sheet names the correct standard instead of a hardcoded one.
+        standard: getTypeMeta(r?.researchTypeKey)?.checklist || 'PRISMA 2020',
       },
       screening: screeningRows,
       access: accessRows,
