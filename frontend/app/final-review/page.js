@@ -54,6 +54,11 @@ export default function FinalReviewPage() {
         ? ((pkg.rct_flow_diagram && Object.keys(pkg.rct_flow_diagram).length) ? pkg.rct_flow_diagram : (rep.rctFlow || {}))
         : ((pkg.flow_diagram && Object.keys(pkg.flow_diagram).length) ? pkg.flow_diagram : (rep.flow || {})),
       author_checklist:    (pkg.author_checklist?.length ? pkg.author_checklist : rep.prismaChecklistItems) || [],
+      // Full per-item checklist (with status) so the packaged PDF lists every
+      // item AND the "N of M items addressed" count line (markdown_from_full_checklist,
+      // api.py), matching the Step-14 submission download. reporting persists
+      // prismaChecklistFull; without this the package PDF dropped the count line.
+      author_checklist_full: (pkg.author_checklist_full?.length ? pkg.author_checklist_full : rep.prismaChecklistFull) || [],
       search:              research?.data?.search  || null,
       rob_data:            research?.data?.quality || null,
     }
@@ -69,8 +74,12 @@ export default function FinalReviewPage() {
         title: research?.title || 'Untitled research',
         review_type: typeMeta?.label || research?.researchTypeKey || 'Systematic Review',
       },
+      // `source` is the Source DATABASE column; s.source is the AI-draft
+      // provenance (abstract / full text / title only), NOT a database, so
+      // record 'N/A' — same fix as extraction/page.js (commit 190b7de) rather
+      // than mislabelling the provenance as a database in the vFINAL sheet.
       screening: studies.map((s, i) => ({
-        id: i + 1, citation: s.citation || `Study ${i + 1}`, source: s.source || 'N/A',
+        id: i + 1, citation: s.citation || `Study ${i + 1}`, source: 'N/A',
         ta_decision: 'Include', ft_decision: 'Include', exclusion_reason: '',
       })),
       access: studies.map((s, i) => ({
