@@ -51,7 +51,7 @@ ANALYSIS_TEMPLATES = {
         "key_tests": [
             "Pooled effect size with 95% CI",
             "Forest plot generation",
-            "Funnel plot + Egger's test (publication bias)",
+            "Funnel plot + Egger's test for publication bias — only if ≥10 studies (Cochrane §10.4.3.1)",
             "I² > 75% → investigate heterogeneity sources",
             "Sensitivity analysis (leave-one-out)",
             "Subgroup analysis by study characteristics"
@@ -202,7 +202,7 @@ CONSIDERATIONS_MAP = {
     ],
     "META_ANALYSIS": [
         "I² > 75% indicates substantial heterogeneity — investigate sources before pooling",
-        "Assess publication bias using funnel plot asymmetry and Egger's test",
+        "Assess publication bias with a funnel plot and Egger's test ONLY if ≥10 studies (Cochrane §10.4.3.1); with fewer, the tests are underpowered — omit them or report the funnel descriptively. Egger's is also unreliable for OR/RR; prefer Harbord's or Peto's test for binary outcomes",
         "Use random-effects rather than fixed-effects model given expected between-study heterogeneity"
     ],
     "SCOPING_REVIEW": [
@@ -331,7 +331,25 @@ library(metafor)
 # Load your extracted data (from vFINAL Excel)
 # data <- read.xlsx("AstraPub_vFINAL.xlsx", sheet = "Data_Extraction")
 
-# ── Continuous outcomes (SMD/MD) ──
+# ── Pick the model that matches YOUR outcome type ──
+#   Binary outcome (events / N, e.g. incidence) -> metabin (OR / RR)
+#   Continuous outcome (means / SDs)             -> metacont (SMD / MD)
+
+# ── Binary outcomes (OR / RR) ──
+m.bin <- metabin(
+  event.e = events_intervention,
+  n.e     = n_intervention,
+  event.c = events_control,
+  n.c     = n_control,
+  studlab = study_id,
+  data    = data,
+  sm      = "OR",          # or "RR" for risk ratio
+  method  = "MH",          # Mantel-Haenszel (preferred for sparse / rare events)
+  method.tau = "DL",       # DerSimonian-Laird
+  random  = TRUE
+)
+
+# ── Continuous outcomes (SMD / MD) ──
 m.cont <- metacont(
   n.e = n_intervention,
   mean.e = mean_intervention,
@@ -346,18 +364,28 @@ m.cont <- metacont(
   random = TRUE
 )
 
-# ── Forest plot ──
-forest(m.cont, sortvar = year)
+# Set `m` to the model matching your outcome (binary -> m.bin, continuous -> m.cont)
+m <- m.bin
 
-# ── Funnel plot + Egger's test ──
-funnel(m.cont)
-metabias(m.cont, method.bias = "egger")
+# ── Forest plot ──
+forest(m)
+
+# ── Funnel plot + Egger's test — ONLY if >=10 studies ──
+# With fewer than 10 studies these are underpowered and misleading
+# (Cochrane Handbook section 10.4.3.1). For binary (OR / RR) outcomes prefer
+# Harbord's or Peto's test over Egger's.
+if (m$k >= 10) {
+  funnel(m)
+  metabias(m, method.bias = "egger")
+} else {
+  message("Publication-bias tests skipped: fewer than 10 studies (k = ", m$k, ").")
+}
 
 # ── Heterogeneity ──
-# I² and tau² are in: m.cont$I2, m.cont$tau2
+# I2, tau2 and the Q-test are in: m$I2, m$tau2, m$Q, m$pval.Q
 
 # ── Sensitivity analysis ──
-metainf(m.cont, pooled = "random")
+metainf(m, pooled = "random")
 """
 
     elif research_type == "RCT":
@@ -606,7 +634,7 @@ def build_reporting_checklist(research_type: str, checklist: str) -> List[Dict]:
             {"item": "Report I² statistic for heterogeneity", "mandatory": True},
             {"item": "Report τ² (tau-squared) estimate", "mandatory": True},
             {"item": "Report forest plot with individual and pooled estimates", "mandatory": True},
-            {"item": "Report funnel plot and publication bias test", "mandatory": True},
+            {"item": "Report funnel plot and publication bias test (only if ≥10 studies)", "mandatory": False},
             {"item": "Report sensitivity analysis results", "mandatory": True},
             {"item": "Report subgroup analyses if conducted", "mandatory": False},
         ],
