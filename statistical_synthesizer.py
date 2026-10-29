@@ -62,7 +62,7 @@ ANALYSIS_TEMPLATES = {
         "primary_method":    "Descriptive and thematic analysis",
         "effect_measures":   ["Frequency counts", "Proportions", "Thematic categories"],
         "heterogeneity":     "Not applicable",
-        "software":          ["Excel", "NVivo", "VOSviewer (bibliometric mapping)"],
+        "software":          ["R (readxl, dplyr, ggplot2)", "NVivo"],
         "reporting":         "PRISMA-ScR 2018",
         "icc_model":         None,
         "mixed_model":       None,
