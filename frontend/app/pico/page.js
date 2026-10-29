@@ -106,6 +106,11 @@ export default function PicoPage() {
   const [picoComplete, setPicoComplete]   = useState(false)
   const [totalSteps, setTotalSteps]       = useState(13)
   const [researchTypeKey, setResearchTypeKey] = useState(null)
+  // User-facing name of the framework for the chosen type: scoping uses PCC,
+  // cohort uses PECO, everything else (SR/Meta/Umbrella/RCT) uses PICO. Used
+  // for every label the researcher reads so the wording matches their type.
+  const frameworkLabel = researchTypeKey === 'SCOPING_REVIEW' ? 'PCC'
+    : researchTypeKey === 'COHORT_STUDY' ? 'PECO' : 'PICO'
 
   // Zotero-driven PICO drafting: for review types the researcher chooses whether
   // to induce the PICO from their Zotero collection or draft from the dialogue.
@@ -508,7 +513,7 @@ VERDICT: NEEDS WORK`
         : verifiedReviewsBlock(a, 'review')
       const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: prompt + groundingBlock }) })
       const data = await res.json()
-      const result = { stepNumber: 1, stepLabel: 'Define PICO', verdict: data.verdict, feedback: data.feedback, timestamp: Date.now() }
+      const result = { stepNumber: 1, stepLabel: `Define ${frameworkLabel}`, verdict: data.verdict, feedback: data.feedback, timestamp: Date.now() }
       setPicoReview(result)
       const id = sessionStorage.getItem('active_research_id')
       if (id) { saveStepReview(id, 1, result); persistPico() }
@@ -547,7 +552,7 @@ VERDICT: NEEDS WORK`
     'NEEDS WORK': {
       border: 'border-yellow-700', bg: 'bg-yellow-950/40', badge: 'bg-yellow-800 text-yellow-200',
       icon: '⚠', title: 'Issues Identified — Review Feedback',
-      message: 'Claude identified specific issues to address. Read the feedback below, edit the fields above, and re-run review — or complete the step if you have considered the points and are satisfied with your PICO.',
+      message: `Claude identified specific issues to address. Read the feedback below, edit the fields above, and re-run review — or complete the step if you have considered the points and are satisfied with your ${frameworkLabel}.`,
     },
     ERROR: {
       border: 'border-red-800', bg: 'bg-red-950/40', badge: 'bg-red-800 text-red-200',
@@ -595,9 +600,11 @@ VERDICT: NEEDS WORK`
     setZBusy(true); setZErr('')
     try {
       const url  = zMode === 'web' ? `${API_BASE}/zotero/web/induce_pico` : `${API_BASE}/zotero/induce_pico`
-      const body = zMode === 'web' ? { api_key: zKey, collection_key: zSel } : { collection_id: zSel }
+      const body = zMode === 'web'
+        ? { api_key: zKey, collection_key: zSel, research_type: researchTypeKey }
+        : { collection_id: zSel, research_type: researchTypeKey }
       const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-      if (!res.ok) { let d = `HTTP ${res.status}`; try { const b = await res.json(); if (b?.detail) d = b.detail } catch {}; setZErr(`Could not induce a PICO: ${d}.`); setZBusy(false); return }
+      if (!res.ok) { let d = `HTTP ${res.status}`; try { const b = await res.json(); if (b?.detail) d = b.detail } catch {}; setZErr(`Could not induce a ${frameworkLabel}: ${d}.`); setZBusy(false); return }
       const data = await res.json()
       if (data.error) { setZErr(data.error); setZBusy(false); return }
       const p = data.pico || {}
@@ -609,7 +616,7 @@ VERDICT: NEEDS WORK`
       setPicoReview(null)
       setReinduce(false)   // re-induction done — return to the result/edit view
       persistPico(induced)
-    } catch { setZErr('Could not reach the Astra-Pub API while inducing the PICO.') }
+    } catch { setZErr(`Could not reach the Astra-Pub API while inducing the ${frameworkLabel}.`) }
     setZBusy(false)
   }
 
@@ -754,7 +761,7 @@ VERDICT: NEEDS WORK`
             ) : zBusy ? (
               <div className="flex items-center gap-3 py-2">
                 <div className="w-4 h-4 border-2 border-blue-400 border-t-transparent rounded-full animate-spin" />
-                <p className="text-blue-400 text-sm">{isReviewType ? 'Reading your Zotero papers and inducing the PICO…' : 'Reading your Zotero papers and drafting from them…'}</p>
+                <p className="text-blue-400 text-sm">{isReviewType ? `Reading your Zotero papers and inducing the ${frameworkLabel}…` : 'Reading your Zotero papers and drafting from them…'}</p>
               </div>
             ) : (zMode === 'web' && !zConnected) ? (
               <div className="space-y-3">
@@ -788,7 +795,7 @@ VERDICT: NEEDS WORK`
                 {zColls.length > 0 && (
                   <button onClick={isReviewType ? induceFromZotero : groundFromZotero} disabled={zSel == null}
                     className="w-full bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white rounded-xl py-3 text-sm font-medium transition">
-                    {isReviewType ? 'Induce PICO from these papers →' : 'Draft grounded in these papers →'}
+                    {isReviewType ? `Induce ${frameworkLabel} from these papers →` : 'Draft grounded in these papers →'}
                   </button>
                 )}
                 <button onClick={() => loadZoteroCollections()} className="text-gray-500 hover:text-white text-xs transition">↻ reload</button>
@@ -816,7 +823,7 @@ VERDICT: NEEDS WORK`
                   {zProvenance.length > 0 ? (
                     <span className="flex-1 bg-green-950/40 border border-green-800 rounded-xl px-3 py-2 text-green-300 text-xs">
                       {isReviewType
-                        ? `✓ PICO induced from ${zProvenance.length} Zotero paper${zProvenance.length !== 1 ? 's' : ''} — every element is grounded in your collection. Review and edit below.`
+                        ? `✓ ${frameworkLabel} induced from ${zProvenance.length} Zotero paper${zProvenance.length !== 1 ? 's' : ''} — every element is grounded in your collection. Review and edit below.`
                         : `✓ Drafted with ${zProvenance.length} Zotero paper${zProvenance.length !== 1 ? 's' : ''} as background — the design is yours; its rationale is grounded in your collection. Review and edit below.`}
                     </span>
                   ) : <span className="flex-1" />}

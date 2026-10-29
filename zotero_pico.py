@@ -140,8 +140,16 @@ def _provenance(papers: List[Dict], per_paper: int) -> List[Dict]:
     ]
 
 
-def induce_pico_from_papers(papers: List[Dict]) -> Dict:
-    """Induce a grounded PICO from a list of papers (reader items)."""
+def induce_pico_from_papers(papers: List[Dict], research_type: str = "") -> Dict:
+    """Induce a grounded framework from a list of papers (reader items).
+
+    The framework shape follows the research type: scoping reviews induce a PCC
+    (Population, Concept, Context) mapping framework — never a comparator or a
+    measurable outcome; umbrella reviews induce a review-level PICO whose units
+    of inclusion are existing reviews; everything else (SR, meta-analysis)
+    induces a standard PICO. This mirrors the dialogue-draft path so both
+    sources of a framework are type-correct.
+    """
     papers, per_paper, n_text, duplicates_removed = _prepare(papers)
     if not papers:
         return {"error": "No usable papers in the collection.", "pico": {}, "provenance": []}
@@ -153,25 +161,67 @@ def induce_pico_from_papers(papers: List[Dict]) -> Dict:
         blocks.append(head + "\n" + (_paper_text(p, per_paper) or "(no abstract or full text available)"))
     papers_text = "\n\n".join(blocks)
 
-    prompt = f"""You are a systematic review methodology expert. A researcher has curated the following papers in their reference library. Based ONLY on these papers, induce the PICO framework that this body of work collectively addresses -- the shared research question these papers point to.
+    header = f"""THE RESEARCHER'S CURATED PAPERS ({len(papers)} papers; {n_text} with abstract/full text):
+{papers_text}"""
 
-THE RESEARCHER'S CURATED PAPERS ({len(papers)} papers; {n_text} with abstract/full text):
-{papers_text}
-
-RULES:
-- Base every PICO element ONLY on the papers above. Do not use prior knowledge or invent elements the papers do not support.
+    # Shared zero-hallucination grounding rules — every element must come ONLY
+    # from the papers above, regardless of the framework shape.
+    rules = """RULES:
+- Base every element ONLY on the papers above. Do not use prior knowledge or invent elements the papers do not support.
 - State only what the abstracts LITERALLY say. Do NOT infer, add, or generalise an unstated clinical fact, baseline condition, or study-design attribute — for example, do not assert that patients "had no delirium at baseline", and do not label a trial as "prevention" vs "treatment", unless a paper states it explicitly. When such a detail is not stated, write "not stated in the abstract(s)" instead of asserting it.
 - Cite the supporting papers inline by number (e.g. "adults with Bell's palsy (#1, #3)") so each element is traceable.
 - If the papers diverge on an element, synthesise the common core and note the divergence briefly — but synthesising a common core does NOT permit adding an attribute that no paper states.
-- Papers with no abstract/full text contribute only their title; weight them accordingly.
+- Papers with no abstract/full text contribute only their title; weight them accordingly."""
 
-Respond in this EXACT format (each label on its own line):
+    if research_type == "SCOPING_REVIEW":
+        role = ("You are a scoping review methodology expert following PRISMA-ScR 2018 and JBI scoping "
+                "review guidance. A researcher has curated the following papers. Based ONLY on these "
+                "papers, induce the PCC (Population, Concept, Context) framework that this body of work "
+                "collectively maps. This is critical: scoping reviews use PCC, not PICO. Do NOT draft a "
+                "comparator or a measurable outcome, and do NOT frame the question as testing an effect — "
+                "the purpose is to map the extent, range, and nature of the literature, not to test a "
+                "hypothesis.")
+        fmt = """Respond in this EXACT format (each label on its own line):
+P: [Population the papers study — who or what is the focus, described broadly enough to capture the range of literature, with #N citations]
+I: [Concept — the core concept(s) these papers explore (an intervention, phenomenon, technology, or issue), described broadly rather than as a single testable exposure. Label this element "Concept" in your writing even though the key is I. Cite #N.]
+C: [Context — the settings, locations, healthcare contexts, or circumstances the papers cover. Label this element "Context" in your writing even though the key is C. Cite #N.]
+QUESTION: [One broad, exploratory question these papers collectively address — phrased for mapping, e.g. "What is known about X among Y in Z context?", NOT as testing an intervention against a comparator]
+VALUE: [2-3 sentences, grounded ONLY in the papers above, on the mapping gap this scoping review fills (the extent/range/nature of the literature and where gaps lie) and who benefits (e.g. researchers designing future primary studies or systematic reviews). Do NOT assert an effect or that an intervention works, and do NOT state a fixed number of studies, because a full search — not this seed set — will establish the evidence base.]
+Do NOT output an O: (outcome) line and do NOT specify a comparator anywhere — those belong to PICO reviews, not PCC-based scoping reviews."""
+    elif research_type == "UMBRELLA_REVIEW":
+        role = ("You are an umbrella review methodology expert following PRIOR 2022. A researcher has "
+                "curated the following papers. Based ONLY on these papers, induce a review-level PICO "
+                "framework for an UMBRELLA REVIEW (a review of existing systematic reviews and/or "
+                "meta-analyses). Every element must describe eligibility for INCLUDING REVIEWS, not "
+                "primary studies or trial participants.")
+        fmt = """Respond in this EXACT format (each label on its own line):
+P: [MUST begin with the literal phrase "Systematic reviews and/or meta-analyses of" followed by the population those reviews cover, with #N citations — NEVER write bare participant eligibility; that is WRONG for an umbrella review]
+I: [Intervention/Exposure the eligible reviews examine. Cite #N.]
+C: [Comparison the eligible reviews use, if applicable. Cite #N, or write "not stated in the abstract(s)".]
+O: [Outcomes the eligible reviews report. Cite #N.]
+QUESTION: [One research question explicitly framed as synthesising existing reviews, not primary studies — e.g. "What is the synthesised evidence, across existing systematic reviews and meta-analyses, for..."]
+VALUE: [2-3 sentences, grounded ONLY in the papers above, on the gap this umbrella review fills relative to the reviews it synthesises, and who benefits. State it NEUTRALLY; do not pre-empt the findings.]
+The P element is checked automatically for the phrase "systematic review" or "meta-analys" — a response without it will be rejected as incorrect, so do not omit it."""
+    else:
+        role = ("You are a systematic review methodology expert. A researcher has curated the following "
+                "papers in their reference library. Based ONLY on these papers, induce the PICO framework "
+                "that this body of work collectively addresses -- the shared research question these "
+                "papers point to.")
+        fmt = """Respond in this EXACT format (each label on its own line):
 P: [Population the papers study, with #N citations]
 I: [Intervention/exposure the papers test]
 C: [Comparison used across the papers]
 O: [Outcomes the papers measure. Distinguish the PRIMARY (efficacy) outcome from secondary outcomes, and — because an intervention review must weigh harms as well as benefits (Cochrane MECIR) — include a safety / harms (adverse-events) outcome where the papers report any such data; if none of the papers report harms, say so explicitly rather than omitting it. Cite #N.]
 QUESTION: [one research question these papers collectively address]
 VALUE: [2-3 sentences, grounded ONLY in the papers above, stating the clinical gap or uncertainty this review addresses and its contribution. State it NEUTRALLY — do NOT assert that the intervention works, and do NOT pre-empt the review's findings. Describe the clinical uncertainty in GENERAL terms (e.g. variation in agents, doses, settings, assessment methods); do NOT frame the gap around these specific curated papers or state a fixed number of trials, because a full systematic search — not this seed set — will establish the evidence base.]"""
+
+    prompt = f"""{role}
+
+{header}
+
+{rules}
+
+{fmt}"""
 
     raw = call_llm(prompt, max_tokens=1500)
     parsed = _parse_labeled(raw)
@@ -188,14 +238,14 @@ VALUE: [2-3 sentences, grounded ONLY in the papers above, stating the clinical g
     }
 
 
-def induce_pico_from_collection(zdir: str, collection_id: int) -> Dict:
-    return induce_pico_from_papers(read_collection(zdir, collection_id))
+def induce_pico_from_collection(zdir: str, collection_id: int, research_type: str = "") -> Dict:
+    return induce_pico_from_papers(read_collection(zdir, collection_id), research_type)
 
 
-def induce_pico_from_web(api_key: str, collection_key: str) -> Dict:
-    """Induce a PICO from a collection in the user's *web* Zotero library."""
+def induce_pico_from_web(api_key: str, collection_key: str, research_type: str = "") -> Dict:
+    """Induce a framework from a collection in the user's *web* Zotero library."""
     from zotero_web import read_collection as read_web_collection
-    return induce_pico_from_papers(read_web_collection(api_key, collection_key))
+    return induce_pico_from_papers(read_web_collection(api_key, collection_key), research_type)
 
 
 # --- Fetch-only (grounding) path -------------------------------------------

@@ -285,6 +285,7 @@ class ZoteroCollectionsRequest(BaseModel):
 class ZoteroInducePicoRequest(BaseModel):
     dir: Optional[str] = None
     collection_id: int
+    research_type: Optional[str] = ""
 
 
 @app.post("/zotero/collections")
@@ -306,7 +307,7 @@ async def zotero_induce_pico(req: ZoteroInducePicoRequest):
     loop = asyncio.get_event_loop()
     try:
         result = await asyncio.wait_for(
-            loop.run_in_executor(executor, induce_pico_from_collection, zdir, req.collection_id),
+            loop.run_in_executor(executor, induce_pico_from_collection, zdir, req.collection_id, req.research_type or ""),
             timeout=180.0,
         )
         return result
@@ -322,6 +323,7 @@ class ZoteroWebCollectionsRequest(BaseModel):
 class ZoteroWebInducePicoRequest(BaseModel):
     api_key: str
     collection_key: str
+    research_type: Optional[str] = ""
 
 
 @app.post("/zotero/web/collections")
@@ -344,7 +346,7 @@ async def zotero_web_induce_pico(req: ZoteroWebInducePicoRequest):
     loop = asyncio.get_event_loop()
     try:
         result = await asyncio.wait_for(
-            loop.run_in_executor(executor, induce_pico_from_web, req.api_key, req.collection_key),
+            loop.run_in_executor(executor, induce_pico_from_web, req.api_key, req.collection_key, req.research_type or ""),
             timeout=180.0,
         )
         return result
