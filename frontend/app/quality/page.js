@@ -44,6 +44,15 @@ const QUALITY_TOOLS = [
     fullLabel:   'Risk Of Bias In Non-randomised Studies of Interventions',
     forTypes:    'Non-randomised intervention studies',
     domains:     ['Confounding', 'Selection of participants', 'Classification of interventions', 'Deviations from interventions', 'Missing data', 'Measurement of outcomes', 'Selection of reported results'],
+    // ROBINS-I has its OWN scale (Sterne et al. 2016, BMJ i4919): Low / Moderate
+    // / Serious / Critical / No information — it does NOT use RoB 2's "Some
+    // concerns"/"High risk" language. Without these the tool fell back to the
+    // RoB-2-flavoured JUDGEMENTS/OVERALL_JUDGEMENTS, which is a methodological
+    // error (a reviewer cannot map "Some concerns" onto a ROBINS-I domain).
+    // Overall is one of the four risk levels; "No information" is a domain-level
+    // response for a domain that cannot be judged (e.g. from an abstract only).
+    judgements:        ['Low risk', 'Moderate risk', 'Serious risk', 'Critical risk', 'No information'],
+    overallJudgements: ['Low risk', 'Moderate risk', 'Serious risk', 'Critical risk'],
   },
   {
     id:          'casp',
@@ -311,7 +320,9 @@ export default function QualityPage() {
     const j = s.overallJudgement?.toLowerCase() || ''
     const studyTool = QUALITY_TOOLS.find(t => t.id === (s.tool || selectedTool))
     if (studyTool?.id === 'amstar2') return j.includes('low')
-    return j.includes('high') || j.includes('critical')
+    // 'serious' covers ROBINS-I's Serious grade (no 'high'/'critical' substring);
+    // no other tool uses "serious", so this is a safe additive check.
+    return j.includes('high') || j.includes('critical') || j.includes('serious')
   }
   const highRiskCount = studies.filter(isStudyOfConcern).length
   // Only studies with an overall judgement actually set are "assessed".
@@ -597,7 +608,7 @@ VERDICT: NEEDS WORK`
                     // "High confidence" is the good outcome, "Critically low" is the bad one.
                     const jl = j.toLowerCase()
                     const isGood = toolDetails?.id === 'amstar2' ? jl.includes('high') && !jl.includes('critical') : jl.includes('low') && !jl.includes('critical')
-                    const isBad  = toolDetails?.id === 'amstar2' ? jl.includes('low') : jl.includes('high') || jl.includes('critical')
+                    const isBad  = toolDetails?.id === 'amstar2' ? jl.includes('low') : jl.includes('high') || jl.includes('critical') || jl.includes('serious')
                     return (
                     <button key={j} onClick={() => { setOverallJudgement(j); setReviewResult(null) }}
                       className={`px-3 py-2.5 rounded-xl border text-left text-sm transition ${
