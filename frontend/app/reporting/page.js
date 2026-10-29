@@ -1183,7 +1183,7 @@ VERDICT: NEEDS WORK`
             <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
               <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Identification</p>
               <FlowNumber label="Records identified (databases + registers)" value={flow.identified} onChange={v => updateFlow('identified', v)} />
-              <FlowNumber label="— of which, identified from registers" value={flow.identifiedRegisters} onChange={v => updateFlow('identifiedRegisters', v)} hint={`PRISMA 2020 shows databases (${Math.max(0, (flow.identified || 0) - (flow.identifiedRegisters || 0))}) and registers (${flow.identifiedRegisters || 0}) on separate lines`} />
+              <FlowNumber label="— of which, identified from registers" value={flow.identifiedRegisters} onChange={v => updateFlow('identifiedRegisters', v)} hint={`The flow diagram lists databases (${Math.max(0, (flow.identified || 0) - (flow.identifiedRegisters || 0))}) and registers (${flow.identifiedRegisters || 0}) on separate lines`} />
               <FlowNumber label="Duplicate records removed" value={flow.duplicatesRemoved} onChange={v => updateFlow('duplicatesRemoved', v)} />
             </div>
 
