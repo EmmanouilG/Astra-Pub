@@ -820,6 +820,7 @@ SEARCH_DB_SYNTAX_GUIDE = {
     "WEB_OF_SCIENCE": "(field-tagged string using TS= (Topic), concept blocks combined with AND, synonyms within a block combined with OR)",
     "COCHRANE": '(Cochrane Library / CENTRAL syntax: MeSH descriptor terms in the form [mh "Term"] or [mh "Term" explode all trees], combined with free text using the ti,ab,kw field tag e.g. ("term"):ti,ab,kw — concept blocks combined with AND, synonyms within a block combined with OR. CRITICAL Cochrane truncation rule: a wildcard (*) is NOT allowed inside a quoted phrase; for a MULTI-WORD term that needs truncation use the NEXT adjacency operator, e.g. (foot NEXT ulcer*):ti,ab,kw NOT ("foot ulcer*"):ti,ab,kw. A wildcard on a SINGLE unquoted word is fine, e.g. (ulcer*):ti,ab,kw. Do NOT place hyphens inside quoted phrases — use the space form or NEXT, e.g. ("hard to heal"):ti,ab,kw or (hard NEXT to NEXT heal):ti,ab,kw, never ("hard-to-heal"):ti,ab,kw. Keep Boolean operators AND/OR/NEXT uppercase.)',
     "EMBASE": '(Ovid Embase syntax: Emtree subject headings using exp "Term"/, combined with free text using the .ti,ab. field tag e.g. term.ti,ab. — concept blocks combined with AND, synonyms within a block combined with OR)',
+    "EPISTEMONIKOS": '(Epistemonikos search syntax: plain Boolean using AND / OR / NOT (uppercase) and quoted "phrases", searched across title/abstract — Epistemonikos has NO controlled-vocabulary thesaurus and NO field tags, so prioritize comprehensive free-text synonym coverage. Epistemonikos indexes ONLY systematic reviews and broad syntheses, so do NOT add a review-type/study-design filter to the string; the researcher applies the "Systematic review" publication-type filter in the interface.)',
     "PSYCINFO": '(EBSCO/Ovid PsycINFO syntax: APA Thesaurus subject headings using DE "Term" (EBSCO) or exp "Term"/ (Ovid), combined with free text using TI/AB field tags — concept blocks combined with AND, synonyms within a block combined with OR)',
     "CINAHL": '(EBSCO CINAHL syntax: CINAHL Headings using MH "Term+", combined with free text using TI/AB field tags — concept blocks combined with AND, synonyms within a block combined with OR)',
     "ERIC": '(EBSCO/ProQuest ERIC syntax: ERIC Descriptors using DE "Term", combined with free text using TI/AB field tags — concept blocks combined with AND, synonyms within a block combined with OR)',
@@ -928,6 +929,23 @@ def search_generate(req: SearchGenerateRequest):
         f"{label}:\n{SEARCH_DB_SYNTAX_GUIDE[label]}" for label in db_labels
     )
 
+    # Umbrella reviews / overviews of reviews search FOR existing systematic
+    # reviews and meta-analyses, not primary studies. Without a review-type
+    # (study-design) filter, a PubMed/Embase/etc. string retrieves primary
+    # trials — wrong unit of inclusion. Inject that instruction for this type
+    # only; Epistemonikos is exempt because it indexes reviews natively.
+    _rt = (req.review_type or "").lower()
+    umbrella_note = ""
+    if "umbrella" in _rt or "overview of review" in _rt:
+        umbrella_note = (
+            "\n\nUMBRELLA / OVERVIEW-OF-REVIEWS SEARCH (critical — the unit of inclusion is REVIEWS, not primary studies):\n"
+            "6. EVERY database string MUST include a review-type (study-design) filter block, combined with AND, so the search returns existing systematic reviews and meta-analyses rather than primary trials. Use each database's own mechanism:\n"
+            "   - PubMed: add a block such as (\"systematic review\"[Publication Type] OR \"meta-analysis\"[Publication Type] OR systematic[sb] OR \"systematic review\"[Title/Abstract] OR \"meta-analysis\"[Title/Abstract] OR \"umbrella review\"[Title/Abstract] OR \"overview of reviews\"[Title/Abstract]).\n"
+            "   - Embase / Scopus / Web of Science / CINAHL / Cochrane: add the equivalent review-type block (\"systematic review\" OR \"meta-analysis\" OR \"umbrella review\" OR \"overview of reviews\") using that database's field tags, plus any review publication-type / Emtree term it provides.\n"
+            "   - EPISTEMONIKOS: do NOT add a review-type filter (it indexes only reviews/syntheses); keep its string to the Intervention AND Population blocks and rely on the interface's 'Systematic review' filter.\n"
+            "This review-design filter is the ONE study-type block to include. It is NOT an Outcome or Comparator block and does NOT conflict with the recall guidance in point 5."
+        )
+
     prompt = f"""You are a systematic review search strategy expert.
 Generate database-specific Boolean search strings for a systematic review.
 
@@ -946,7 +964,7 @@ Generate a search string for EACH of the following databases. Each string must:
 2. Combine controlled vocabulary AND free-text synonyms with OR
 3. Use AND between concept blocks, keeping the number of blocks MINIMAL for sensitivity (recall)
 4. Use the correct field tags for that specific database (they differ — do not reuse PubMed syntax for other databases)
-5. Be structured for SENSITIVITY, as recommended for systematic-review searches: combine the Intervention block AND the Population block, plus AT MOST ONE core Condition block when the condition is central and distinct from the intervention (e.g. honey AND cough AND children). Do NOT add a separate Outcome block or a Comparator block — including outcome or comparator terms measurably reduces recall (a PIC search retrieves about 85% of relevant studies versus about 69% for a full PICO search) and risks missing eligible trials; outcomes and comparators are screened for later, not searched for. Prefer recall over precision at this stage.
+5. Be structured for SENSITIVITY, as recommended for systematic-review searches: combine the Intervention block AND the Population block, plus AT MOST ONE core Condition block when the condition is central and distinct from the intervention (e.g. honey AND cough AND children). Do NOT add a separate Outcome block or a Comparator block — including outcome or comparator terms measurably reduces recall (a PIC search retrieves about 85% of relevant studies versus about 69% for a full PICO search) and risks missing eligible trials; outcomes and comparators are screened for later, not searched for. Prefer recall over precision at this stage.{umbrella_note}
 
 Databases and their required syntax:
 

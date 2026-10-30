@@ -20,6 +20,7 @@ const ALL_DATABASES = [
   { id: 'ieee',            label: 'IEEE Xplore',      domain: ['computer_science', 'engineering'] },
   { id: 'acm',             label: 'ACM Digital Library', domain: ['computer_science'] },
   { id: 'embase',          label: 'Embase',           domain: ['health', 'nursing'] },
+  { id: 'epistemonikos',   label: 'Epistemonikos',    domain: ['health', 'nursing'] },
   { id: 'cochrane',        label: 'Cochrane Library', domain: ['health'] },
   { id: 'psycinfo',        label: 'PsycINFO',         domain: ['psychology', 'social_sciences'] },
   { id: 'eric',            label: 'ERIC',             domain: ['education'] },
@@ -179,7 +180,15 @@ if (!sessionStorage.getItem('final_summary')) {
       .map(db => db.id)
 
     const suggested = validSuggested.length >= 2 ? validSuggested : domainSuggested
-    setDatabases(suggested.length >= 2 ? suggested : ['scopus', 'web_of_science'])
+    let finalDbs = suggested.length >= 2 ? suggested : ['scopus', 'web_of_science']
+    // Umbrella reviews search FOR existing reviews, so Epistemonikos — the
+    // largest database of systematic reviews (MEDLINE + Epistemonikos captures
+    // ~99% of reviews in overviews) — belongs in the default set. It is not
+    // produced by the domain/dialogue suggestion vocabularies, so add it here.
+    if (r.researchTypeKey === 'UMBRELLA_REVIEW' && !finalDbs.includes('epistemonikos')) {
+      finalDbs = [...finalDbs, 'epistemonikos']
+    }
+    setDatabases(finalDbs)
 
   }, [])
 
