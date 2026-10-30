@@ -548,10 +548,12 @@ data %>%
 # ── Corrected Covered Area (CCA) — primary study overlap ──
 # CCA = (N - r) / (r * c - r) * 100
 # N = total citations (sum of 1s in the review x primary-study matrix)
-# r = number of included reviews, c = number of unique primary studies
-# overlap_matrix: rows = reviews, cols = unique primary studies, cells = 0/1
-r <- nrow(overlap_matrix)
-c <- ncol(overlap_matrix)
+# r = number of UNIQUE PRIMARY STUDIES, c = number of included reviews.
+# (Pieper 2014: the correction subtracts r because each unique primary study
+#  appears at least once.) overlap_matrix: rows = reviews, cols = primary
+# studies, cells = 0/1 — so r = ncol (studies) and c = nrow (reviews).
+r <- ncol(overlap_matrix)   # unique primary studies
+c <- nrow(overlap_matrix)   # included reviews
 N <- sum(overlap_matrix)
 cca <- (N - r) / (r * c - r) * 100
 cca  # slight <5%, moderate 5-10%, high 10-15%, very high >15%
@@ -559,14 +561,16 @@ cca  # slight <5%, moderate 5-10%, high 10-15%, very high >15%
 # Per-primary-study citation frequency (identifies heavily shared studies)
 colSums(overlap_matrix) %>% sort(decreasing = TRUE)
 
-# ── Narrative / vote-counting synthesis across reviews ──
+# ── Structured narrative synthesis across reviews ──
+# PRIOR/JBI: synthesise NARRATIVELY and tabulate the reviews side by side — do
+# NOT vote-count or pool effect estimates across overlapping reviews (that
+# double-counts the shared primary trials; see the CCA above). Present each
+# review's effect estimate next to its AMSTAR-2 confidence and GRADE certainty,
+# and read agreement in light of the overlap, not as independent corroboration.
 data %>%
-  group_by(condition_domain) %>%
-  summarise(
-    n_reviews         = n(),
-    n_favouring_effect = sum(direction_of_effect == "favours_intervention", na.rm = TRUE),
-    n_no_effect        = sum(direction_of_effect == "no_effect", na.rm = TRUE)
-  )
+  arrange(condition_domain, desc(amstar2_confidence)) %>%
+  select(citation, condition_domain, overall_effect_estimate,
+         amstar2_confidence, certainty_of_evidence)
 
 # ── GRADE summary-of-findings table ──
 grade_table <- data.frame(
