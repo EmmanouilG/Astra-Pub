@@ -251,10 +251,12 @@ if (!sessionStorage.getItem('final_summary')) {
         }
       })
 
+      const mergedFilters = data.filters ? { ...filters, ...data.filters } : filters
       setSearchStrings(strings)
-      if (data.filters) setFilters(prev => ({ ...prev, ...data.filters }))
+      if (data.filters) setFilters(mergedFilters)
       setGenerated(true)
       setReviewResult(null)
+      persistSearch(strings, mergedFilters)
     } catch {
       // Allow manual entry on error (e.g. /search/generate route not available)
       const strings = {}
@@ -263,13 +265,16 @@ if (!sessionStorage.getItem('final_summary')) {
       })
       setSearchStrings(strings)
       setGenerated(true)
+      persistSearch(strings, filters)
     }
     setGenerating(false)
   }
 
   const updateSearchString = (dbId, value) => {
-    setSearchStrings(prev => ({ ...prev, [dbId]: value }))
+    const next = { ...searchStrings, [dbId]: value }
+    setSearchStrings(next)
     setReviewResult(null)
+    persistSearch(next, filters)
   }
 
   // ── Save ──────────────────────────────────────────────────────
@@ -279,6 +284,19 @@ if (!sessionStorage.getItem('final_summary')) {
     const data = { keywords, databases, searchStrings, filters, checks }
     saveStepData(id, 'search', data)
     markDependentsStale(id, 'search')
+    sessionStorage.setItem('search', JSON.stringify(data))
+  }
+
+  // Persist strings/filters immediately on generation or manual edit, so a
+  // completed OR in-progress search step survives navigating away before it is
+  // reviewed/completed — the same per-change persistence the database step uses.
+  // Save-only (no stale-marking); the full saveData() on completion still marks
+  // dependents stale.
+  const persistSearch = (nextStrings, nextFilters) => {
+    const id = sessionStorage.getItem('active_research_id')
+    if (!id) return
+    const data = { keywords, databases, searchStrings: nextStrings, filters: nextFilters, checks }
+    saveStepData(id, 'search', data)
     sessionStorage.setItem('search', JSON.stringify(data))
   }
 
