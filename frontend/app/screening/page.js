@@ -188,7 +188,7 @@ export default function ScreeningPage() {
     // Pre-populate criteria from PICO
     const pico = r.data?.pico
     if (pico) {
-      setInclusionCriteria(generateInclusionFromPico(pico))
+      setInclusionCriteria(generateInclusionFromPico(pico, r.researchTypeKey))
     }
 
     // Pre-populate counts from literature step
@@ -198,17 +198,27 @@ export default function ScreeningPage() {
     }
   }, [])
 
-  const generateInclusionFromPico = (pico) => {
+  const generateInclusionFromPico = (pico, typeKey) => {
     // PICO may be saved as {P,I,C,O} (new) or {population,...} (legacy). Support both.
     const population   = pico.population   || pico.P
     const intervention = pico.intervention || pico.I
     const outcome      = pico.outcome      || pico.O
+    const isUmbrella   = typeKey === 'UMBRELLA_REVIEW'
     const criteria = []
     if (population)   criteria.push(`Studies involving: ${population}`)
     if (intervention) criteria.push(`Studies examining: ${intervention}`)
     if (outcome)      criteria.push(`Studies reporting: ${outcome}`)
-    criteria.push('Peer-reviewed journal articles')
-    criteria.push('Published in English')
+    // Publication-type default: an umbrella includes systematic reviews /
+    // meta-analyses (incl. Cochrane Library reviews), not primary journal articles.
+    criteria.push(isUmbrella
+      ? 'Peer-reviewed systematic reviews or meta-analyses, including Cochrane Library reviews'
+      : 'Peer-reviewed journal articles')
+    // Language default: do NOT impose English-only on an umbrella — its PICO sets
+    // the language rule (PRIOR/Cochrane default is no restriction), so a hardcoded
+    // "Published in English" here would contradict the eligibility criteria.
+    criteria.push(isUmbrella
+      ? 'No language restriction (reviews in any language are eligible)'
+      : 'Published in English')
     return criteria
   }
 

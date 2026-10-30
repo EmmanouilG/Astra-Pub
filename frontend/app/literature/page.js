@@ -56,15 +56,22 @@ const DEDUP_METHODS = [
   { id: 'other',     label: 'Other',                         desc: 'Specify in notes below' },
 ]
 
-// PRISMA 2020 reports records found in trial/study REGISTERS separately from
-// bibliographic DATABASES (the flow diagram has distinct "Databases" and
-// "Registers" identification lines). These are the common registers.
-const REGISTER_SOURCES = [
+// PRISMA-family flow diagrams record REGISTERS separately from bibliographic
+// DATABASES. The relevant registers depend on the review type: an umbrella
+// review includes existing REVIEWS, so it searches review registries
+// (PROSPERO / INPLASY), not the trial registries used for primary-study reviews.
+const TRIAL_REGISTERS = [
   { id: 'clinicaltrials', label: 'ClinicalTrials.gov' },
   { id: 'ictrp',          label: 'WHO ICTRP' },
   { id: 'isrctn',         label: 'ISRCTN' },
   { id: 'euctr',          label: 'EU Clinical Trials Register' },
 ]
+const REVIEW_REGISTERS = [
+  { id: 'prospero', label: 'PROSPERO' },
+  { id: 'inplasy',  label: 'INPLASY' },
+]
+const registerSourcesFor = (typeKey) =>
+  typeKey === 'UMBRELLA_REVIEW' ? REVIEW_REGISTERS : TRIAL_REGISTERS
 
 export default function LiteraturePage() {
   const [research, setResearch]         = useState(null)
@@ -239,7 +246,7 @@ export default function LiteraturePage() {
     const dbSummary = Object.entries(dbCounts)
       .map(([db, count]) => `  ${getDatabaseLabel(db)}: ${count} records`)
       .join('\n')
-    const regSummary = REGISTER_SOURCES
+    const regSummary = registerSourcesFor(r?.researchTypeKey)
       .filter(reg => (registerCounts[reg.id] || 0) > 0)
       .map(reg => `  ${reg.label}: ${registerCounts[reg.id]} records`)
       .join('\n')
@@ -260,7 +267,7 @@ Review Type    : ${getTypeMeta(r?.researchTypeKey)?.label || 'Unknown'}
 Records identified from DATABASES (subtotal ${databasesTotal}):
 ${dbSummary}
 
-Records identified from REGISTERS (subtotal ${registersTotal}) — ${checklistName} reports registers (e.g. ClinicalTrials.gov, WHO ICTRP) separately from databases:
+Records identified from REGISTERS (subtotal ${registersTotal}) — ${checklistName} reports registers (${r?.researchTypeKey === 'UMBRELLA_REVIEW' ? 'review registries, e.g. PROSPERO/INPLASY' : 'e.g. ClinicalTrials.gov, WHO ICTRP'}) separately from databases:
 ${regSummary || '  (none searched)'}
 
 Total records identified (databases + registers): ${totalIdentified}
@@ -392,10 +399,10 @@ VERDICT: NEEDS WORK`
         <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
           <div>
             <h2 className="text-sm font-medium text-white mb-1">Records Identified from Registers</h2>
-            <p className="text-gray-500 text-xs">Trial/study registers (e.g. ClinicalTrials.gov, WHO ICTRP). {getTypeMeta(research?.researchTypeKey)?.checklist || 'PRISMA 2020'} reports these separately from databases — leave 0 for any register you did not search.</p>
+            <p className="text-gray-500 text-xs">{research?.researchTypeKey === 'UMBRELLA_REVIEW' ? 'Review registries (e.g. PROSPERO, INPLASY) searched for registered or ongoing reviews' : 'Trial/study registers (e.g. ClinicalTrials.gov, WHO ICTRP)'}. {getTypeMeta(research?.researchTypeKey)?.checklist || 'PRISMA 2020'} reports these separately from databases — leave 0 for any register you did not search.</p>
           </div>
           <div>
-            {REGISTER_SOURCES.map(reg => (
+            {registerSourcesFor(research?.researchTypeKey).map(reg => (
               <DatabaseRow
                 key={reg.id}
                 label={reg.label}
