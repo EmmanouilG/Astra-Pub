@@ -217,8 +217,19 @@ export default function DatabaseSelector() {
     setSuggestedIds(suggestedDbIds)
     if (priorSelection?.selectedPapers?.length) {
       const restored = {}
-      priorSelection.selectedPapers.forEach(p => { restored[paperKey(p)] = p })
+      // A completed database step must be VIEWABLE on revisit — same rule as
+      // the keywords step (done + navigable + displayed), just not editable in
+      // spirit. Auto-expand every database that holds a restored selection so
+      // the researcher sees exactly which papers they kept/downloaded, instead
+      // of landing on all-collapsed rows that look like nothing was chosen.
+      const expand = {}
+      priorSelection.selectedPapers.forEach(p => {
+        restored[paperKey(p)] = p
+        const dbId = SOURCE_LABEL_TO_ID[p.source]
+        if (dbId) expand[dbId] = true
+      })
       setSelectedPapers(restored)
+      setExpandedDbs(expand)
     }
 
     // The Innovation Audit (Step 3, runs right after chat) already searched
