@@ -64,14 +64,27 @@ QUALITY_TOOLS = {
     "UMBRELLA_REVIEW": {
         "tool":        "AMSTAR-2",
         "full_name":   "A Measurement Tool to Assess Systematic Reviews (version 2)",
+        # AMSTAR-2 has 16 items (Shea et al., BMJ 2017), 7 of them critical
+        # domains (items 2, 4, 7, 9, 11, 13, 15). The full list is reported in
+        # the quality metadata; item 13 ("RoB considered in interpretation") is
+        # a critical domain distinct from item 12 ("Impact of risk of bias").
         "domains": [
             "PICO components",
             "Protocol registration",
+            "Study design justification",
             "Search strategy",
-            "Study selection",
+            "Duplicate selection",
             "Data extraction",
+            "Excluded studies list",
+            "Study characteristics",
             "Risk of bias",
-            "Funding sources"
+            "Funding sources",
+            "Meta-analysis methods",
+            "Impact of risk of bias",
+            "RoB considered in interpretation",
+            "Heterogeneity",
+            "Publication bias",
+            "Conflicts of interest"
         ],
         "url": "https://amstar.ca/Amstar_Checklist.php"
     },

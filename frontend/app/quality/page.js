@@ -80,7 +80,12 @@ const QUALITY_TOOLS = [
     label:       'AMSTAR-2',
     fullLabel:   'A MeaSurement Tool to Assess systematic Reviews-2',
     forTypes:    'Systematic reviews (for umbrella reviews)',
-    domains:     ['PICO components', 'Protocol registration', 'Study design justification', 'Search strategy', 'Duplicate selection', 'Data extraction', 'Excluded studies list', 'Study characteristics', 'Risk of bias', 'Funding sources', 'Meta-analysis methods', 'Impact of risk of bias', 'Heterogeneity', 'Publication bias', 'Conflicts of interest'],
+    // AMSTAR-2 has 16 items (Shea et al., BMJ 2017); 7 are critical domains
+    // (items 2, 4, 7, 9, 11, 13, 15). Item 13 — "account for RoB in individual
+    // studies when interpreting/discussing the results" — is distinct from
+    // item 12 ("Impact of risk of bias" on the meta-analysis) and is itself a
+    // CRITICAL domain, so omitting it would let a review be over-rated.
+    domains:     ['PICO components', 'Protocol registration', 'Study design justification', 'Search strategy', 'Duplicate selection', 'Data extraction', 'Excluded studies list', 'Study characteristics', 'Risk of bias', 'Funding sources', 'Meta-analysis methods', 'Impact of risk of bias', 'RoB considered in interpretation', 'Heterogeneity', 'Publication bias', 'Conflicts of interest'],
     // AMSTAR-2 rates each item Yes/Partial Yes/No — it does not use "risk"
     // language at all, and its overall rating is a confidence grade (High/
     // Moderate/Low/Critically low), not a risk-of-bias judgement. Reusing
