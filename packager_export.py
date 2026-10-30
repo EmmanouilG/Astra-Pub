@@ -361,7 +361,12 @@ def flow_dict_from_numbers(flow: dict, is_rct: bool = False, is_cohort: bool = F
                 {"label": "Reports excluded", "count": n("excluded_fulltext")},
             ]},
             {"label": "Included", "boxes": [
-                {"label": "Studies included in review", "count": n("included")},
+                # An umbrella review's unit of inclusion is the included REVIEWS
+                # (PRIOR 2022), not primary studies. checklist_name is "PRIOR 2022"
+                # only for umbrella reviews, so key the wording off it.
+                {"label": ("Reviews included" if "PRIOR" in (checklist_name or "")
+                           else "Studies included in review"),
+                 "count": n("included")},
             ]},
         ],
     }
