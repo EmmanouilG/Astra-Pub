@@ -454,6 +454,25 @@ Do NOT require a scoring tool, per-study grading, or that "all included studies"
 5. Is the overall quality judgement reasonable given the individual assessments?
 6. Will the quality assessment be reported transparently in the manuscript's risk-of-bias / quality section, per ${checklistNameQ} reporting requirements?`
 
+    // AMSTAR-2 (umbrella reviews only) has a specific overall-rating ALGORITHM that
+    // must be enforced — the generic "is the overall judgement reasonable" check let
+    // a wrong confidence rating slip. Mirror how the CCA step enforces its formula:
+    // make the reviewer recompute each review's rating from its items and flag any
+    // that contradict. 7 critical domains per Shea et al. BMJ 2017.
+    const isAmstarQ = r?.researchTypeKey === 'UMBRELLA_REVIEW'
+    const amstarRule = isAmstarQ
+      ? `
+
+AMSTAR-2 OVERALL-RATING ALGORITHM (enforce strictly — do NOT accept a confidence rating that contradicts the item answers):
+AMSTAR-2 has 7 CRITICAL domains: items 2 (protocol registered before the review), 4 (adequacy of the literature search), 7 (justified list of excluded studies), 9 (satisfactory risk-of-bias assessment), 11 (appropriate meta-analysis methods), 13 (risk of bias accounted for when interpreting results), 15 (adequate investigation of publication bias). The other 9 items are non-critical.
+Apply this to EACH included review, counting a "No" on a critical item as a critical flaw (a "Partial Yes" is a weakness, not a flaw):
+- HIGH: no critical flaws and at most one non-critical weakness.
+- MODERATE: no critical flaws but more than one non-critical weakness.
+- LOW: exactly ONE critical flaw.
+- CRITICALLY LOW: MORE THAN ONE critical flaw.
+Recompute each review's overall rating from its item answers and FLAG any whose assigned rating does not match — e.g. a review with two critical-domain "No" answers labelled High/Moderate/Low must be CRITICALLY LOW. Do not return APPROVED while any assigned rating contradicts its items. Also confirm items were scored "No" (not left blank) where the review did not report the required information.`
+      : ''
+
     const prompt = `You are ${expertFramingQ}.
 Reviewing Step ${qualityStepNumber} (${isCohortQ ? 'Bias assessment — STROBE 2007 Item 9' : 'Risk-of-Bias / Quality Assessment'}).
 
@@ -477,7 +496,7 @@ High-risk study handling: ${highRiskHandling || 'Not described'}
 
 Notes: ${notes || 'None'}
 
-${reviewCriteria}
+${reviewCriteria}${amstarRule}
 
 End with exactly one of:
 VERDICT: APPROVED
