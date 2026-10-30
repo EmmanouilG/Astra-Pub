@@ -293,7 +293,7 @@ Total records identified (databases + registers): ${totalIdentified}
 Records removed before screening (${checklistName}):
   Duplicate records removed: ${duplicatesRemoved}
   Records marked ineligible by automation tools: ${automationRemoved}
-  Records removed for other reasons: ${otherRemoved}${otherRemovedReason ? ` — reason: ${otherRemovedReason}` : ''}
+  Records removed for other reasons: ${otherRemoved}${otherRemoved > 0 && otherRemovedReason ? ` — reason: ${otherRemovedReason}` : ''}
 Records screened (after removals): ${afterDedup}
 Deduplication method     : ${DEDUP_METHODS.find(m => m.id === dedupMethod)?.label || dedupMethod}
 ${dedupNotes ? `Deduplication notes: ${dedupNotes}` : ''}
@@ -527,7 +527,7 @@ VERDICT: NEEDS WORK`
           <CountField
             label="Records removed for other reasons"
             value={otherRemoved}
-            onChange={v => { setOtherRemoved(v); setReviewResult(null) }}
+            onChange={v => { setOtherRemoved(v); if (!v) setOtherRemovedReason(''); setReviewResult(null) }}
             hint="E.g. records from a source whose full records could not be retrieved (paywalled export). 0 if none."
           />
 
