@@ -62,6 +62,19 @@ export default function UmbrellaOverlapPage() {
       const s = summary ? JSON.parse(summary) : {}
       const pico = r?.data?.pico || {}
       const extraction = r?.data?.extraction || {}
+      // Build a per-review summary so the overlap draft sees EVERY included review
+      // and its extracted data — the old code sliced the raw JSON to 300 chars,
+      // which only covered the first review (CCA then "saw" a single record).
+      const extractionSummary = (extraction.studies || [])
+        .map((st, i) => {
+          const vals = (st.values && typeof st.values === 'object')
+            ? Object.entries(st.values)
+                .filter(([, v]) => (v ?? '').toString().trim())
+                .map(([k, v]) => `${k}: ${v}`).join('; ')
+            : ''
+          return `Review ${i + 1}: ${st.citation || 'Unknown'}${vals ? ' — ' + vals : ''}`
+        })
+        .join('\n') || 'Not yet available'
       const prompt = `You are an umbrella review methodologist following PRIOR 2022.
 Draft a primary study overlap assessment for an umbrella review based on the following:
 
@@ -69,12 +82,13 @@ Research Title: ${s.title || 'Unknown'}
 Research Question: ${pico.question || 'Unknown'}
 Intervention/Exposure: ${pico.I || 'Unknown'}
 Outcome: ${pico.O || 'Unknown'}
-Extraction Notes: ${JSON.stringify(extraction).slice(0, 300) || 'Not yet available'}
+Included reviews and extracted data (${(extraction.studies || []).length} reviews):
+${extractionSummary}
 
 Generate an overlap assessment and respond in this EXACT format:
 PRIMARY_STUDIES: [Description of the approach to identifying primary studies across included systematic reviews — how you will compile a list of all unique primary studies cited across all included reviews, and the method for tracking which reviews cite which studies]
 OVERLAP_MATRIX: [Description of the overlap matrix — rows are included systematic reviews, columns are primary studies; describe how the matrix will be constructed and presented; note this is a description since the actual matrix requires the extracted data]
-CCA_SCORE: [Corrected Covered Area calculation method — formula: CCA = (N - r) / (r × c - r) × 100, where N = total citations, r = number of reviews, c = number of unique primary studies; describe how you will calculate this and what the expected range might be given your included reviews]
+CCA_SCORE: [Corrected Covered Area calculation method — formula: CCA = (N - r) / (r × c - r) × 100, where N = total study-review inclusions (sum of all 1s in the matrix), r = number of UNIQUE PRIMARY STUDIES, and c = number of included reviews (the correction subtracts r because each unique primary study must appear at least once); describe how you will calculate this and what the expected range might be given your included reviews]
 INTERPRETATION: [How the CCA will be interpreted — slight overlap <5%, moderate 5-10%, high 10-15%, very high >15%; describe what high overlap would mean for the validity of your synthesis and how you will address it]
 
 PRIOR 2022 requirement: overlap must be quantified using corrected covered area (CCA) and interpreted in context.`
@@ -141,7 +155,7 @@ ${data.interpretation}
 Verify against PRIOR 2022 overlap assessment requirements:
 1. Is the method for identifying all unique primary studies across included reviews clearly described?
 2. Is the overlap matrix approach described with rows as reviews and columns as primary studies?
-3. Is the CCA formula correctly applied — CCA = (N - r) / (r × c - r) × 100?
+3. Is the CCA formula correctly applied — CCA = (N - r) / (r × c - r) × 100, with r = number of UNIQUE PRIMARY STUDIES and c = number of included reviews (NOT the reverse)? Flag it if r and c are defined the wrong way round.
 4. Are the CCA thresholds correctly stated — slight <5%, moderate 5-10%, high 10-15%, very high >15%?
 5. Is there a clear plan for how high overlap will affect the synthesis and conclusions?
 
@@ -238,7 +252,7 @@ VERDICT: NEEDS WORK`
                 hint="Rows = included systematic reviews, columns = unique primary studies. Describe how the matrix will be constructed and presented in the manuscript." rows={4} />
               <EditableField label="CCA Calculation" value={data.ccaScore}
                 onChange={v => { setData(p => ({ ...p, ccaScore: v })); setReview(null) }}
-                hint="Formula: CCA = (N − r) / (r × c − r) × 100. Where N = total citations, r = number of reviews, c = unique primary studies. Show your working or expected range." rows={4} />
+                hint="Formula: CCA = (N − r) / (r × c − r) × 100. Where N = total study-review inclusions, r = number of unique primary studies, c = number of included reviews. Show your working or expected range." rows={4} />
               <div className="border-t border-gray-700 pt-4">
                 <EditableField label="Interpretation & Impact on Synthesis" value={data.interpretation}
                   onChange={v => { setData(p => ({ ...p, interpretation: v })); setReview(null) }}
