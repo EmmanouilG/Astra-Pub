@@ -86,6 +86,15 @@ export default function LiteraturePage() {
   const [dedupNotes, setDedupNotes]     = useState('')
   const [searchDates, setSearchDates]   = useState({ from: '', to: '' })
   const [additionalSources, setAdditionalSources] = useState('')
+  // PRISMA 2020 "other methods" identification arm (citation searching, websites,
+  // grey literature) — a SECOND stream parallel to databases/registers, with its
+  // own identified + included counts. Was free-text only, so the flow could not be
+  // numerically reconciled; now captured as counts.
+  const [otherMethodsIdentified, setOtherMethodsIdentified] = useState(0)
+  const [otherMethodsIncluded, setOtherMethodsIncluded]     = useState(0)
+  // Per-database / per-round search dates (the from/to above is the overall window;
+  // this records exact dates per database or per search round for reproducibility).
+  const [perSourceDates, setPerSourceDates] = useState('')
   const [notes, setNotes]               = useState('')
 
   const [checks, setChecks] = useState({
@@ -144,6 +153,9 @@ export default function LiteraturePage() {
       setDedupNotes(d.dedupNotes || '')
       setSearchDates(d.searchDates || { from: '', to: '' })
       setAdditionalSources(d.additionalSources || '')
+      setOtherMethodsIdentified(d.otherMethodsIdentified || 0)
+      setOtherMethodsIncluded(d.otherMethodsIncluded || 0)
+      setPerSourceDates(d.perSourceDates || '')
       setNotes(d.notes || '')
       if (d.checks) setChecks(d.checks)
       if (r.reviews?.[4]) setReviewResult(r.reviews[4])
@@ -178,7 +190,10 @@ export default function LiteraturePage() {
   // reasons. What remains is "records screened".
   const removedBeforeScreening = duplicatesRemoved + automationRemoved + otherRemoved
   const afterDedup     = totalIdentified - removedBeforeScreening
-  const isConsistent   = afterDedup >= 0
+  // PRISMA 2020 two-arm totals: databases/registers arm + the other-methods arm.
+  const totalAllSources = totalIdentified + (otherMethodsIdentified || 0)
+  const otherMethodsConsistent = (otherMethodsIncluded || 0) <= (otherMethodsIdentified || 0)
+  const isConsistent   = afterDedup >= 0 && otherMethodsConsistent
   // PRISMA 2020 requires the reason to be stated when records are removed for
   // "other reasons" — block completion until it is documented.
   const otherReasonNeeded = otherRemoved > 0 && !otherRemovedReason.trim()
@@ -214,6 +229,10 @@ export default function LiteraturePage() {
       dedupNotes,
       searchDates,
       additionalSources,
+      otherMethodsIdentified,
+      otherMethodsIncluded,
+      perSourceDates,
+      totalAllSources,
       notes,
       checks,
     }
@@ -279,16 +298,22 @@ Records screened (after removals): ${afterDedup}
 Deduplication method     : ${DEDUP_METHODS.find(m => m.id === dedupMethod)?.label || dedupMethod}
 ${dedupNotes ? `Deduplication notes: ${dedupNotes}` : ''}
 
-Search dates: ${searchDates.from || 'not recorded'} to ${searchDates.to || 'not recorded'}
-Additional sources: ${additionalSources || 'None'}
+Search dates (overall window): ${searchDates.from || 'not recorded'} to ${searchDates.to || 'not recorded'}
+Per-database / per-round search dates: ${perSourceDates || 'single overall window applies to all databases'}
+
+Records identified via OTHER METHODS (${checklistName}'s SECOND identification arm — citation searching, websites, grey literature; screened in parallel and merged at inclusion, NOT deduplicated with or added into the database/register counts above):
+  Records identified via other methods: ${otherMethodsIdentified}
+  Studies included from other methods: ${otherMethodsIncluded}
+  Description: ${additionalSources || 'None'}
+Total records identified (ALL sources = databases + registers + other methods): ${totalAllSources}
 
 Check per ${checklistName}:
 1. Are records identified per database AND per register recorded separately? (${checklistName} reports Databases and Registers as distinct identification sources in the flow diagram.)
 2. Is the total count mathematically consistent (sum of per-database + per-register counts)?
 3. Is the deduplication method clearly described and appropriate?
-4. Are the search execution dates recorded? (required for reproducibility)
+4. Are the search execution dates recorded? (required for reproducibility — the overall window is given; per-database / per-round dates are in the field above when they differ.)
 5. Are the numbers plausible for a ${getTypeMeta(r?.researchTypeKey)?.label}?
-6. Were any additional sources searched (grey literature, reference lists)?
+6. OTHER-METHODS ARM: the second identification arm is now reported with its OWN counts above (identified: ${otherMethodsIdentified}, included: ${otherMethodsIncluded}). Per ${checklistName}, this arm is screened in parallel and merges at inclusion — it is correctly NOT folded into the database/register dedup or the "records screened (${afterDedup})" figure, and its full screened/excluded detail belongs in the flow diagram. Confirm it is reported and reconciled; do NOT ask for these records to be added into the ${afterDedup} count.
 7. If records were removed for "other reasons", is the reason stated? (${checklistName} requires it, e.g. for records from a source whose full records could not be retrieved.)
 
 End with exactly one of:
@@ -367,6 +392,16 @@ VERDICT: NEEDS WORK`
               />
             </div>
           </div>
+          <div>
+            <label className="block text-xs text-gray-400 mb-1">Per-database / per-round search dates (optional, for reproducibility)</label>
+            <textarea
+              value={perSourceDates}
+              onChange={e => { setPerSourceDates(e.target.value); setReviewResult(null) }}
+              rows={2}
+              placeholder="e.g. PubMed / Embase / Epistemonikos searched 21 Apr 2025 (original) and 15 Aug 2026 (update). State per-database dates if they differ."
+              className="w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 resize-none"
+            />
+          </div>
         </div>
 
         {/* Records per database */}
@@ -421,17 +456,47 @@ VERDICT: NEEDS WORK`
           </div>
         </div>
 
-        {/* Additional sources */}
-        <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-3">
-          <h2 className="text-sm font-medium text-white">Additional Sources</h2>
-          <p className="text-gray-500 text-xs">Grey literature, reference lists, citation searching, expert contacts, etc.</p>
-          <textarea
-            value={additionalSources}
-            onChange={e => setAdditionalSources(e.target.value)}
-            rows={2}
-            placeholder="e.g. Searched reference lists of 5 key papers; checked Google Scholar for grey literature..."
-            className="w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 resize-none"
+        {/* Records identified via other methods — PRISMA 2020's SECOND identification arm */}
+        <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
+          <div>
+            <h2 className="text-sm font-medium text-white mb-1">Records Identified via Other Methods</h2>
+            <p className="text-gray-500 text-xs">
+              {getTypeMeta(research?.researchTypeKey)?.checklist || 'PRISMA 2020'} records a SECOND identification arm — citation searching, reference-list checking, websites, grey literature, expert contacts — separately from databases/registers, with its own counts. This arm is screened in parallel and merges at study inclusion. Leave 0 if you used none.
+            </p>
+          </div>
+          <CountField
+            label="Records identified via other methods"
+            value={otherMethodsIdentified}
+            onChange={v => { setOtherMethodsIdentified(v); setReviewResult(null) }}
+            hint="e.g. records found by citation chasing / Google Scholar, not via the database searches above."
           />
+          <CountField
+            label="Studies included from other methods"
+            value={otherMethodsIncluded}
+            onChange={v => { setOtherMethodsIncluded(v); setReviewResult(null) }}
+            hint="How many of the other-methods records reach the final included set. 0 if none."
+          />
+          {!otherMethodsConsistent && (
+            <div className="bg-red-950 border border-red-800 rounded-xl px-4 py-2">
+              <p className="text-red-400 text-xs">⚠ Studies included from other methods cannot exceed records identified via other methods.</p>
+            </div>
+          )}
+          <div>
+            <label className="block text-xs text-gray-400 mb-1">Other-methods description</label>
+            <textarea
+              value={additionalSources}
+              onChange={e => { setAdditionalSources(e.target.value); setReviewResult(null) }}
+              rows={2}
+              placeholder="e.g. Google Scholar (first 100 hits screened); Research Rabbit seeded from included reviews; backward citation chasing of included reviews..."
+              className="w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 resize-none"
+            />
+          </div>
+          {(totalIdentified > 0 || otherMethodsIdentified > 0) && (
+            <div className="pt-2 border-t border-gray-700 flex items-center justify-between">
+              <span className="text-sm text-gray-300">Total records identified (all sources)</span>
+              <span className="text-lg font-bold text-blue-400">{totalAllSources}</span>
+            </div>
+          )}
         </div>
 
         {/* Records removed before screening (PRISMA 2020) */}
