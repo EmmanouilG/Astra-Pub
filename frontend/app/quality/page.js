@@ -181,6 +181,11 @@ export default function QualityPage() {
   const [overallJudgement, setOverallJudgement] = useState('')
   const [highRiskHandling, setHighRiskHandling] = useState('')
   const [notes, setNotes]               = useState('')
+  // Umbrella reviews reach the AMSTAR-2 step (Step 7) BEFORE data extraction
+  // (Step 8), so there are no extracted rows to inherit; seed the Studies list
+  // straight from the connected Zotero collection instead.
+  const [seedingZotero, setSeedingZotero] = useState(false)
+  const [seedErr, setSeedErr]             = useState('')
 
   const [checks, setChecks] = useState({
     toolSelected:      false,
@@ -197,6 +202,50 @@ export default function QualityPage() {
 
   const router = useRouter()
   const hasRun = useRef(false)
+
+  // Build a one-line citation from a Zotero provenance record.
+  const buildCitation = (p) => {
+    const authors = Array.isArray(p.authors) ? p.authors : []
+    const au = authors.slice(0, 3).join(', ') + (authors.length > 3 ? ' et al.' : '')
+    const core = [au, p.year ? `(${p.year}).` : '', p.title ? `${p.title}.` : '']
+      .filter(Boolean).join(' ').trim()
+    return p.doi ? `${core} DOI: ${p.doi}` : core
+  }
+
+  // Seed the Studies list from the connected Zotero collection. Used for umbrella
+  // reviews, where extraction (Step 8) runs AFTER this step so r.data.extraction
+  // is still empty. Fails soft: on no collection / error, the list stays empty and
+  // the researcher can still use "+ Add Study".
+  const seedStudiesFromZotero = async (r, tool) => {
+    const z = r?.data?.zotero
+    if (!z?.source || z.collectionId == null || z.collectionId === '') return
+    setSeedErr('')
+    setSeedingZotero(true)
+    try {
+      const url  = z.source === 'web' ? `${API_BASE}/zotero/web/papers` : `${API_BASE}/zotero/papers`
+      const body = z.source === 'web'
+        ? { api_key: z.apiKey, collection_key: z.collectionId }
+        : { collection_id: z.collectionId }
+      const res = await fetch(url, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      })
+      if (!res.ok) { setSeedErr(`Could not load included reviews from Zotero (${res.status}).`); return }
+      const data = await res.json()
+      const mkId = () => (typeof crypto !== 'undefined' && crypto.randomUUID)
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+      const seeded = (data.provenance || [])
+        .filter(p => (p.title || '').trim())
+        .map(p => ({ id: mkId(), citation: buildCitation(p), tool, domains: {}, overallJudgement: '' }))
+      if (seeded.length === 0) { setSeedErr('No papers found in the connected Zotero collection.'); return }
+      setStudies(seeded)
+      setSelectedTool(tool)
+    } catch (e) {
+      setSeedErr(`Could not reach the service to load reviews: ${e.message}`)
+    } finally {
+      setSeedingZotero(false)
+    }
+  }
 
   useEffect(() => {
     if (hasRun.current) return
@@ -261,8 +310,15 @@ export default function QualityPage() {
         // to RoB 2 for an RCT review). A real in-progress assessment is never
         // reseeded — restoredStudies.length > 0 skips this branch entirely.
         setSelectedTool(suggestedTool)
-      } else if (!hadSavedQuality) {
-        setSelectedTool(suggestedTool)
+      } else {
+        // No extracted rows to inherit. For an umbrella review that is expected —
+        // the AMSTAR-2 step precedes extraction (Step 8) — so seed the included
+        // reviews from the connected Zotero collection instead of stranding the
+        // researcher at Studies (0). Other types keep today's behaviour.
+        if (!hadSavedQuality) setSelectedTool(suggestedTool)
+        if (reviewType === 'UMBRELLA_REVIEW') {
+          seedStudiesFromZotero(r, suggestedTool)
+        }
       }
     } else if (!hadSavedQuality) {
       setSelectedTool(suggestedTool)
@@ -575,6 +631,26 @@ VERDICT: NEEDS WORK`
                   className="w-full bg-gray-900 border border-gray-700 hover:border-blue-500 text-gray-300 hover:text-white text-sm font-medium py-3 rounded-xl transition">
                   + Add Study
                 </button>
+
+                {research?.researchTypeKey === 'UMBRELLA_REVIEW' &&
+                 research?.data?.zotero?.collectionId != null && research?.data?.zotero?.collectionId !== '' && (
+                  <div className="space-y-1">
+                    <button
+                      onClick={() => {
+                        const hasContent = studies.some(s =>
+                          (s.citation || '').trim() ||
+                          Object.keys(s.domains || {}).length > 0 ||
+                          (s.overallJudgement || '').trim())
+                        if (hasContent && !window.confirm('Replace the current studies with the included reviews from your Zotero collection?')) return
+                        seedStudiesFromZotero(research, selectedTool || 'amstar2')
+                      }}
+                      disabled={seedingZotero}
+                      className="w-full bg-gray-900 border border-gray-700 hover:border-blue-500 text-gray-300 hover:text-white text-sm font-medium py-3 rounded-xl transition disabled:opacity-50">
+                      {seedingZotero ? 'Loading included reviews from Zotero…' : '↻ Load included reviews from Zotero'}
+                    </button>
+                    {seedErr && <p className="text-yellow-400 text-xs">{seedErr}</p>}
+                  </div>
+                )}
 
                 {studies.length > 0 && (
                   <div className="bg-gray-900 border border-gray-800 rounded-xl px-4 py-3">
