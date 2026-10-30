@@ -236,7 +236,8 @@ EXTRACTION_FIXED = ["#", "Citation"]
 
 
 def _build_extraction_sheet(ws, research_title: str, extraction: Dict, generated: str,
-                            is_scoping: bool = False):
+                            is_scoping: bool = False,
+                            is_umbrella: bool = False):
     fields  = extraction.get("fields", []) or []
     studies = extraction.get("studies", []) or []
 
@@ -247,14 +248,19 @@ def _build_extraction_sheet(ws, research_title: str, extraction: Dict, generated
     # NAME stays "Extraction" so existing references/templates are unaffected).
     noun = "Charting" if is_scoping else "Data Extraction"
     field_label = "Charting fields" if is_scoping else "Extraction fields"
+    # Unit of inclusion by review type: a scoping review charts "sources", an
+    # umbrella review's unit is the included "reviews", everything else extracts
+    # from "studies".
+    unit_plural   = "sources" if is_scoping else "reviews" if is_umbrella else "studies"
+    unit_singular = "review"  if is_umbrella else "study"
     subtitle = ("Key characteristics charted from each included source (sources x fields). The core charting table."
                 if is_scoping else
-                "Data extracted from each included study (studies x fields). The core extraction table.")
+                f"Data extracted from each included {unit_singular} ({unit_plural} x fields). The core extraction table.")
     _write_header_block(
         ws,
         f"Astra-Pub — vFINAL: {noun}",
         research_title,
-        f"Generated: {generated}    |    Included studies: {len(studies)}    |    {field_label}: {len(fields)}",
+        f"Generated: {generated}    |    Included {unit_plural}: {len(studies)}    |    {field_label}: {len(fields)}",
         subtitle,
     )
 
@@ -297,7 +303,9 @@ def build_vfinal_workbook(payload: Dict) -> Workbook:
     # historical "PRISMA 2020" so partial payloads still generate. Scoping reviews
     # chart rather than extract, so the data sheet is labelled "Charting".
     standard = research.get("standard") or "PRISMA 2020"
-    is_scoping = "scoping" in (research.get("review_type") or "").lower()
+    _rt = (research.get("review_type") or "").lower()
+    is_scoping  = "scoping" in _rt
+    is_umbrella = "umbrella" in _rt
 
     screening  = payload.get("screening", []) or []
     access     = payload.get("access", []) or []
@@ -316,7 +324,7 @@ def build_vfinal_workbook(payload: Dict) -> Workbook:
 
     # Third sheet = Extraction
     ws_extract = wb.create_sheet(title="Extraction")
-    _build_extraction_sheet(ws_extract, research_title, extraction, generated, is_scoping)
+    _build_extraction_sheet(ws_extract, research_title, extraction, generated, is_scoping, is_umbrella)
 
     return wb
 
