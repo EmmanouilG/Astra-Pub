@@ -24,3 +24,18 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+
+/* Editable text boxes auto-grow to fit their content so the full text shows on
+   every step and every research type — no need to drag the resize handle or
+   scroll a cramped 1–2-line box. field-sizing:content auto-sizes the box to its
+   content; min-height keeps short fields readable; max-height caps very long
+   content (e.g. generated search strings) so it scrolls instead of running off
+   the page. In browsers without field-sizing it falls back to a sensible
+   min-height with manual resize + scroll. */
+textarea {
+  field-sizing: content;
+  min-height: 3.5rem;
+  max-height: 60vh;
+  overflow-y: auto;
+  resize: vertical;
+}
