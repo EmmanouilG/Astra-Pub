@@ -57,6 +57,25 @@ const DEFAULT_DATA_SOURCES_FIELDS = [
   'Linkage method (if applicable)',
 ]
 
+// Umbrella review / overview-of-reviews extraction is REVIEW-LEVEL (JBI Umbrella
+// Reviews chapter + PRIOR 2022): each cell describes an included systematic
+// review/meta-analysis, not a primary study. Primary-study data stays out
+// (except where an outcome rests on a single study). The "Primary studies
+// included" field captures the lists the overlap/CCA step (PRIOR item 17) needs.
+const DEFAULT_UMBRELLA_FIELDS = [
+  'Review type / design (SR, meta-analysis)',
+  'Population & PICO of the review',
+  'Intervention & comparator',
+  'Number of included primary studies',
+  'Total participants (across primary studies)',
+  'Primary studies included (citations/IDs — for overlap/CCA)',
+  'Overall effect estimate(s) with 95% CI',
+  'Heterogeneity (I²)',
+  'Methodological quality (AMSTAR-2 rating, as assessed)',
+  'Certainty of evidence (GRADE, as reported)',
+  "Authors' key conclusions",
+]
+
 const ACCESS_OPTIONS = ['', 'Open access', 'Via library', 'Requested', 'Unavailable']
 
 // ── Editable list (used for extraction field columns + limitations) ──
@@ -180,6 +199,7 @@ const [totalSteps, setTotalSteps]     = useState(13)
     setTotalSteps(getStepCount(r.researchTypeKey || 'SYSTEMATIC_REVIEW'))
     const defaultFields = r.researchTypeKey === 'SCOPING_REVIEW' ? DEFAULT_CHARTING_FIELDS
       : r.researchTypeKey === 'COHORT_STUDY' ? DEFAULT_DATA_SOURCES_FIELDS
+      : r.researchTypeKey === 'UMBRELLA_REVIEW' ? DEFAULT_UMBRELLA_FIELDS
       : DEFAULT_EXTRACTION_FIELDS
 
     if (r.data?.extraction) {
