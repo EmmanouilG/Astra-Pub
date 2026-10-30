@@ -78,7 +78,7 @@ ANALYSIS_TEMPLATES = {
         "primary_method":    "Synthesis of systematic review findings",
         "effect_measures":   ["Pooled estimates from included reviews", "Range of effect sizes"],
         "heterogeneity":     "Corrected Covered Area (CCA) for overlap assessment",
-        "software":          ["Excel", "R (robumeta)", "AMSTAR-2 scoring sheet"],
+        "software":          ["Excel", "R (readxl, dplyr, ggplot2)", "AMSTAR-2 scoring sheet"],
         "reporting":         "PRIOR 2022",
         "icc_model":         None,
         "mixed_model":       None,
@@ -147,7 +147,7 @@ SOFTWARE_MAP = {
     "SYSTEMATIC_REVIEW": "R + NVivo",
     "META_ANALYSIS":      "R (metafor, meta packages)",
     "SCOPING_REVIEW":     "R (readxl, dplyr, ggplot2) + NVivo",
-    "UMBRELLA_REVIEW":    "Excel + R (robumeta)",
+    "UMBRELLA_REVIEW":    "Excel + R (readxl, dplyr, ggplot2)",
     "RCT":                "R (lme4, emmeans) or SPSS",
     "COHORT_STUDY":       "R (survival, coxph) or Stata"
 }
