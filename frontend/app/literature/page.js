@@ -245,7 +245,13 @@ export default function LiteraturePage() {
       .join('\n')
 
     const checklistName = getTypeMeta(r?.researchTypeKey)?.checklist || 'PRISMA 2020'
-    const prompt = `You are a strict systematic review methodology expert following ${checklistName}.
+    // Persona matches the review type so an umbrella isn't reviewed as a plain SR.
+    const reviewPersona =
+      r?.researchTypeKey === 'UMBRELLA_REVIEW' ? 'umbrella review (overview of reviews)'
+      : r?.researchTypeKey === 'SCOPING_REVIEW' ? 'scoping review'
+      : r?.researchTypeKey === 'META_ANALYSIS'  ? 'meta-analysis'
+      : 'systematic review'
+    const prompt = `You are a strict ${reviewPersona} methodology expert following ${checklistName}.
 Reviewing Step 4 (Literature Search & Deduplication).
 
 Research Title : ${r?.title || 'Unknown'}
@@ -386,7 +392,7 @@ VERDICT: NEEDS WORK`
         <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
           <div>
             <h2 className="text-sm font-medium text-white mb-1">Records Identified from Registers</h2>
-            <p className="text-gray-500 text-xs">Trial/study registers (e.g. ClinicalTrials.gov, WHO ICTRP). PRISMA 2020 reports these separately from databases — leave 0 for any register you did not search.</p>
+            <p className="text-gray-500 text-xs">Trial/study registers (e.g. ClinicalTrials.gov, WHO ICTRP). {getTypeMeta(research?.researchTypeKey)?.checklist || 'PRISMA 2020'} reports these separately from databases — leave 0 for any register you did not search.</p>
           </div>
           <div>
             {REGISTER_SOURCES.map(reg => (
@@ -466,7 +472,7 @@ VERDICT: NEEDS WORK`
                 className="w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 resize-none"
               />
               {otherReasonNeeded && (
-                <p className="text-yellow-400 text-xs mt-1">⚠ PRISMA 2020 requires the reason for &quot;other&quot; removals to be stated.</p>
+                <p className="text-yellow-400 text-xs mt-1">⚠ {getTypeMeta(research?.researchTypeKey)?.checklist || 'PRISMA 2020'} requires the reason for &quot;other&quot; removals to be stated.</p>
               )}
             </div>
           )}
