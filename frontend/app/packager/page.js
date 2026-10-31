@@ -367,7 +367,7 @@ Funding statement: ${r?.data?.reporting?.fundingStatement || 'Not provided'}
 Author Checklist Items: ${authorChecklist.length} (SPIRIT 2025 requires 34)
 User Edits: ${userEdits.length}
 
-Review: Are all required manuscript sections present? Is the planned participant flow arithmetically consistent? Is the cover letter professional? Is the checklist sufficient (33 items)? Any issues that would cause desk rejection at a Q1 journal (e.g. Trials, BMC)?
+Review: Are all required manuscript sections present? Is the planned participant flow arithmetically consistent? Is the cover letter professional? Is the checklist sufficient (SPIRIT 2025 — 34 items)? Any issues that would cause desk rejection at a Q1 journal (e.g. Trials, BMC)?
 
 End with exactly one of:
 VERDICT: APPROVED
