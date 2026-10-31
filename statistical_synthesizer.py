@@ -551,11 +551,11 @@ data %>%
 # r = number of UNIQUE PRIMARY STUDIES, c = number of included reviews.
 # (Pieper 2014: the correction subtracts r because each unique primary study
 #  appears at least once.) overlap_matrix: rows = reviews, cols = primary
-# studies, cells = 0/1 — so r = ncol (studies) and c = nrow (reviews).
-r <- ncol(overlap_matrix)   # unique primary studies
-c <- nrow(overlap_matrix)   # included reviews
+# studies, cells = 0/1 — so r = ncol (studies) and n_reviews = nrow (reviews).
+r <- ncol(overlap_matrix)         # unique primary studies
+n_reviews <- nrow(overlap_matrix) # included reviews (named, not `c`, which would mask base R's c())
 N <- sum(overlap_matrix)
-cca <- (N - r) / (r * c - r) * 100
+cca <- (N - r) / (r * n_reviews - r) * 100
 cca  # slight <5%, moderate 5-10%, high 10-15%, very high >15%
 
 # Per-primary-study citation frequency (identifies heavily shared studies)
@@ -567,7 +567,12 @@ colSums(overlap_matrix) %>% sort(decreasing = TRUE)
 # double-counts the shared primary trials; see the CCA above). Present each
 # review's effect estimate next to its AMSTAR-2 confidence and GRADE certainty,
 # and read agreement in light of the overlap, not as independent corroboration.
+# AMSTAR-2 confidence is ordinal — make it an ordered factor so desc() sorts by
+# severity (High → Critically low), not alphabetically (its default for a string).
+amstar2_levels <- c("Critically low confidence", "Low confidence",
+                    "Moderate confidence", "High confidence")
 data %>%
+  mutate(amstar2_confidence = factor(amstar2_confidence, levels = amstar2_levels, ordered = TRUE)) %>%
   arrange(condition_domain, desc(amstar2_confidence)) %>%
   select(citation, condition_domain, overall_effect_estimate,
          amstar2_confidence, certainty_of_evidence)
