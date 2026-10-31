@@ -285,9 +285,28 @@ def flow_dict_from_numbers(flow: dict, is_rct: bool = False, is_cohort: bool = F
     Studies (split into exposed/unexposed groups throughout) are unaffected."""
     flow = flow or {}
 
-    def n(key):
-        v = flow.get(key)
-        return v if v not in (None, "") else "[N]"
+    def n(*keys):
+        # Accept several key spellings and return the first present value. The
+        # reporting UI sends camelCase (duplicatesRemoved, excludedAbstract,
+        # fullTextAssessed, excludedFullText); older/snake_case keys are kept as
+        # fallbacks. Without this, those boxes rendered "[N]" in the flow diagram.
+        for key in keys:
+            v = flow.get(key)
+            if v not in (None, ""):
+                return v
+        return "[N]"
+
+    def num(*keys):
+        # Numeric reader (0 when absent) for the two-arm identification maths.
+        for key in keys:
+            v = flow.get(key)
+            if isinstance(v, bool):
+                continue
+            if isinstance(v, (int, float)):
+                return int(v)
+            if isinstance(v, str) and v.strip().lstrip("-").isdigit():
+                return int(v.strip())
+        return 0
 
     if is_cohort:
         return {
@@ -340,34 +359,58 @@ def flow_dict_from_numbers(flow: dict, is_rct: bool = False, is_cohort: bool = F
             ],
         }
 
+    # An umbrella review's unit of inclusion is the included REVIEWS (PRIOR 2022),
+    # not primary studies; checklist_name is "PRIOR 2022" only for umbrella reviews.
+    unit         = "Reviews" if "PRIOR" in (checklist_name or "") else "Studies"
+    registers    = num("identifiedRegisters", "identified_registers")
+    total_ident  = num("identified")
+    other_ident  = num("otherMethodsIdentified", "identified_other")
+    db_included  = num("included")
+    other_incl   = num("otherMethodsIncluded", "included_other")
+
+    # Identification: split databases/registers only when registers were searched,
+    # and add a second "other methods" stream only when that arm was used
+    # (PRISMA 2020 / PRISMA-ScR 2018 second identification arm).
+    ident_boxes = ([
+        {"label": "Records identified from databases", "count": total_ident - registers},
+        {"label": "Records identified from registers", "count": registers},
+    ] if registers > 0 else [
+        {"label": "Records identified", "count": n("identified")},
+    ])
+    if other_ident > 0:
+        ident_boxes.append({"label": "Records identified via other methods", "count": other_ident,
+                            "note": "Supplementary database / grey-literature / citation searching"})
+    ident_boxes.append({"label": "Duplicate records removed",
+                        "count": n("duplicatesRemoved", "duplicates_removed")})
+
+    # Included: one box normally; when the other-methods arm fed in, show the
+    # two arms merging into a total (the arithmetic the flow diagram must reconcile).
+    if other_incl > 0:
+        included_boxes = [
+            {"label": f"{unit} included from databases/registers", "count": db_included},
+            {"label": f"{unit} included from other methods", "count": other_incl},
+            {"label": f"Total {unit.lower()} included in review", "count": db_included + other_incl},
+        ]
+    else:
+        included_boxes = [
+            {"label": ("Reviews included" if unit == "Reviews" else "Studies included in review"),
+             "count": n("included")},
+        ]
+
     return {
         "type": checklist_name,
         "standard": checklist_name,
         "stages": [
-            {"label": "Identification", "boxes": ([
-                {"label": "Records identified from databases", "count": n("identified_databases")},
-                {"label": "Records identified from registers", "count": n("identified_registers")},
-            ] if flow.get("identified_registers") else [
-                {"label": "Records identified", "count": n("identified")},
-            ]) + [
-                {"label": "Duplicate records removed", "count": n("duplicates_removed")},
-            ]},
+            {"label": "Identification", "boxes": ident_boxes},
             {"label": "Screening", "boxes": [
                 {"label": "Records screened", "count": n("screened")},
-                {"label": "Records excluded", "count": n("excluded_title")},
+                {"label": "Records excluded", "count": n("excludedAbstract", "excluded_title")},
             ]},
             {"label": "Eligibility", "boxes": [
-                {"label": "Reports assessed for eligibility", "count": n("full_text")},
-                {"label": "Reports excluded", "count": n("excluded_fulltext")},
+                {"label": "Reports assessed for eligibility", "count": n("fullTextAssessed", "full_text")},
+                {"label": "Reports excluded", "count": n("excludedFullText", "excluded_fulltext")},
             ]},
-            {"label": "Included", "boxes": [
-                # An umbrella review's unit of inclusion is the included REVIEWS
-                # (PRIOR 2022), not primary studies. checklist_name is "PRIOR 2022"
-                # only for umbrella reviews, so key the wording off it.
-                {"label": ("Reviews included" if "PRIOR" in (checklist_name or "")
-                           else "Studies included in review"),
-                 "count": n("included")},
-            ]},
+            {"label": "Included", "boxes": included_boxes},
         ],
     }
 

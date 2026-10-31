@@ -422,12 +422,14 @@ export default function ReportingPage() {
   const [flow, setFlow] = useState({
     identified:          0,
     identifiedRegisters: 0,   // of the total identified, how many came from registers (PRISMA 2020)
+    otherMethodsIdentified: 0, // PRISMA 2020/ScR second identification arm (supplementary/grey/citation)
     duplicatesRemoved:   0,
     screened:            0,
     excludedAbstract:    0,
     fullTextAssessed:    0,
     excludedFullText:    0,
-    included:            0,
+    included:            0,       // included from the database/register (screening) arm
+    otherMethodsIncluded: 0,  // included from the other-methods arm (merges at inclusion)
   })
 
   // Planned participant-flow diagram (RCT) — a *planned/target* participant flow, since
@@ -542,6 +544,8 @@ export default function ReportingPage() {
         ...prev,
         identified:          lit.totalIdentified || 0,
         identifiedRegisters: lit.registersTotal || 0,
+        otherMethodsIdentified: lit.otherMethodsIdentified || 0,
+        otherMethodsIncluded:   lit.otherMethodsIncluded || 0,
         duplicatesRemoved:   lit.duplicatesRemoved || 0,
         screened:            lit.afterDedup || 0,
       }))
@@ -1184,6 +1188,7 @@ VERDICT: NEEDS WORK`
               <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Identification</p>
               <FlowNumber label="Records identified (databases + registers)" value={flow.identified} onChange={v => updateFlow('identified', v)} />
               <FlowNumber label="— of which, identified from registers" value={flow.identifiedRegisters} onChange={v => updateFlow('identifiedRegisters', v)} hint={`The flow diagram lists databases (${Math.max(0, (flow.identified || 0) - (flow.identifiedRegisters || 0))}) and registers (${flow.identifiedRegisters || 0}) on separate lines`} />
+              <FlowNumber label="Records identified via other methods" value={flow.otherMethodsIdentified} onChange={v => updateFlow('otherMethodsIdentified', v)} hint="PRISMA 2020/ScR second identification arm — supplementary databases, grey literature, citation searching. Pre-filled from Step 4; shown as a separate stream in the flow diagram when > 0." />
               <FlowNumber label="Duplicate records removed" value={flow.duplicatesRemoved} onChange={v => updateFlow('duplicatesRemoved', v)} />
             </div>
 
@@ -1212,11 +1217,15 @@ VERDICT: NEEDS WORK`
             <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-3">
               <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Included</p>
               <FlowNumber
-                label="Studies included in review"
+                label={flow.otherMethodsIncluded > 0 ? "Studies included (databases/registers arm)" : "Studies included in review"}
                 value={flow.included}
                 onChange={v => updateFlow('included', v)}
                 hint={`Should equal ${afterFullText}`}
               />
+              <FlowNumber label="Studies included from other methods" value={flow.otherMethodsIncluded} onChange={v => updateFlow('otherMethodsIncluded', v)} hint="Included via the other-methods arm (merges at inclusion). Pre-filled from Step 4." />
+              {flow.otherMethodsIncluded > 0 && (
+                <p className="text-xs text-gray-400">Total studies included (both arms): <span className="text-blue-300 font-medium">{(flow.included || 0) + (flow.otherMethodsIncluded || 0)}</span></p>
+              )}
             </div>
 
             <div className={`rounded-xl px-4 py-3 text-xs ${
@@ -1229,7 +1238,7 @@ VERDICT: NEEDS WORK`
               {flow.included === 0
                 ? 'Enter your flow diagram numbers above.'
                 : flowConsistent
-                ? `✓ Flow diagram is consistent — ${flow.included} studies included.`
+                ? `✓ Flow diagram is consistent — ${(flow.included || 0) + (flow.otherMethodsIncluded || 0)} studies included${flow.otherMethodsIncluded > 0 ? ` (${flow.included} from databases + ${flow.otherMethodsIncluded} from other methods)` : ''}.`
                 : '✕ Numbers are inconsistent — check each stage.'}
             </div>
           </div>
