@@ -57,7 +57,7 @@ export default function Packager() {
   const [sections, setSections]   = useState({})
   const [isRCT, setIsRCT] = useState(false)
   const [researchTypeKey, setResearchTypeKey] = useState('SYSTEMATIC_REVIEW')
-  const [flowNumbers, setFlowNumbers] = useState({ identified: 0, identified_databases: 0, identified_registers: 0, duplicates_removed: 0, screened: 0, excluded_title: 0, full_text: 0, excluded_fulltext: 0, included: 0 })
+  const [flowNumbers, setFlowNumbers] = useState({ identified: 0, identified_databases: 0, identified_registers: 0, otherMethodsIdentified: 0, duplicates_removed: 0, screened: 0, excluded_title: 0, full_text: 0, excluded_fulltext: 0, included: 0, otherMethodsIncluded: 0 })
   // RCT — planned/target participant flow, carried over from the reporting step
   const [rctFlowNumbers, setRctFlowNumbers] = useState({
     assessedEligibility: 0, excludedPreRandomisation: 0, randomised: 0,
@@ -135,6 +135,8 @@ export default function Packager() {
                 identified_databases: rep.flow.identified !== undefined
                   ? Math.max(0, rep.flow.identified - (rep.flow.identifiedRegisters || 0))
                   : prev.identified_databases,
+                otherMethodsIdentified: rep.flow.otherMethodsIdentified ?? prev.otherMethodsIdentified,
+                otherMethodsIncluded:   rep.flow.otherMethodsIncluded ?? prev.otherMethodsIncluded,
                 duplicates_removed: rep.flow.duplicatesRemoved || prev.duplicates_removed,
                 screened:           rep.flow.screened          || prev.screened,
                 excluded_title:     rep.flow.excludedAbstract  || prev.excluded_title,
@@ -215,6 +217,8 @@ export default function Packager() {
           setFlowNumbers(prev => ({
             ...prev,
             identified:         rep.flow.identified        || prev.identified,
+            otherMethodsIdentified: rep.flow.otherMethodsIdentified ?? prev.otherMethodsIdentified,
+            otherMethodsIncluded:   rep.flow.otherMethodsIncluded ?? prev.otherMethodsIncluded,
             duplicates_removed: rep.flow.duplicatesRemoved || prev.duplicates_removed,
             screened:           rep.flow.screened          || prev.screened,
             excluded_title:     rep.flow.excludedAbstract  || prev.excluded_title,
@@ -244,6 +248,8 @@ export default function Packager() {
           setFlowNumbers(prev => ({
             ...prev,
             identified:         rep.flow.identified        || 0,
+            otherMethodsIdentified: rep.flow.otherMethodsIdentified || 0,
+            otherMethodsIncluded:   rep.flow.otherMethodsIncluded || 0,
             duplicates_removed: rep.flow.duplicatesRemoved || 0,
             screened:           rep.flow.screened          || 0,
             excluded_title:     rep.flow.excludedAbstract  || 0,
@@ -543,6 +549,7 @@ VERDICT: NEEDS WORK`
             <div className="space-y-3 border-b border-gray-800 pb-4">
               <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Stage 1 — Identification</p>
               <FlowNumber label="Records identified across databases" value={flowNumbers.identified} onChange={v => updateFlowNumber('identified', v)} />
+              <FlowNumber label="Records identified via other methods" value={flowNumbers.otherMethodsIdentified} onChange={v => updateFlowNumber('otherMethodsIdentified', v)} hint="PRISMA 2020/ScR second identification arm (supplementary databases, grey literature, citation searching). Shown as a separate stream in the diagram when > 0." />
               <FlowNumber label="Duplicate records removed" value={flowNumbers.duplicates_removed} onChange={v => updateFlowNumber('duplicates_removed', v)} />
             </div>
             <div className="space-y-3 border-b border-gray-800 pb-4">
@@ -557,7 +564,11 @@ VERDICT: NEEDS WORK`
             </div>
             <div className="space-y-3">
               <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Stage 4 — Included</p>
-              <FlowNumber label="Studies included in review" value={flowNumbers.included} onChange={v => updateFlowNumber('included', v)} hint={`Should equal ${flowNumbers.full_text - flowNumbers.excluded_fulltext}`} />
+              <FlowNumber label={flowNumbers.otherMethodsIncluded > 0 ? "Studies included (databases/registers arm)" : "Studies included in review"} value={flowNumbers.included} onChange={v => updateFlowNumber('included', v)} hint={`Should equal ${flowNumbers.full_text - flowNumbers.excluded_fulltext}`} />
+              <FlowNumber label="Studies included from other methods" value={flowNumbers.otherMethodsIncluded} onChange={v => updateFlowNumber('otherMethodsIncluded', v)} hint="Included via the other-methods arm (merges at inclusion)." />
+              {flowNumbers.otherMethodsIncluded > 0 && (
+                <p className="text-xs text-gray-400">Total studies included (both arms): <span className="text-blue-300 font-medium">{(flowNumbers.included || 0) + (flowNumbers.otherMethodsIncluded || 0)}</span></p>
+              )}
             </div>
             <div className={`rounded-xl px-4 py-3 text-xs ${flowConsistent() && flowNumbers.identified > 0 ? 'bg-green-950 border border-green-800 text-green-300' : flowNumbers.identified === 0 ? 'bg-gray-800 border border-gray-700 text-gray-500' : 'bg-red-950 border border-red-800 text-red-300'}`}>
               {flowNumbers.identified === 0 ? 'Enter your flow diagram numbers above.' : flowConsistent() ? '✓ Flow diagram numbers are mathematically consistent.' : '✕ Numbers are inconsistent — check each stage.'}
