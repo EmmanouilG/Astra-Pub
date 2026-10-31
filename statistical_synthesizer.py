@@ -503,7 +503,7 @@ library(janitor)   # clean_names(): make the vFINAL headers R-friendly
 
 # Load charting data. The vFINAL workbook's charting sheet is named "Extraction";
 # clean_names() converts headers like "Country / setting" -> country_setting.
-# data <- read_xlsx("AstraPub_vFINAL.xlsx", sheet = "Extraction") %>% clean_names()
+data <- read_xlsx("AstraPub_vFINAL.xlsx", sheet = "Extraction") %>% clean_names()
 
 # ── Frequency counts (map the breadth of the evidence) ──
 table(data$study_design)
