@@ -466,7 +466,7 @@ assessment all operate at the review level, not the primary-study level.
 Your task:
 1. Check consistency across ALL steps — do they tell a coherent research story?
 2. Check the research question (Step ${s('research_question')}) explicitly targets existing systematic reviews/meta-analyses, and that eligibility criteria (Steps ${s('screen_title_abstract')}-${s('screen_full_text')}) restrict inclusion to review-level evidence.
-3. Check quality assessment (Step ${s('quality_amstar')}) uses AMSTAR 2 applied to every included review, with an overall confidence rating per review.
+3. Check quality assessment (Step ${s('quality_amstar')}) uses AMSTAR 2 applied to every included review, with an overall confidence rating per review. AMSTAR-2's 7 CRITICAL domains are items 2, 4, 7, 9, 11, 13 and 15 (every other item, INCLUDING item 12 "impact of risk of bias on the results of the meta-analysis", is non-critical); a review is Critically low only with MORE THAN ONE critical "No", Low with EXACTLY ONE critical "No", and a "Partial Yes" is a weakness, not a flaw. Do not flag a review's overall rating as inconsistent unless it genuinely contradicts this algorithm.
 4. Check data extraction (Step ${s('extraction')}) is at the review level (PICO of each included review, number of primary studies, total participants, effect estimates) and consistent with the count of reviews included at screening.
 5. Check overlap assessment (Step ${s('overlap')}) reports corrected covered area (CCA) and categorises overlap (slight/moderate/high/very high), with implications for interpretation discussed.
 6. Check the synthesis (Step ${s('synthesis')}) applies GRADE to assess certainty of evidence per outcome, and that high primary-study overlap is handled appropriately.
