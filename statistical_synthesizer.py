@@ -501,9 +501,11 @@ library(dplyr)
 library(ggplot2)
 library(janitor)   # clean_names(): make the vFINAL headers R-friendly
 
-# Load charting data. The vFINAL workbook's charting sheet is named "Extraction";
-# clean_names() converts headers like "Country / setting" -> country_setting.
-data <- read_xlsx("AstraPub_vFINAL.xlsx", sheet = "Extraction") %>% clean_names()
+# Load charting data. The vFINAL workbook's charting sheet is named "Extraction".
+# That sheet has a 4-row title banner + 1 blank row, so the real column headers are
+# on row 6 -> skip = 5 lands read_xlsx on them. clean_names() then converts headers
+# like "Country / setting" -> country_setting so the references below resolve.
+data <- read_xlsx("AstraPub_vFINAL.xlsx", sheet = "Extraction", skip = 5) %>% clean_names()
 
 # ── Frequency counts (map the breadth of the evidence) ──
 table(data$study_design)
