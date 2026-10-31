@@ -329,13 +329,19 @@ export default function Audit() {
         return
       }
 
-      const dataWithKeywords = { ...data, _keywords_used: s.keywords }
+      // Drop _scored_sample before persisting — it duplicates a subset of
+      // _raw_papers, is only used backend-side during scoring, and the
+      // frontend never reads it, so storing it only wastes localStorage quota.
+      const { _scored_sample, ...slimData } = data
+      const dataWithKeywords = { ...slimData, _keywords_used: s.keywords }
       setAudit(dataWithKeywords)
       const id = sessionStorage.getItem('active_research_id')
       if (id) saveStepData(id, 'audit', dataWithKeywords)
 
     } catch (err) {
-      setError('Could not run audit. Make sure the API is running.')
+      setError(err?.code === 'STORAGE_FULL'
+        ? 'The audit ran, but your browser storage is full from other saved projects, so it could not be saved. Delete or export an older research project to free space, then retry. (This is a storage limit, not an API problem.)'
+        : 'Could not run audit. Make sure the API is running.')
     }
     setLoading(false)
   }

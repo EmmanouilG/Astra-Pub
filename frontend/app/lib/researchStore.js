@@ -126,11 +126,33 @@ function getIndex() {
 }
 
 function saveIndex(index) {
-  localStorage.setItem(INDEX_KEY, JSON.stringify(index))
+  safeSetItem(INDEX_KEY, JSON.stringify(index))
 }
 
 function researchKey(id) {
   return `astrapub_research_${id}`
+}
+
+// Wraps a localStorage write so a full-quota failure surfaces as a clear,
+// catchable STORAGE_FULL error instead of a raw QuotaExceededError that a
+// caller (e.g. the audit page) otherwise mistakes for a network/API failure.
+// localStorage is shared across ALL research projects, so a large step such
+// as the Innovation Audit (which stores its full ~1500-paper yield) can
+// exceed the browser quota once several projects accumulate.
+function safeSetItem(key, value) {
+  const store = (typeof window !== 'undefined' ? window : globalThis).localStorage
+  try {
+    store.setItem(key, value)
+  } catch (e) {
+    const full = e && (e.name === 'QuotaExceededError' ||
+      e.name === 'NS_ERROR_DOM_QUOTA_REACHED' || e.code === 22 || e.code === 1014)
+    if (full) {
+      const err = new Error('STORAGE_FULL')
+      err.code = 'STORAGE_FULL'
+      throw err
+    }
+    throw e
+  }
 }
 
 // ============================================================
@@ -197,7 +219,7 @@ export function createResearch(title) {
     reviews: {},           // stepNumber → last Claude review result
   }
 
-  localStorage.setItem(researchKey(id), JSON.stringify(research))
+  safeSetItem(researchKey(id), JSON.stringify(research))
   const index = getIndex()
   index.push(id)
   saveIndex(index)
@@ -213,7 +235,7 @@ export function updateResearch(id, changes) {
   const research = getResearch(id)
   if (!research) return null
   const updated = { ...research, ...changes, lastUpdated: Date.now() }
-  localStorage.setItem(researchKey(id), JSON.stringify(updated))
+  safeSetItem(researchKey(id), JSON.stringify(updated))
   return updated
 }
 
@@ -225,7 +247,7 @@ export function saveStepData(id, stepKey, data) {
     lastUpdated: Date.now(),
     data: { ...research.data, [stepKey]: data }
   }
-  localStorage.setItem(researchKey(id), JSON.stringify(updated))
+  safeSetItem(researchKey(id), JSON.stringify(updated))
   return updated
 }
 
@@ -237,7 +259,7 @@ export function saveStepReview(id, stepNumber, reviewResult) {
     lastUpdated: Date.now(),
     reviews: { ...research.reviews, [stepNumber]: reviewResult }
   }
-  localStorage.setItem(researchKey(id), JSON.stringify(updated))
+  safeSetItem(researchKey(id), JSON.stringify(updated))
   return updated
 }
 
@@ -281,7 +303,7 @@ export function markDependentsStale(id, changedStepKey) {
   if (!changed) return research
 
   const updated = { ...research, staleSteps }
-  localStorage.setItem(researchKey(id), JSON.stringify(updated))
+  safeSetItem(researchKey(id), JSON.stringify(updated))
   return updated
 }
 
@@ -291,7 +313,7 @@ export function clearStale(id, stepKey) {
   const staleSteps = { ...research.staleSteps }
   delete staleSteps[stepKey]
   const updated = { ...research, staleSteps }
-  localStorage.setItem(researchKey(id), JSON.stringify(updated))
+  safeSetItem(researchKey(id), JSON.stringify(updated))
   return updated
 }
 
