@@ -91,6 +91,7 @@ function EditableList({ label, items, onSave, addLabel, hint }) {
     setNewItem('')
   }
   const remove = (i) => setDraft(p => p.filter((_, idx) => idx !== i))
+  const updateItem = (i, value) => setDraft(p => p.map((it, idx) => idx === i ? value : it))
   const save   = () => { onSave(draft.filter(Boolean)); setEditing(false) }
 
   return (
@@ -107,7 +108,9 @@ function EditableList({ label, items, onSave, addLabel, hint }) {
           {hint && <p className="text-gray-500 text-xs mb-2">{hint}</p>}
           {draft.map((item, i) => (
             <div key={i} className="flex gap-2 items-start">
-              <p className="flex-1 text-gray-200 text-xs leading-relaxed bg-gray-700 rounded-lg px-3 py-2">{item}</p>
+              <textarea value={item} onChange={e => updateItem(i, e.target.value)}
+                rows={Math.min(6, Math.max(1, Math.ceil((item.length || 1) / 60)))}
+                className="flex-1 bg-gray-700 border border-gray-600 rounded-lg px-3 py-2 text-xs text-gray-200 leading-relaxed focus:outline-none focus:border-blue-500 resize-y" />
               <button onClick={() => remove(i)}
                 className="text-red-500 hover:text-red-300 text-xs mt-1.5 shrink-0">✕</button>
             </div>
