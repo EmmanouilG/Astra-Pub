@@ -227,7 +227,7 @@ RESEARCH_TYPES = {
                 "Recruit and randomise participants",
                 "Collect outcome data at defined timepoints",
                 "Record all adverse events",
-                "Analyse using ANCOVA adjusting for baseline",
+                "Analyse by primary-outcome type (continuous: ANCOVA; binary: logistic/log-binomial regression; time-to-event: Cox regression), intention-to-treat",
                 "Generate planned participant flow diagram",
                 "Write manuscript following SPIRIT 2025 checklist"
             ]

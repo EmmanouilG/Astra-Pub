@@ -91,8 +91,8 @@ ANALYSIS_TEMPLATES = {
     },
 
     "RCT": {
-        "primary_method":    "ANCOVA adjusting for baseline values",
-        "effect_measures":   ["Mean Difference (MD)", "Cohen's d", "Odds Ratio (OR)", "Number Needed to Treat (NNT)"],
+        "primary_method":    "Baseline/covariate-adjusted between-group analysis, chosen by outcome type (continuous: ANCOVA; binary: logistic or log-binomial regression; time-to-event: Cox regression); intention-to-treat",
+        "effect_measures":   ["Mean Difference (MD)", "Cohen's d", "Odds Ratio (OR)", "Risk Ratio (RR)", "Hazard Ratio (HR)", "Number Needed to Treat (NNT)"],
         "heterogeneity":     "Not applicable for single RCT",
         "software":          ["SPSS", "R (lme4, emmeans)", "Stata", "SAS"],
         "reporting":         "SPIRIT 2025 (protocol); CONSORT 2010 at completed-trial report stage",
@@ -101,7 +101,7 @@ ANALYSIS_TEMPLATES = {
         "key_tests": [
             "Power analysis confirmation (post-hoc if needed)",
             "Baseline comparability check (Table 1)",
-            "Primary analysis: ANCOVA (outcome ~ baseline + group)",
+            "Primary analysis by outcome type — continuous: ANCOVA (outcome ~ baseline + group); binary: logistic/log-binomial regression (OR/RR); time-to-event: Cox regression (HR)",
             "Per-protocol and intention-to-treat (ITT) analysis",
             "Missing data handling: Multiple Imputation (MI) or Mixed Model",
             "Adverse event frequency reporting",
@@ -139,7 +139,7 @@ OUTCOME_TYPE_MAP = {
     "META_ANALYSIS":      "mixed",
     "SCOPING_REVIEW":     "mixed",
     "UMBRELLA_REVIEW":    "mixed",
-    "RCT":                "continuous",
+    "RCT":                "mixed",
     "COHORT_STUDY":       "time-to-event"
 }
 
@@ -157,7 +157,7 @@ RATIONALE_MAP = {
     "META_ANALYSIS":      "Random-effects meta-analysis (DerSimonian-Laird) is appropriate when pooling effect sizes from multiple studies. This model accounts for both within-study and between-study variance, which is expected when synthesising findings across different populations and settings.",
     "SCOPING_REVIEW":     "Descriptive and thematic analysis is the standard approach for scoping reviews, which aim to map the extent of evidence rather than synthesise effect sizes. Frequency counts, proportions, and thematic categorisation are used to characterise the literature.",
     "UMBRELLA_REVIEW":    "Synthesis of existing systematic review findings using AMSTAR-2 quality assessment is appropriate for umbrella reviews. The Corrected Covered Area (CCA) method is used to quantify overlap between included reviews.",
-    "RCT":                "ANCOVA adjusting for baseline values is the recommended primary analysis for RCTs with continuous outcomes, as it increases statistical power and accounts for baseline imbalances. Linear Mixed Models are used for repeated measures designs.",
+    "RCT":                "The primary analysis is chosen by the type of the primary outcome. For a continuous outcome, ANCOVA adjusting for the baseline value is recommended, as it increases power and accounts for baseline imbalance (Linear Mixed Models for repeated-measures designs). For a binary outcome, logistic regression (odds ratio), or log-binomial / modified-Poisson regression (risk ratio), with the risk difference and NNT reported. For a time-to-event outcome, Cox proportional-hazards regression (hazard ratio) with Kaplan-Meier estimates. All analyses follow the intention-to-treat principle.",
     "COHORT_STUDY":       "Cox proportional hazards regression is appropriate for time-to-event outcomes in cohort studies. Logistic regression is used for binary outcomes. Both unadjusted and adjusted models should be reported."
 }
 
@@ -390,12 +390,18 @@ metainf(m, pooled = "random")
 
     elif research_type == "RCT":
         return """# Astra-Pub: RCT Analysis R Template
-# Install: install.packages(c("lme4", "emmeans", "irr", "mice"))
+# Install: install.packages(c("lme4", "emmeans", "irr", "mice", "survival"))
 
 library(lme4)
 library(emmeans)
-library(irr)    # for ICC
-library(mice)   # for multiple imputation
+library(irr)       # for ICC
+library(mice)      # for multiple imputation
+library(survival)  # for Cox / Kaplan-Meier (time-to-event outcomes)
+
+# Pick the model matching YOUR primary outcome type:
+#   continuous    -> ANCOVA / Linear Mixed Model
+#   binary        -> logistic (OR) or log-binomial (RR)
+#   time-to-event -> Cox proportional hazards (HR)
 
 # Load data (from vFINAL Excel)
 # data <- read.xlsx("AstraPub_vFINAL.xlsx", sheet = "Data_Extraction")
@@ -412,6 +418,20 @@ model_lmm <- lmer(
   REML = TRUE
 )
 summary(model_lmm)
+
+# Binary outcome: logistic regression (odds ratio)
+model_logit <- glm(event ~ group, data = data, family = binomial)
+exp(cbind(OR = coef(model_logit), confint(model_logit)))
+
+# Binary outcome: log-binomial regression (risk ratio)
+# if convergence fails, use modified Poisson (family = poisson) with robust SEs
+model_rr <- glm(event ~ group, data = data, family = binomial(link = "log"))
+exp(cbind(RR = coef(model_rr), confint(model_rr)))
+
+# Time-to-event outcome: Cox proportional hazards (hazard ratio)
+model_cox <- coxph(Surv(time, event) ~ group, data = data)
+summary(model_cox)
+survfit(Surv(time, event) ~ group, data = data)   # Kaplan-Meier curves
 
 # ── ICC (reliability) — two-way mixed, absolute agreement ──
 icc_data <- data[, c("rater1_score", "rater2_score")]
