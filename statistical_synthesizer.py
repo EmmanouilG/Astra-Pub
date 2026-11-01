@@ -136,7 +136,7 @@ ANALYSIS_TEMPLATES = {
 
 OUTCOME_TYPE_MAP = {
     "SYSTEMATIC_REVIEW": "mixed",
-    "META_ANALYSIS":      "continuous",
+    "META_ANALYSIS":      "mixed",
     "SCOPING_REVIEW":     "mixed",
     "UMBRELLA_REVIEW":    "mixed",
     "RCT":                "continuous",
