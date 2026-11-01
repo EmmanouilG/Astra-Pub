@@ -997,8 +997,9 @@ Study types: Suggested: the study designs your review type and PICO imply (confi
             # Enough headroom for several long, comprehensive Boolean strings in
             # one response — at 4000 the LAST database's string could truncate
             # mid-term (e.g. Epistemonikos cut off at "neonat"), which breaks the
-            # reproducibility criterion PRIOR/PRISMA require.
-            max_tokens=8000,
+            # reproducibility criterion PRIOR/PRISMA require. Raised 8000 -> 16000
+            # for the longest multi-section generations.
+            max_tokens=16000,
             thinking=NO_THINKING,
             messages=[{"role": "user", "content": p}]
         )
@@ -1149,7 +1150,10 @@ def review_step(req: ReviewRequest):
     try:
         message = client.messages.create(
             model="claude-sonnet-5-5",
-            max_tokens=8000,
+            # 16000 (raised from 8000): the longest steps (SAP, manuscript) draft
+            # several long sections in one response and were truncated mid-sentence
+            # at 8000 (observed: the SAP's last field cut off mid-word).
+            max_tokens=16000,
             thinking=NO_THINKING,
             messages=[{"role": "user", "content": _ground_review_prompt(req.prompt)}]
         )
