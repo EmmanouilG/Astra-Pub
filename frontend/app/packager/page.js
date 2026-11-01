@@ -81,7 +81,7 @@ export default function Packager() {
   // the flow-diagram heading/filename) remains 'PRISMA'; the checklist total
   // below is the combined PRISMA 27 + MOOSE 34 = 61.
   const checklistShortLabel = isUmbrella ? 'PRIOR' : isScoping ? 'PRISMA-ScR' : isRCT ? 'SPIRIT' : isCohort ? 'STROBE' : 'PRISMA'
-  const checklistTotal = isRCT ? 33 : isScoping ? 22 : isCohort ? 22 : isMeta ? 61 : 27
+  const checklistTotal = isRCT ? 34 : isScoping ? 22 : isCohort ? 22 : isMeta ? 61 : 27
   const [coverLetter, setCoverLetter]     = useState('')
   const [targetJournal, setTargetJournal] = useState('')
   const [authorChecklist, setAuthorChecklist] = useState([])
@@ -345,7 +345,7 @@ Reviewing Step ${lastStepNumber} (Publication Packager) — assembling the final
 
 Research Title: ${r?.title || 'Unknown'}
 Target Journal: ${targetJournal || 'Not specified'}
-Manuscript sections (${sectionKeys.length}) — FULL CONTENT so you can verify what is actually written, not just that a section exists; treat "[PLACEHOLDER]" as addressed-but-pending, not missing:${sectionKeys.map(k => `\n----- ${k} -----\n${((sections[k]||'').trim().length > 16000 ? (sections[k]||'').trim().slice(0,16000) + ' …[truncated for review only; the full section is complete in the package]' : (sections[k]||'').trim()) || '(empty)'}`).join('')}
+Manuscript sections (${sectionKeys.length}) — FULL CONTENT so you can verify what is actually written, not just that a section exists; treat "[PLACEHOLDER]" as addressed-but-pending, not missing:${sectionKeys.map(k => `\n----- ${k} -----\n${((sections[k]||'').trim().length > 40000 ? (sections[k]||'').trim().slice(0,40000) + ' …[truncated for review only; the full section is complete in the package]' : (sections[k]||'').trim()) || '(empty)'}`).join('')}
 
 IMPORTANT CONTEXT: This trial has not been conducted — the flow numbers below are a
 PLANNED/TARGET participant flow (a normal artifact for a protocol submission), not
@@ -376,7 +376,7 @@ Reviewing Step ${lastStepNumber} (Publication Packager) — assembling the final
 
 Research Title: ${r?.title || 'Unknown'}
 Target Journal: ${targetJournal || 'Not specified'}
-Manuscript sections (${sectionKeys.length}) — FULL CONTENT so you can verify what is actually written, not just that a section exists; treat "[PLACEHOLDER]" as addressed-but-pending, not missing:${sectionKeys.map(k => `\n----- ${k} -----\n${((sections[k]||'').trim().length > 16000 ? (sections[k]||'').trim().slice(0,16000) + ' …[truncated for review only; the full section is complete in the package]' : (sections[k]||'').trim()) || '(empty)'}`).join('')}
+Manuscript sections (${sectionKeys.length}) — FULL CONTENT so you can verify what is actually written, not just that a section exists; treat "[PLACEHOLDER]" as addressed-but-pending, not missing:${sectionKeys.map(k => `\n----- ${k} -----\n${((sections[k]||'').trim().length > 40000 ? (sections[k]||'').trim().slice(0,40000) + ' …[truncated for review only; the full section is complete in the package]' : (sections[k]||'').trim()) || '(empty)'}`).join('')}
 
 IMPORTANT CONTEXT: This is the researcher's OWN observational cohort study — the flow diagram
 tracks participant enrolment into naturally-occurring exposed/unexposed groups, not a literature
@@ -406,7 +406,7 @@ Reviewing Step ${lastStepNumber} (Publication Packager) — assembling the final
 
 Research Title: ${r?.title || 'Unknown'}
 Target Journal: ${targetJournal || 'Not specified'}
-Manuscript sections (${sectionKeys.length}) — FULL CONTENT so you can verify what is actually written, not just that a section exists; treat "[PLACEHOLDER]" as addressed-but-pending, not missing:${sectionKeys.map(k => `\n----- ${k} -----\n${((sections[k]||'').trim().length > 16000 ? (sections[k]||'').trim().slice(0,16000) + ' …[truncated for review only; the full section is complete in the package]' : (sections[k]||'').trim()) || '(empty)'}`).join('')}
+Manuscript sections (${sectionKeys.length}) — FULL CONTENT so you can verify what is actually written, not just that a section exists; treat "[PLACEHOLDER]" as addressed-but-pending, not missing:${sectionKeys.map(k => `\n----- ${k} -----\n${((sections[k]||'').trim().length > 40000 ? (sections[k]||'').trim().slice(0,40000) + ' …[truncated for review only; the full section is complete in the package]' : (sections[k]||'').trim()) || '(empty)'}`).join('')}
 
 ${checklistShortLabel} Flow Diagram:
 - Identified: ${flowNumbers.identified}
