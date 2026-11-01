@@ -357,6 +357,24 @@ function _finalReviewReplacer(key, value) {
       ? 'true — analysis plan pre-specified before results (NOT a PROSPERO/protocol registration; see data.registration for registration status)'
       : 'false — analysis plan not confirmed as pre-specified (NOT a registration status)'
   }
+  // `checklistComplete` / `readyToSubmit` live in data.reporting.checks and are
+  // the researcher's self-attestations that they reviewed each area and chose to
+  // proceed — NOT claims that every reporting-checklist item is ticked. Serialised
+  // bare as `true`, the reviewer misreads the field names and invents a false
+  // "checklistComplete:true but N items unchecked = internal contradiction"
+  // (same misread class as `preRegistered` above). Annotate for the review only;
+  // the authoritative per-item coverage is in reporting.prismaChecklistFull /
+  // reporting.checkedItems, which the reviewer should use for the real count.
+  if (key === 'checklistComplete' && typeof value === 'boolean') {
+    return value
+      ? "true — researcher confirms the checklist accurately REFLECTS the manuscript's coverage (NOT a claim that all items are addressed; unticked items may remain — count them from reporting.prismaChecklistFull)"
+      : 'false'
+  }
+  if (key === 'readyToSubmit' && typeof value === 'boolean') {
+    return value
+      ? 'true — researcher confirmed proceeding to final packaging (NOT a claim that every checklist item is complete; see reporting.prismaChecklistFull for the authoritative per-item status)'
+      : 'false'
+  }
   if (Array.isArray(value) && value.length > 40) {
     return `[${value.length} ${key || 'items'} omitted for length — not needed for the final methodology review]`
   }
