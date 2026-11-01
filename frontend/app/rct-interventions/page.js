@@ -3,6 +3,7 @@ import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { getResearch, saveStepData, saveStepReview, markStepComplete, markDependentsStale, clearStale } from '../lib/researchStore'
 import { getStepsForType } from '../lib/stepRegistry'
+import { buildPriorStepsBlock } from '../lib/priorSteps'
 import { parseLabeledSections } from '../lib/parseLabeledSections'
 import { STEP_LABELS } from '../lib/stepDependencies'
 import { API_BASE } from '../lib/apiBase'
@@ -76,7 +77,7 @@ PROCEDURES: [Step-by-step procedures for delivering each arm — timeline, visit
 FIDELITY: [How intervention fidelity will be monitored and ensured — training, checklists, supervision, recording]
 
 Be specific enough that another researcher could replicate each arm without contacting the authors (SPIRIT 2025 Item 15).`
-      const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) })
+      const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: prompt + buildPriorStepsBlock(r, 'rctInterventions') }) })
       const json = await res.json()
       parseDraft(json.feedback)
     } catch {

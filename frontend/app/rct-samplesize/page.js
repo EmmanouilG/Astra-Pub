@@ -3,6 +3,7 @@ import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { getResearch, saveStepData, saveStepReview, markStepComplete, markDependentsStale, clearStale } from '../lib/researchStore'
 import { getStepsForType } from '../lib/stepRegistry'
+import { buildPriorStepsBlock } from '../lib/priorSteps'
 import { parseLabeledSections } from '../lib/parseLabeledSections'
 import { STEP_LABELS } from '../lib/stepDependencies'
 import { API_BASE } from '../lib/apiBase'
@@ -79,7 +80,7 @@ ATTRITION: [Expected dropout rate and adjusted total sample size after inflation
 SOFTWARE: [Statistical software or formula used for the calculation — e.g. G*Power 3.1, R pwr package, PASS]
 
 Be specific. The effect size must be clinically justified, not just statistically convenient.`
-      const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) })
+      const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: prompt + buildPriorStepsBlock(r, 'rctSamplesize') }) })
       const json = await res.json()
       parseDraft(json.feedback)
     } catch {

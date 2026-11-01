@@ -3,6 +3,7 @@ import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { getResearch, saveStepData, saveStepReview, markStepComplete, clearStale } from '../lib/researchStore'
 import { getStepsForType } from '../lib/stepRegistry'
+import { buildPriorStepsBlock } from '../lib/priorSteps'
 import { parseLabeledSections } from '../lib/parseLabeledSections'
 import { STEP_LABELS } from '../lib/stepDependencies'
 import { API_BASE } from '../lib/apiBase'
@@ -78,7 +79,7 @@ STRATIFICATION: [Stratification factors if used — e.g. age, site, disease seve
 CONCEALMENT: [Allocation concealment mechanism — e.g. central telephone randomisation, IVRS, sequentially numbered opaque sealed envelopes (SNOSE); describe how concealment is maintained until the moment of assignment]
 
 SPIRIT 2025 Items 21 and 22: sequence generation (with allocation ratio and any blocking) and the allocation-concealment mechanism must each be described separately and in sufficient detail for replication.`
-      const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) })
+      const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: prompt + buildPriorStepsBlock(r, 'rctRandomisation') }) })
       const json = await res.json()
       parseDraft(json.feedback)
     } catch {

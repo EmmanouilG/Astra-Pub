@@ -3,6 +3,7 @@ import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { getResearch, saveStepData, saveStepReview, markStepComplete, markDependentsStale, clearStale } from '../lib/researchStore'
 import { getStepsForType } from '../lib/stepRegistry'
+import { buildPriorStepsBlock } from '../lib/priorSteps'
 import { parseLabeledSections } from '../lib/parseLabeledSections'
 import { STEP_LABELS } from '../lib/stepDependencies'
 import { API_BASE } from '../lib/apiBase'
@@ -76,7 +77,7 @@ TOOLS: [Validated measurement instruments for each outcome — name the tool, it
 TIMEPOINTS: [When each outcome is assessed — baseline, during intervention, end of treatment, follow-up. State the exact schedule.]
 
 Be specific. Each outcome must be pre-specified and measurable without ambiguity.`
-      const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) })
+      const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: prompt + buildPriorStepsBlock(r, 'rctOutcomes') }) })
       const json = await res.json()
       parseDraft(json.feedback)
     } catch {

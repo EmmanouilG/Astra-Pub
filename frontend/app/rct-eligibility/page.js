@@ -3,6 +3,7 @@ import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { getResearch, saveStepData, saveStepReview, markStepComplete, markDependentsStale, clearStale } from '../lib/researchStore'
 import { getStepsForType } from '../lib/stepRegistry'
+import { buildPriorStepsBlock } from '../lib/priorSteps'
 import { parseLabeledSections } from '../lib/parseLabeledSections'
 import { STEP_LABELS } from '../lib/stepDependencies'
 import { API_BASE } from '../lib/apiBase'
@@ -77,7 +78,7 @@ SETTING: [Clinical setting and locations where participants will be recruited]
 JUSTIFICATION: [1-2 sentences explaining how the criteria define a homogeneous, clinically relevant population]
 
 Be specific and operationalizable. Each criterion should be clear enough for any clinician to apply without ambiguity.`
-      const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) })
+      const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: prompt + buildPriorStepsBlock(r, 'rctEligibility') }) })
       const json = await res.json()
       parseDraft(json.feedback)
     } catch {

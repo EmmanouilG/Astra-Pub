@@ -3,6 +3,7 @@ import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { getResearch, saveStepData, saveStepReview, markStepComplete, clearStale } from '../lib/researchStore'
 import { getStepsForType } from '../lib/stepRegistry'
+import { buildPriorStepsBlock } from '../lib/priorSteps'
 import { parseLabeledSections } from '../lib/parseLabeledSections'
 import { STEP_LABELS } from '../lib/stepDependencies'
 import { API_BASE } from '../lib/apiBase'
@@ -82,7 +83,7 @@ MISSING_DATA: [Missing data handling strategy — assumed mechanism (MCAR/MAR/MN
 SUBGROUPS: [Pre-specified subgroup analyses — list each subgroup with the interaction test planned; or state 'No subgroup analyses pre-specified' if none]
 
 All analyses must be pre-specified. Post-hoc analyses must be clearly labelled as exploratory.`
-      const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) })
+      const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: prompt + buildPriorStepsBlock(r, 'rctAnalysis') }) })
       const json = await res.json()
       parseDraft(json.feedback)
     } catch {

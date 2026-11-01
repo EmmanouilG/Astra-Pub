@@ -3,6 +3,7 @@ import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { getResearch, saveStepData, saveStepReview, markStepComplete, clearStale } from '../lib/researchStore'
 import { getStepsForType } from '../lib/stepRegistry'
+import { buildPriorStepsBlock } from '../lib/priorSteps'
 import { parseLabeledSections } from '../lib/parseLabeledSections'
 import { STEP_LABELS } from '../lib/stepDependencies'
 import { API_BASE } from '../lib/apiBase'
@@ -78,7 +79,7 @@ UNBLINDING_PROCEDURE: [When and how unblinding occurs — emergency unblinding c
 BIAS_DISCUSSION: [If any role cannot be blinded, state who, why it is not possible for this intervention type, and how the resulting performance/detection bias will be minimised]
 
 SPIRIT 2025 Item 24: if blinding is not possible, this must be explicitly stated with the reason.`
-      const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) })
+      const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: prompt + buildPriorStepsBlock(r, 'rctBlinding') }) })
       const json = await res.json()
       parseDraft(json.feedback)
     } catch {
