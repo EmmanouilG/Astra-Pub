@@ -125,6 +125,13 @@ def _read_item(con, zdir: str, iid: int) -> Dict:
         "year": (f.get("date", "") or "")[:4],
         "doi": f.get("DOI", ""),
         "abstract": f.get("abstractNote", ""),
+        # Bibliographic fields for a complete reference list. Surfaced from the
+        # item's own Zotero record (no network, nothing invented); any field the
+        # record lacks comes back "" and is simply omitted from the citation.
+        "journal": f.get("publicationTitle", ""),
+        "volume": f.get("volume", ""),
+        "issue": f.get("issue", ""),
+        "pages": f.get("pages", ""),
         "item_type": itype,
         "pdf_paths": pdfs,
         "pdf_available": any(os.path.exists(p) for p in pdfs),

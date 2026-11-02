@@ -19,11 +19,61 @@ _SOURCE_BUDGET = 3000  # chars of each paper's text given to the extractor
 
 
 def _cite(paper: Dict) -> str:
+    """Short in-text label ("Lead et al., 2024") — used only in the drafting
+    prompt head to identify the source, not as the stored reference."""
     au = paper.get("authors", []) or []
     lead = (au[0] if au else "Unknown")
     suffix = " et al." if len(au) > 1 else ""
     yr = paper.get("year", "") or "n.d."
     return f"{lead}{suffix}, {yr}"
+
+
+def _full_citation(paper: Dict) -> str:
+    """Build a Vancouver-style reference from the fields the paper record
+    actually carries (from the researcher's own Zotero item). Every piece is
+    included ONLY if present — no field is invented, and anything the record
+    lacks (e.g. volume/pages for a record that never had them) is simply
+    omitted. Falls back to the short "Lead et al., year" label when only the
+    author/year are known, so the reference is never emptier than before."""
+    au = [a for a in (paper.get("authors") or []) if str(a).strip()]
+    if len(au) > 6:
+        authors = ", ".join(au[:6]) + ", et al."
+    elif au:
+        authors = ", ".join(au)
+    else:
+        authors = "Unknown"
+    year = str(paper.get("year", "") or "").strip() or "n.d."
+    title = str(paper.get("title", "") or "").strip().rstrip(".")
+    journal = str(paper.get("journal", "") or "").strip().rstrip(".")
+    volume = str(paper.get("volume", "") or "").strip()
+    issue = str(paper.get("issue", "") or "").strip()
+    pages = str(paper.get("pages", "") or "").strip()
+    doi = str(paper.get("doi", "") or "").strip()
+
+    # Nothing beyond author/year? keep the existing short label.
+    if not (title or journal or volume or pages or doi):
+        return _cite(paper)
+
+    parts = [authors.rstrip(".") + "."]
+    if title:
+        parts.append(f"{title}.")
+    if journal:
+        parts.append(f"{journal}.")
+    # year;volume(issue):pages. — each segment only when present
+    loc = year
+    if volume:
+        loc += f";{volume}"
+        if issue:
+            loc += f"({issue})"
+        if pages:
+            loc += f":{pages}"
+    elif pages:
+        loc += f":{pages}"
+    parts.append(loc + ".")
+    cite = " ".join(parts)
+    if doi:
+        cite += f" doi:{doi}"
+    return cite
 
 
 def _draft_one(paper: Dict, fields: List[str], research_type: str = "") -> Dict[str, str]:
@@ -98,7 +148,7 @@ def draft_extraction(papers: List[Dict], fields: List[str], research_type: str =
         has_ft = bool((p.get("fulltext") or "").strip())
         has_abs = bool((p.get("abstract") or "").strip())
         out.append({
-            "citation": _cite(p),
+            "citation": _full_citation(p),
             "doi": p.get("doi", ""),
             "values": _draft_one(p, fields, research_type),
             "source": "full text" if has_ft else ("abstract" if has_abs else "title only"),

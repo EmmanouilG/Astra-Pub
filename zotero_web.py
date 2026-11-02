@@ -226,6 +226,13 @@ def read_collection(
                 "year": (d.get("date", "") or "")[:4],
                 "doi": d.get("DOI", "") or "",
                 "abstract": d.get("abstractNote", "") or "",
+                # Bibliographic fields for a complete reference list, from the
+                # item's own Zotero Web API record (no extra calls, nothing
+                # invented); absent fields come back "" and are omitted.
+                "journal": d.get("publicationTitle", "") or "",
+                "volume": d.get("volume", "") or "",
+                "issue": d.get("issue", "") or "",
+                "pages": d.get("pages", "") or "",
                 "item_type": d.get("itemType", ""),
                 "pdf_paths": [],                        # web: no local paths
                 "pdf_available": bool(pdf_attach_by_parent.get(key)),
