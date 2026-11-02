@@ -1097,6 +1097,75 @@ def enrich_abstracts(papers):
 
 
 # Back-compat alias: the previous name only backfilled empty abstracts.
+def fetch_citation_meta_by_doi(doi: str, timeout: int = 15) -> dict:
+    """Fetch a paper's bibliographic metadata by DOI for reference-list
+    completeness: journal, year, volume, issue, pages. Records imported into a
+    researcher's Zotero via RIS/DOI often lack volume/pages; the authoritative
+    publisher deposit (OpenAlex first, then Crossref) usually has them.
+
+    Returns a dict with any of {journal, year, volume, issue, pages} that
+    resolved (missing keys simply absent); returns {} when the DOI resolves to
+    nothing. The caller fills ONLY its blank fields from this, so a value the
+    Zotero record already has is never overwritten and nothing is invented."""
+    doi = (doi or "").strip()
+    if not doi or doi == "N/A":
+        return {}
+    bare = re.sub(r"(?i)^https?://(dx\.)?doi\.org/", "", doi)
+    out: dict = {}
+    # 1) OpenAlex — biblio{volume,issue,first_page,last_page}, host journal, year
+    try:
+        resp = requests.get(
+            f"https://api.openalex.org/works/doi:{bare}",
+            params={"select": "biblio,primary_location,publication_year"},
+            headers={"User-Agent": "AstraPub/2.0 (mailto:research@astrapub.ai)"},
+            timeout=timeout,
+        )
+        if resp.status_code == 200:
+            j = resp.json() or {}
+            biblio = j.get("biblio") or {}
+            vol = (biblio.get("volume") or "").strip()
+            iss = (biblio.get("issue") or "").strip()
+            fp = (biblio.get("first_page") or "").strip()
+            lp = (biblio.get("last_page") or "").strip()
+            pages = (f"{fp}-{lp}" if fp and lp and lp != fp else (fp or lp)).strip()
+            journal = ((j.get("primary_location") or {}).get("source") or {}).get("display_name") or ""
+            year = j.get("publication_year")
+            if vol: out["volume"] = vol
+            if iss: out["issue"] = iss
+            if pages: out["pages"] = pages
+            if journal: out["journal"] = journal.strip()
+            if year: out["year"] = str(year)
+            # If OpenAlex gave the volume/pages we mainly need, return now.
+            if out.get("volume") or out.get("pages"):
+                return out
+    except Exception:
+        pass
+    # 2) Crossref fallback — message.{volume,issue,page,container-title,issued}
+    try:
+        resp = requests.get(
+            f"https://api.crossref.org/works/{bare}",
+            headers={"User-Agent": "AstraPub/2.0 (mailto:research@astrapub.ai)"},
+            timeout=timeout,
+        )
+        if resp.status_code == 200:
+            m = (resp.json() or {}).get("message", {}) or {}
+            vol = (m.get("volume") or "").strip()
+            iss = (m.get("issue") or "").strip()
+            pages = (m.get("page") or "").strip()  # e.g. "1453-1457" or "e1628"
+            ct = m.get("container-title") or []
+            journal = (ct[0].strip() if ct and ct[0] else "")
+            parts = ((m.get("issued") or {}).get("date-parts") or [[None]])
+            year = parts[0][0] if parts and parts[0] else None
+            if vol and "volume" not in out: out["volume"] = vol
+            if iss and "issue" not in out: out["issue"] = iss
+            if pages and "pages" not in out: out["pages"] = pages
+            if journal and "journal" not in out: out["journal"] = journal
+            if year and "year" not in out: out["year"] = str(year)
+    except Exception:
+        pass
+    return out
+
+
 enrich_missing_abstracts = enrich_abstracts
 
 

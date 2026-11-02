@@ -134,6 +134,32 @@ def draft_from_web(api_key: str, collection_key: str, fields: List[str], researc
     return draft_extraction(read_web_collection(api_key, collection_key), fields, research_type)
 
 
+def _enrich_biblio(paper: Dict) -> Dict:
+    """Fill ONLY the blank bibliographic fields of one paper from its DOI
+    (authoritative publisher deposit via OpenAlex/Crossref), so the reference
+    can carry volume/issue/pages that the researcher's Zotero record lacked —
+    common for RIS/DOI imports. Never overwrites a value the record already has,
+    and fails open (returns the paper unchanged) on any error, so nothing is
+    ever invented. Skips the network entirely when no DOI is present or the
+    record already has both volume and pages."""
+    doi = str(paper.get("doi", "") or "").strip()
+    if not doi or doi == "N/A":
+        return paper
+    has_vol = str(paper.get("volume", "") or "").strip()
+    has_pages = str(paper.get("pages", "") or "").strip()
+    if has_vol and has_pages:
+        return paper  # already complete — no lookup needed
+    try:
+        from database_search import fetch_citation_meta_by_doi
+        meta = fetch_citation_meta_by_doi(doi) or {}
+    except Exception:
+        return paper
+    for k in ("journal", "year", "volume", "issue", "pages"):
+        if meta.get(k) and not str(paper.get(k, "") or "").strip():
+            paper[k] = meta[k]
+    return paper
+
+
 def draft_extraction(papers: List[Dict], fields: List[str], research_type: str = "") -> List[Dict]:
     """Draft one extraction row per paper. Each row = {citation, doi, values, source}.
 
@@ -148,7 +174,7 @@ def draft_extraction(papers: List[Dict], fields: List[str], research_type: str =
         has_ft = bool((p.get("fulltext") or "").strip())
         has_abs = bool((p.get("abstract") or "").strip())
         out.append({
-            "citation": _full_citation(p),
+            "citation": _full_citation(_enrich_biblio(p)),
             "doi": p.get("doi", ""),
             "values": _draft_one(p, fields, research_type),
             "source": "full text" if has_ft else ("abstract" if has_abs else "title only"),
