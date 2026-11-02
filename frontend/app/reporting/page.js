@@ -107,11 +107,11 @@ const PRISMA_SCR_CHECKLIST_ITEMS = [
   { section: 'Methods',      item: 9,  label: 'States the process for selecting sources of evidence (screening and eligibility)' },
   { section: 'Methods',      item: 10, label: 'Describes the data charting process (forms used, independent/duplicate charting, author contact)' },
   { section: 'Methods',      item: 11, label: 'Lists and defines all variables for which data were sought, and any assumptions/simplifications' },
-  { section: 'Methods',      item: 12, label: 'If critical appraisal of individual sources of evidence was done, provides rationale and methods used (optional — not required for scoping reviews)' },
+  { section: 'Methods',      item: 12, label: 'If critical appraisal of individual sources of evidence was done, provides rationale and methods used (optional — not required for scoping reviews)', optional: true },
   { section: 'Methods',      item: 13, label: 'Describes the methods of handling and summarising the charted data' },
   { section: 'Results',      item: 14, label: 'Gives numbers of sources screened, assessed for eligibility, and included, with exclusion reasons at each stage (ideally a flow diagram)' },
   { section: 'Results',      item: 15, label: 'For each source of evidence, presents charted characteristics and citations' },
-  { section: 'Results',      item: 16, label: 'If done, presents critical appraisal data for included sources of evidence' },
+  { section: 'Results',      item: 16, label: 'If done, presents critical appraisal data for included sources of evidence (optional — not required for scoping reviews)', optional: true },
   { section: 'Results',      item: 17, label: 'For each included source, presents the relevant charted data related to the review questions/objectives' },
   { section: 'Results',      item: 18, label: 'Summarises and/or presents the charting results as they relate to the review questions/objectives' },
   { section: 'Discussion',   item: 19, label: 'Summarises main results (concepts, themes, types of evidence available), links to review questions/objectives, considers relevance to key groups' },
@@ -726,6 +726,16 @@ ${JSON.stringify(grounding, _draftReplacer, 2)}`
   const checklistItems      = isRCT ? SPIRIT_2025_CHECKLIST_ITEMS : isUmbrella ? PRIOR_CHECKLIST_ITEMS : isScoping ? PRISMA_SCR_CHECKLIST_ITEMS : isCohort ? STROBE_CHECKLIST_ITEMS : isMeta ? META_ANALYSIS_CHECKLIST_ITEMS : PRISMA_CHECKLIST_ITEMS
   const checklistTotal      = checklistItems.length
   const checkedPrismaCount  = Object.values(checkedItems).filter(Boolean).length
+  // Some standards mark items optional/conditional (e.g. PRISMA-ScR items 12 &
+  // 16 — critical appraisal — are "if done" and NOT required for a scoping
+  // review, which performs no appraisal). Those must NOT read as "missing".
+  // applicableTotal / checkedApplicable exclude them so the count, gate, and
+  // review prompt are against the items that actually apply. Every non-scoping
+  // type has zero optional items, so applicableTotal === checklistTotal and
+  // checkedApplicable === checkedPrismaCount there — behaviour is unchanged.
+  const optionalCount       = checklistItems.filter(i => i.optional).length
+  const applicableTotal     = checklistTotal - optionalCount
+  const checkedApplicable   = checklistItems.filter(i => !i.optional && checkedItems[i.item]).length
   const groupedChecklist    = checklistItems.reduce((acc, item) => {
     if (!acc[item.section]) acc[item.section] = []
     acc[item.section].push(item)
@@ -759,7 +769,7 @@ ${JSON.stringify(grounding, _draftReplacer, 2)}`
         .filter(Boolean),
       // Full checklist with per-item status, so Step 13's exported PDF can list
       // every item (addressed and not), not only the ticked ones.
-      prismaChecklistFull:  checklistItems.map(i => ({ item: i.item, label: i.label, checked: !!checkedItems[i.item] })),
+      prismaChecklistFull:  checklistItems.map(i => ({ item: i.item, label: i.label, checked: !!checkedItems[i.item], optional: !!i.optional })),
       checks,
     }
     saveStepData(id, 'reporting', data)
@@ -792,7 +802,7 @@ ${JSON.stringify(grounding, _draftReplacer, 2)}`
   // The peer-review prompt below uses this SAME value for its "items addressed"
   // question, so the review and the continue-gate never disagree on the bar
   // (previously the review asked for checklistTotal-2, e.g. 59/61 vs a 54 gate).
-  const minChecklistItems = Math.max(20, checklistTotal - 7)
+  const minChecklistItems = Math.max(20, applicableTotal - 7)
   // This stage covers two PRISMA steps (flow + manuscript), so label the range
   // to match the peer review, which reports on "Steps 11-12".
   const stepRangeLabel = reportingStepNumbers.length > 1
@@ -800,7 +810,7 @@ ${JSON.stringify(grounding, _draftReplacer, 2)}`
     : `Step ${activeStepNumber}`
   const hasMinData = flowOk &&
     completedSections.length >= 5 &&
-    checkedPrismaCount >= minChecklistItems
+    checkedApplicable >= minChecklistItems
 
   const canReview = allChecked && hasMinData
 
@@ -819,7 +829,12 @@ ${JSON.stringify(grounding, _draftReplacer, 2)}`
     // wrong. Additive to the review prompt only — checklistItems/checkedItems are
     // already computed above.
     const checklistStatus = checklistItems
-      .map(i => `${checkedItems[i.item] ? '[x]' : '[ ]'} #${i.item} ${i.label}`)
+      .map(i => {
+        if (i.optional && !checkedItems[i.item]) {
+          return `[N/A] #${i.item} ${i.label} — OPTIONAL / not required for this review type; do NOT flag as missing or not-addressed`
+        }
+        return `${checkedItems[i.item] ? '[x]' : '[ ]'} #${i.item} ${i.label}`
+      })
       .join('\n')
 
     const prompt = isRCT ? `You are a strict RCT reporting methodology expert following SPIRIT 2025 (the protocol reporting standard).
@@ -929,7 +944,7 @@ ${checklistShortLabel} Flow Diagram:
 Manuscript sections (${completedSections.length}/${requiredSections.length} required written) — FULL CONTENT below, so verify what is ACTUALLY reported, not merely that a section exists. Check every content-level item (protocol/registration e.g. PROSPERO, verbatim search strategy, risk-of-bias tool and results, synthesis method and its rationale, certainty/GRADE, single- vs dual-reviewer disclosure, data-availability statement, discussion subsections) against THIS text; flag an item as missing ONLY if it is genuinely absent here. "[PLACEHOLDER]" marks a spot the researcher reserved for data not yet available — treat it as addressed-but-pending, neither fabricated nor missing:
 ${reviewSections.map(s => { const t = (sections[s.key] || '').trim(); return `\n----- ${s.label} -----\n${t ? (t.length > 16000 ? t.slice(0, 16000) + ' …[truncated for review only; the full section is complete in the manuscript]' : t) : '(empty — not written)'}` }).join('\n')}
 
-${checklistName} checklist — ${checkedPrismaCount}/${checklistTotal} items marked addressed. Per-item status below ([x] = addressed, [ ] = not yet); treat the [ ] items as the ones not yet addressed and do NOT guess which are missing:
+${checklistName} checklist — ${checkedApplicable}/${applicableTotal}${optionalCount > 0 ? ' applicable' : ''} items marked addressed${optionalCount > 0 ? ` (${optionalCount} optional item${optionalCount > 1 ? 's' : ''} marked [N/A] below are NOT required and must NOT be counted as missing)` : ''}. Per-item status below ([x] = addressed, [ ] = not yet${optionalCount > 0 ? ', [N/A] = optional/not required' : ''}); treat the [ ] items as the ones not yet addressed and do NOT guess which are missing:
 ${checklistStatus}
 Cover letter: ${coverLetter.length > 50 ? 'Written' : 'Missing or too short'}
 Funding statement: ${fundingStatement}
@@ -937,7 +952,7 @@ Funding statement: ${fundingStatement}
 Check per ${checklistName}:
 1. Is the ${checklistShortLabel} flow diagram complete and mathematically consistent? (Step ${reportSteps[0]})
 2. Are all required manuscript sections completed? (Step ${reportSteps[1]})
-3. Are at least ${minChecklistItems}/${checklistTotal} ${checklistName} checklist items addressed?
+3. Are at least ${minChecklistItems}/${applicableTotal} ${optionalCount > 0 ? 'applicable ' : ''}${checklistName} checklist items addressed?${optionalCount > 0 ? ' (Items marked [N/A] are optional and excluded from this count.)' : ''}
 4. Is the manuscript structured per ${checklistName} reporting requirements?
 5. Are funding sources and conflicts of interest properly declared?
 6. Are all limitations disclosed (including single-reviewer if applicable)?${isUmbrella ? '\n7. Is primary study overlap (CCA) and AMSTAR-2/GRADE quality and certainty reporting adequately reflected in the manuscript?' : isScoping ? '\n7. Does the manuscript correctly use "charting" (not "extraction") and "sources of evidence" (not "studies") terminology, and does it explicitly state that no critical appraisal / risk-of-bias assessment was required for this scoping review?' : ''}
@@ -1025,7 +1040,7 @@ VERDICT: NEEDS WORK`
           {[
             { label: 'Flow diagram',  value: flowOk ? '✓' : '–', ok: flowOk },
             { label: 'Manuscript',    value: `${completedSections.length}/${requiredSections.length}`, ok: completedSections.length >= requiredSections.length },
-            { label: `${checklistShortLabel} items`,  value: `${checkedPrismaCount}/${checklistTotal}`, ok: checkedPrismaCount >= minChecklistItems },
+            { label: `${checklistShortLabel} items`,  value: `${checkedApplicable}/${applicableTotal}`, ok: checkedApplicable >= minChecklistItems },
           ].map(stat => (
             <div key={stat.label} className={`bg-gray-900 border rounded-xl p-4 text-center ${stat.ok ? 'border-green-800' : 'border-gray-800'}`}>
               <p className={`text-2xl font-bold ${stat.ok ? 'text-green-400' : 'text-white'}`}>{stat.value}</p>
@@ -1289,9 +1304,9 @@ VERDICT: NEEDS WORK`
         {activeTab === 'checklist' && (
           <div className="space-y-4">
             <div className="bg-gray-800 border border-gray-700 rounded-xl px-4 py-3 flex items-center justify-between">
-              <p className="text-gray-400 text-xs">{checklistName} — {checklistTotal} item reporting checklist</p>
-              <span className={`text-xs font-bold ${checkedPrismaCount >= minChecklistItems ? 'text-green-400' : 'text-yellow-400'}`}>
-                {checkedPrismaCount}/{checklistTotal}
+              <p className="text-gray-400 text-xs">{checklistName} — {checklistTotal} item reporting checklist{optionalCount > 0 ? ` (${optionalCount} optional, N/A for this review type)` : ''}</p>
+              <span className={`text-xs font-bold ${checkedApplicable >= minChecklistItems ? 'text-green-400' : 'text-yellow-400'}`}>
+                {checkedApplicable}/{applicableTotal}{optionalCount > 0 ? ' applicable' : ''}
               </span>
             </div>
 
@@ -1311,7 +1326,10 @@ VERDICT: NEEDS WORK`
                     </div>
                     <div className="flex-1 min-w-0">
                       <span className="text-gray-600 text-xs mr-2">#{item.item}</span>
-                      <span className={`text-xs leading-relaxed ${checkedItems[item.item] ? 'text-green-200' : 'text-gray-300'}`}>
+                      {item.optional && !checkedItems[item.item] && (
+                        <span className="text-[10px] font-medium text-blue-300 bg-blue-950/40 border border-blue-900 rounded px-1.5 py-0.5 mr-2 align-middle">Optional · N/A</span>
+                      )}
+                      <span className={`text-xs leading-relaxed ${checkedItems[item.item] ? 'text-green-200' : item.optional ? 'text-gray-400' : 'text-gray-300'}`}>
                         {item.label}
                       </span>
                     </div>
@@ -1413,7 +1431,7 @@ Yours sincerely,
                     ? `STROBE flow diagram is accurate — ${cohortEnrolledTotal} participants enrolled, numbers consistent`
                     : `${checklistShortLabel} flow diagram is accurate — ${flow.included} studies included, numbers consistent` },
                 { key: 'manuscriptDone',    label: `All ${completedSections.length} required manuscript sections are complete and accurate` },
-                { key: 'checklistComplete', label: `${checkedPrismaCount}/${checklistTotal} ${checklistName} checklist items are addressed in the manuscript` },
+                { key: 'checklistComplete', label: `${checkedApplicable}/${applicableTotal}${optionalCount > 0 ? ' applicable' : ''} ${checklistName} checklist items are addressed in the manuscript${optionalCount > 0 ? ` (${optionalCount} optional item${optionalCount > 1 ? 's' : ''} N/A for this review type)` : ''}` },
                 { key: 'coverLetterReady',  label: `Cover letter is drafted and addresses ${targetJournal || 'the target journal'}` },
                 { key: 'readyToSubmit',     label: 'I confirm the flow diagram and manuscript are complete and ready for final packaging' },
               ].map(item => (

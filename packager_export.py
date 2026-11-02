@@ -261,13 +261,36 @@ def markdown_from_full_checklist(items: list, checklist_name: str = None) -> str
     (ticked-only) stays for older payloads without per-item status."""
     items = items or []
     title = f"{checklist_name} Author Checklist" if checklist_name else "PRISMA 2020 Author Checklist"
-    done = sum(1 for it in items if it.get("checked"))
-    lines = [f"# {title}", "", f"{done} of {len(items)} items addressed.", ""]
+    # Items flagged optional (e.g. PRISMA-ScR 12 & 16 — critical appraisal — for a
+    # scoping review, which performs no appraisal) are conditional "if done"
+    # items: when not addressed they are Not Applicable, NOT missing. Count and
+    # render them separately so the PDF never frames a complete review as short.
+    # Payloads without the `optional` key (every non-scoping type, and older
+    # scoping payloads) behave exactly as before.
+    optional_items = [it for it in items if it.get("optional")]
+    applicable = [it for it in items if not it.get("optional")]
+    if optional_items:
+        done = sum(1 for it in applicable if it.get("checked"))
+        na_nums = ", ".join(str(it.get("item")) for it in optional_items if it.get("item") not in (None, ""))
+        count_line = (
+            f"{done} of {len(applicable)} applicable items addressed "
+            f"({len(optional_items)} optional, N/A for this review type"
+            + (f": items {na_nums}" if na_nums else "") + ")."
+        )
+    else:
+        done = sum(1 for it in items if it.get("checked"))
+        count_line = f"{done} of {len(items)} items addressed."
+    lines = [f"# {title}", "", count_line, ""]
     for it in items:
-        box = "[x]" if it.get("checked") else "[ ]"
         num = it.get("item")
         prefix = f"{num}. " if num not in (None, "") else ""
-        lines.append(f"- {box} {prefix}{it.get('label', '')}")
+        if it.get("optional") and not it.get("checked"):
+            box = "[N/A]"
+            suffix = " (optional — not required for this review type)"
+        else:
+            box = "[x]" if it.get("checked") else "[ ]"
+            suffix = ""
+        lines.append(f"- {box} {prefix}{it.get('label', '')}{suffix}")
     return "\n".join(lines)
 
 
@@ -450,6 +473,11 @@ def _checklist_lines(markdown: str):
             out.append(("check", s[6:]))
         elif s.startswith("- [x] ") or s.startswith("- [X] "):
             out.append(("checked", s[6:]))
+        elif s.startswith("- [N/A] "):
+            # Optional/conditional item not applicable to this review type —
+            # render as a plain bullet (no empty checkbox, so it never reads as
+            # "missing"); keep the "N/A" marker in the text.
+            out.append(("bullet", "N/A — " + s[8:]))
         elif s.startswith("- "):
             out.append(("bullet", s[2:]))
         else:
