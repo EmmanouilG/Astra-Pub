@@ -993,6 +993,58 @@ def fetch_record_by_title(title: str, year="", timeout: int = 15) -> dict:
 _ABSTRACT_TRUNC_THRESHOLD = 480
 
 
+def fetch_authors_by_doi(doi: str, timeout: int = 15) -> list:
+    """Fetch a paper's FULL author list by DOI, for export-time citation
+    completeness. The search adapters cap stored authors at 5 (appending
+    " et al."), which is fine for the on-screen preview but drops authors from an
+    exported RIS/Excel citation. For the handful of SELECTED papers, recover
+    every author: OpenAlex first (works/doi:{doi} -> authorships), then Crossref
+    (works/{doi} -> author[]). Returns an ordered list of names, or [] when
+    neither source resolves the DOI — the caller then keeps the capped string,
+    so nothing is ever invented."""
+    doi = (doi or "").strip()
+    if not doi or doi == "N/A":
+        return []
+    bare = re.sub(r"(?i)^https?://(dx\.)?doi\.org/", "", doi)
+    # 1) OpenAlex — full authorships, no key needed
+    try:
+        resp = requests.get(
+            f"https://api.openalex.org/works/doi:{bare}",
+            params={"select": "authorships"},
+            headers={"User-Agent": "AstraPub/2.0 (mailto:research@astrapub.ai)"},
+            timeout=timeout,
+        )
+        if resp.status_code == 200:
+            names = [a.get("author", {}).get("display_name", "").strip()
+                     for a in (resp.json().get("authorships") or [])]
+            names = [n for n in names if n]
+            if names:
+                return names
+    except Exception:
+        pass
+    # 2) Crossref fallback — message.author[] (given + family, or org "name")
+    try:
+        resp = requests.get(
+            f"https://api.crossref.org/works/{bare}",
+            headers={"User-Agent": "AstraPub/2.0 (mailto:research@astrapub.ai)"},
+            timeout=timeout,
+        )
+        if resp.status_code == 200:
+            names = []
+            for a in resp.json().get("message", {}).get("author", []) or []:
+                name = " ".join(filter(None, [a.get("given", "").strip(),
+                                              a.get("family", "").strip()])).strip()
+                if not name:
+                    name = (a.get("name") or "").strip()
+                if name:
+                    names.append(name)
+            if names:
+                return names
+    except Exception:
+        pass
+    return []
+
+
 def enrich_abstracts(papers):
     """Backfill or upgrade abstracts from Europe PMC so an exported paper carries
     the FULLEST real abstract for the downstream Zotero -> PICO grounding.
@@ -1031,6 +1083,16 @@ def enrich_abstracts(papers):
                     p["authors"] = ", ".join(rec["authors"])
                 if doi_gave_nothing and rec.get("doi"):
                     p["doi"] = rec["doi"]
+        # Author completeness: the search adapters cap author lists at 5 and
+        # append " et al." as the truncation flag. For the SELECTED papers being
+        # exported, recover the FULL list by DOI so the citation is complete.
+        # Best-effort — on any failure the existing (capped) string is kept, so
+        # nothing is ever invented.
+        au = p.get("authors")
+        if isinstance(au, str) and au.rstrip().endswith("et al."):
+            full = fetch_authors_by_doi(p.get("doi", ""))
+            if full:
+                p["authors"] = ", ".join(full)
     return papers or []
 
 
