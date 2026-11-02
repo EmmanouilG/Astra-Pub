@@ -26,14 +26,29 @@ def _cite(paper: Dict) -> str:
     return f"{lead}{suffix}, {yr}"
 
 
-def _draft_one(paper: Dict, fields: List[str]) -> Dict[str, str]:
+def _draft_one(paper: Dict, fields: List[str], research_type: str = "") -> Dict[str, str]:
     text = _paper_text(paper, _SOURCE_BUDGET) or "(no abstract or full text available)"
     head = f"{_cite(paper)}. {paper.get('title','')}. DOI: {paper.get('doi','') or 'n/a'}"
     field_lines = "\n".join(f"- {f}" for f in fields)
-    prompt = f"""You are extracting data from ONE study into a systematic-review extraction table.
+    # Scoping reviews CHART evidence and conduct NO risk-of-bias / critical
+    # appraisal (PRISMA-ScR 2018): they have no RoB field, so the generic
+    # "add that a full risk-of-bias appraisal requires the full text" instruction
+    # would leak appraisal language into the charting cells (Study design). Give
+    # scoping a charting task with an explicit no-appraisal rule; every other type
+    # keeps the original RoB-aware extraction wording.
+    is_scoping = (research_type or "").upper() == "SCOPING_REVIEW"
+    if is_scoping:
+        task_line = "You are charting data from ONE source into a scoping-review charting table (PRISMA-ScR 2018)."
+        design_line = ("- Record the study design descriptively (e.g. randomised controlled trial, quasi-experimental) ONLY when the text states it; "
+                       "do NOT add any risk-of-bias or quality-appraisal commentary — scoping reviews do not appraise studies.")
+    else:
+        task_line = "You are extracting data from ONE study into a systematic-review extraction table."
+        design_line = ("- For a risk-of-bias field, report only the design-level facts the text gives (e.g. randomised, double-blind or single-blind, withdrawals) "
+                       "and then add that a full risk-of-bias appraisal requires the full text.")
+    prompt = f"""{task_line}
 Extract ONLY what the SOURCE TEXT below states. Do NOT use outside knowledge and do NOT invent values.
 - For any field the SOURCE TEXT does not state, output exactly: "{_NOT_REPORTED}".
-- For a risk-of-bias field, report only the design-level facts the text gives (e.g. randomised, double-blind or single-blind, withdrawals) and then add that a full risk-of-bias appraisal requires the full text.
+{design_line}
 - Keep each value concise (one or two sentences); quote numbers verbatim from the text.
 
 STUDY: {head}
@@ -57,19 +72,19 @@ using these field names verbatim, in this order:
     return values
 
 
-def draft_from_local(zdir: str, collection_id: int, fields: List[str]) -> List[Dict]:
+def draft_from_local(zdir: str, collection_id: int, fields: List[str], research_type: str = "") -> List[Dict]:
     """Read a local Zotero collection and draft its extraction rows."""
     from zotero_reader import read_collection
-    return draft_extraction(read_collection(zdir, collection_id), fields)
+    return draft_extraction(read_collection(zdir, collection_id), fields, research_type)
 
 
-def draft_from_web(api_key: str, collection_key: str, fields: List[str]) -> List[Dict]:
+def draft_from_web(api_key: str, collection_key: str, fields: List[str], research_type: str = "") -> List[Dict]:
     """Read a web Zotero collection and draft its extraction rows."""
     from zotero_web import read_collection as read_web_collection
-    return draft_extraction(read_web_collection(api_key, collection_key), fields)
+    return draft_extraction(read_web_collection(api_key, collection_key), fields, research_type)
 
 
-def draft_extraction(papers: List[Dict], fields: List[str]) -> List[Dict]:
+def draft_extraction(papers: List[Dict], fields: List[str], research_type: str = "") -> List[Dict]:
     """Draft one extraction row per paper. Each row = {citation, doi, values, source}.
 
     `source` records what the draft was based on so the researcher (and the Step-8
@@ -85,7 +100,7 @@ def draft_extraction(papers: List[Dict], fields: List[str]) -> List[Dict]:
         out.append({
             "citation": _cite(p),
             "doi": p.get("doi", ""),
-            "values": _draft_one(p, fields),
+            "values": _draft_one(p, fields, research_type),
             "source": "full text" if has_ft else ("abstract" if has_abs else "title only"),
         })
     return out

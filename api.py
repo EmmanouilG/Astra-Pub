@@ -412,6 +412,7 @@ async def zotero_web_papers(req: ZoteroWebPapersRequest):
 # text, grounded. The researcher edits/approves; the Step-8 review checks it.
 class ExtractionAutofillRequest(BaseModel):
     fields: List[str]
+    research_type: Optional[str] = ""   # e.g. SCOPING_REVIEW — scoping charts (no risk-of-bias framing)
     # Zotero source — same shape the PICO step uses (local dir+id OR web key+key).
     source: str = "local"            # "local" | "web"
     dir: str = ""                    # local library path (optional; auto-found)
@@ -431,7 +432,7 @@ async def extraction_autofill(req: ExtractionAutofillRequest):
             if not req.api_key or not req.collection_key:
                 raise HTTPException(status_code=400, detail="Web source needs api_key and collection_key.")
             studies = await asyncio.wait_for(
-                loop.run_in_executor(executor, draft_from_web, req.api_key, req.collection_key, req.fields),
+                loop.run_in_executor(executor, draft_from_web, req.api_key, req.collection_key, req.fields, req.research_type),
                 timeout=300.0,
             )
         else:
@@ -442,7 +443,7 @@ async def extraction_autofill(req: ExtractionAutofillRequest):
             if req.collection_id is None:
                 raise HTTPException(status_code=400, detail="Local source needs a collection_id.")
             studies = await asyncio.wait_for(
-                loop.run_in_executor(executor, draft_from_local, zdir, req.collection_id, req.fields),
+                loop.run_in_executor(executor, draft_from_local, zdir, req.collection_id, req.fields, req.research_type),
                 timeout=300.0,
             )
         return {"studies": studies}

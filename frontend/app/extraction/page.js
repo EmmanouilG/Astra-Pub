@@ -281,8 +281,8 @@ const [totalSteps, setTotalSteps]     = useState(13)
     setDrafting(true)
     try {
       const body = z.source === 'web'
-        ? { source: 'web', api_key: z.apiKey, collection_key: z.collectionId, fields }
-        : { source: 'local', collection_id: z.collectionId, fields }
+        ? { source: 'web', api_key: z.apiKey, collection_key: z.collectionId, fields, research_type: research?.researchTypeKey || '' }
+        : { source: 'local', collection_id: z.collectionId, fields, research_type: research?.researchTypeKey || '' }
       const res = await fetch(`${API_BASE}/extraction/autofill`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
       })
