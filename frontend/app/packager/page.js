@@ -366,6 +366,8 @@ Planned participant flow:
 - Planned to be analysed — intervention arm: ${rctFlowNumbers.analysedIntervention}
 - Planned to be analysed — comparator arm: ${rctFlowNumbers.analysedComparator}
 
+NOTE: a publication-quality planned participant-flow FIGURE (.png) is generated from these numbers and IS included in the submission package. Assess whether the NUMBERS above are complete and arithmetically consistent; do NOT report the figure/diagram itself as missing.
+
 Cover Letter: ${coverLetter}
 Funding statement: ${r?.data?.reporting?.fundingStatement || 'Not provided'}
 Author Checklist Items: ${authorChecklist.length} (SPIRIT 2025 requires 34)
@@ -396,6 +398,8 @@ STROBE Participant Flow:
 - Analysed — exposed group: ${cohortFlowNumbers.analysedExposed}
 - Analysed — unexposed group: ${cohortFlowNumbers.analysedUnexposed}
 
+NOTE: a publication-quality STROBE participant-flow FIGURE (.png) is generated from these numbers and IS included in the submission package. Assess whether the NUMBERS above are complete and arithmetically consistent; do NOT report the figure/diagram itself as missing.
+
 Cover Letter: ${coverLetter}
 Funding statement: ${r?.data?.reporting?.fundingStatement || 'Not provided'}
 Author Checklist Items: ${authorChecklist.length} (STROBE 2007 requires 22)
@@ -412,14 +416,20 @@ Research Title: ${r?.title || 'Unknown'}
 Target Journal: ${targetJournal || 'Not specified'}
 Manuscript sections (${sectionKeys.length}) — FULL CONTENT so you can verify what is actually written, not just that a section exists; treat "[PLACEHOLDER]" as addressed-but-pending, not missing:${sectionKeys.map(k => `\n----- ${k} -----\n${((sections[k]||'').trim().length > 40000 ? (sections[k]||'').trim().slice(0,40000) + ' …[truncated for review only; the full section is complete in the package]' : (sections[k]||'').trim()) || '(empty)'}`).join('')}
 
-${checklistShortLabel} Flow Diagram:
-- Identified: ${flowNumbers.identified}
+${checklistShortLabel} Flow Diagram numbers:
+- Identified (databases/registers): ${flowNumbers.identified}
 - Duplicates removed: ${flowNumbers.duplicates_removed}
 - Screened: ${flowNumbers.screened}
 - Excluded (title/abstract): ${flowNumbers.excluded_title}
+- Reports not retrieved: ${flowNumbers.reports_not_retrieved || 0}
 - Full-text assessed: ${flowNumbers.full_text}
-- Excluded (full-text): ${flowNumbers.excluded_fulltext}
-- Included: ${flowNumbers.included}
+- Excluded (full-text): ${flowNumbers.excluded_fulltext}${(flowNumbers.otherMethodsIdentified || 0) > 0 ? `
+- Identified via other methods: ${flowNumbers.otherMethodsIdentified}
+- Included from other methods: ${flowNumbers.otherMethodsIncluded}` : ''}
+- Included (databases/registers): ${flowNumbers.included}${(flowNumbers.otherMethodsIncluded || 0) > 0 ? `
+- Total included (all sources): ${(flowNumbers.included || 0) + (flowNumbers.otherMethodsIncluded || 0)}` : ''}
+
+NOTE: a publication-quality ${checklistShortLabel} flow-diagram FIGURE (.png) is generated from these numbers and IS included in the submission package. It renders the full flow — identification, duplicates, screening, a "reports not retrieved" box when any were not retrieved, full-text eligibility and exclusions, and a second "other methods" identification arm feeding a combined total when other-methods records exist. Assess whether the NUMBERS above are complete and arithmetically consistent; do NOT report the figure/diagram itself as missing, and do NOT claim the diagram omits a box that these numbers populate (e.g. the other-methods arm or the not-retrieved box).
 
 Cover Letter: ${coverLetter}
 Funding statement: ${r?.data?.reporting?.fundingStatement || 'Not provided'}
