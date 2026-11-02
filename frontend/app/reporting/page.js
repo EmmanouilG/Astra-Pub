@@ -273,7 +273,7 @@ const SECTION_DRAFT_GUIDE = {
   results:      'Study-selection narrative from the flow counts; study characteristics; per-study risk-of-bias results; individual-study results; synthesis (pooled effect, heterogeneity, sensitivity analyses); and certainty — using only the numbers in the data.',
   discussion:   'Summary of main findings, interpretation in context, strengths and limitations, and implications for practice and research. Claim no more than the synthesis and certainty support.',
   conclusion:   'A brief, cautious conclusion consistent with the pooled effect and its certainty. Do not overstate.',
-  references:   'A numbered reference list of ONLY the included studies and any citation present in the data. Include a DOI or PMID only if it appears in the data; otherwise give author, year and title. Never invent identifiers, volumes, or pages.',
+  references:   'A numbered reference list of ONLY the included studies (use each study\'s full citation string from the data verbatim — it already carries authors, title, journal, year, and volume/pages where known) plus any prior review cited in the manuscript, taking that review\'s authors/journal/year/DOI from the existing_reviews records in the data. Include a DOI or PMID only if it appears in the data; for any field the data does not give, omit it — never invent identifiers, volumes, pages, authors, or journals, and do not write "[not reported]" for a reference.',
   appendices:   'Only supplementary material that exists in the data (e.g. a verbatim search strategy, competing-interests or data-availability statements). Do not fabricate supplementary content.',
 }
 
@@ -673,6 +673,10 @@ export default function ReportingPage() {
         conflict_statement: d.extraction?.conflictStatement || null,  // Step 8: competing-interests statement
         risk_of_bias:       d.quality || null,
         synthesis:          d.synthesizer || null,
+        // Step-3 audit's existing-review records (authors/journal/year/DOI,
+        // verified via Europe PMC). Lets the drafter cite a prior review with
+        // its real bibliographic details instead of writing "[not reported]".
+        existing_reviews:   d.audit?.existing_reviews || null,
       } : {}),
       ...(isRCT ? {
         rct_flow:        rctFlow,
