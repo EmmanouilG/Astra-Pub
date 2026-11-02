@@ -426,6 +426,7 @@ export default function ReportingPage() {
     duplicatesRemoved:   0,
     screened:            0,
     excludedAbstract:    0,
+    reportsNotRetrieved: 0,   // PRISMA 2020: reports sought for retrieval but full text not obtained
     fullTextAssessed:    0,
     excludedFullText:    0,
     included:            0,       // included from the database/register (screening) arm
@@ -554,6 +555,7 @@ export default function ReportingPage() {
       setFlow(prev => ({
         ...prev,
         excludedAbstract: screening.titleAbstractExcluded || 0,
+        reportsNotRetrieved: screening.reportsNotRetrieved || 0,
         fullTextAssessed: screening.fullTextAssessed || 0,
         excludedFullText: screening.fullTextExcluded || 0,
         included:         screening.finalIncluded || 0,
@@ -571,12 +573,14 @@ export default function ReportingPage() {
   // inclusion (e.g. 5 assessed − 3 excluded yet 5 included) wrongly reads as
   // "consistent" while the per-field hint says it is wrong.
   const afterDedup     = flow.identified - flow.duplicatesRemoved
-  const afterAbstract  = flow.screened - flow.excludedAbstract
+  const afterAbstract  = flow.screened - flow.excludedAbstract   // reports sought for retrieval
   const afterFullText  = flow.fullTextAssessed - flow.excludedFullText
+  const notRetrieved   = flow.reportsNotRetrieved || 0
   const flowConsistent =
     flow.duplicatesRemoved >= 0 && flow.excludedAbstract >= 0 && flow.excludedFullText >= 0 &&
+    notRetrieved >= 0 && notRetrieved <= afterAbstract &&
     flow.screened === afterDedup &&
-    flow.fullTextAssessed === afterAbstract &&
+    flow.fullTextAssessed === afterAbstract - notRetrieved &&
     flow.included === afterFullText &&
     flow.included >= 0
 
@@ -1206,10 +1210,16 @@ VERDICT: NEEDS WORK`
             <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
               <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Eligibility</p>
               <FlowNumber
+                label="Reports not retrieved (full text not obtained)"
+                value={flow.reportsNotRetrieved}
+                onChange={v => updateFlow('reportsNotRetrieved', v)}
+                hint="PRISMA 2020: reports sought for retrieval but full text not obtained. 0 if all were retrieved."
+              />
+              <FlowNumber
                 label="Full-text articles assessed"
                 value={flow.fullTextAssessed}
                 onChange={v => updateFlow('fullTextAssessed', v)}
-                hint={`Should equal ${afterAbstract}`}
+                hint={`Should equal ${afterAbstract - notRetrieved} (sought minus not retrieved)`}
               />
               <FlowNumber label="Full-text articles excluded" value={flow.excludedFullText} onChange={v => updateFlow('excludedFullText', v)} />
             </div>

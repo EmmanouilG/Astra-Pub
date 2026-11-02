@@ -127,6 +127,7 @@ export default function ScreeningPage() {
   const [titleAbstractExcluded, setTitleAbstractExcluded] = useState(0)
   const [fullTextAssessed, setFullTextAssessed]           = useState(0)
   const [fullTextExcluded, setFullTextExcluded]           = useState(0)
+  const [reportsNotRetrieved, setReportsNotRetrieved]     = useState(0)
   const [finalIncluded, setFinalIncluded]                 = useState(0)
 
   // Exclusion reasons
@@ -178,6 +179,7 @@ export default function ScreeningPage() {
       setTitleAbstractExcluded(d.titleAbstractExcluded || 0)
       setFullTextAssessed(d.fullTextAssessed || 0)
       setFullTextExcluded(d.fullTextExcluded || 0)
+      setReportsNotRetrieved(d.reportsNotRetrieved || 0)
       setFinalIncluded(d.finalIncluded || 0)
       setExclusionReasons(d.exclusionReasons || [])
       setScreeningTool(d.screeningTool || '')
@@ -234,13 +236,17 @@ export default function ScreeningPage() {
   // records REMAINING after title/abstract, not the total screened) and too
   // loose (<= instead of ==), so a broken flow where records vanish between
   // stages (e.g. 356 remaining, 0 assessed) passed as "consistent". Each stage
-  // must now account for the records the previous stage handed it. The model has
-  // no "reports not retrieved" bucket, so every remaining record is assessed —
-  // matching the field's own "Should equal N" hint.
+  // must now account for the records the previous stage handed it. PRISMA 2020
+  // splits retrieval out: of the records REMAINING after title/abstract (reports
+  // sought for retrieval), some may be NOT RETRIEVED, and the rest are assessed —
+  // so assessed == sought - reportsNotRetrieved. When reportsNotRetrieved is 0
+  // (the common case) this reduces to "assessed == remaining" exactly as before.
   const flowConsistent =
     titleAbstractExcluded <= titleAbstractScreened &&
     afterTitleAbstract >= 0 &&
-    fullTextAssessed === afterTitleAbstract &&
+    reportsNotRetrieved >= 0 &&
+    reportsNotRetrieved <= afterTitleAbstract &&
+    fullTextAssessed === afterTitleAbstract - reportsNotRetrieved &&
     fullTextExcluded <= fullTextAssessed &&
     afterFullText >= 0 &&
     finalIncluded <= afterFullText
@@ -257,6 +263,7 @@ export default function ScreeningPage() {
       afterTitleAbstract,
       fullTextAssessed,
       fullTextExcluded,
+      reportsNotRetrieved,
       afterFullText,
       finalIncluded,
       exclusionReasons,
@@ -567,11 +574,18 @@ VERDICT: NEEDS WORK`
                 Stage 2 — Full-Text Eligibility
               </p>
               <CountField
+                label="Reports not retrieved (full text could not be obtained)"
+                value={reportsNotRetrieved}
+                onChange={v => { setReportsNotRetrieved(v); setReviewResult(null) }}
+                hint="PRISMA 2020: of the records sought for retrieval, those whose full text could not be obtained (e.g. paywalled, no reply to author contact). Leave 0 if all full texts were retrieved."
+                warning={reportsNotRetrieved > afterTitleAbstract && afterTitleAbstract > 0 ? 'Cannot exceed records sought for retrieval' : ''}
+              />
+              <CountField
                 label="Full-text articles assessed for eligibility"
                 value={fullTextAssessed}
                 onChange={v => { setFullTextAssessed(v); setReviewResult(null) }}
-                hint={`Should equal ${afterTitleAbstract} (records remaining after title/abstract screening)`}
-                warning={fullTextAssessed > afterTitleAbstract && afterTitleAbstract > 0 ? 'Cannot exceed records remaining from title/abstract screening' : ''}
+                hint={`Should equal ${afterTitleAbstract - reportsNotRetrieved} (records sought minus not retrieved)`}
+                warning={fullTextAssessed > (afterTitleAbstract - reportsNotRetrieved) && afterTitleAbstract > 0 ? 'Cannot exceed records sought minus not retrieved' : ''}
               />
               <CountField
                 label="Full-text articles excluded"

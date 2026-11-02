@@ -57,7 +57,7 @@ export default function Packager() {
   const [sections, setSections]   = useState({})
   const [isRCT, setIsRCT] = useState(false)
   const [researchTypeKey, setResearchTypeKey] = useState('SYSTEMATIC_REVIEW')
-  const [flowNumbers, setFlowNumbers] = useState({ identified: 0, identified_databases: 0, identified_registers: 0, otherMethodsIdentified: 0, duplicates_removed: 0, screened: 0, excluded_title: 0, full_text: 0, excluded_fulltext: 0, included: 0, otherMethodsIncluded: 0 })
+  const [flowNumbers, setFlowNumbers] = useState({ identified: 0, identified_databases: 0, identified_registers: 0, otherMethodsIdentified: 0, duplicates_removed: 0, screened: 0, excluded_title: 0, reports_not_retrieved: 0, full_text: 0, excluded_fulltext: 0, included: 0, otherMethodsIncluded: 0 })
   // RCT — planned/target participant flow, carried over from the reporting step
   const [rctFlowNumbers, setRctFlowNumbers] = useState({
     assessedEligibility: 0, excludedPreRandomisation: 0, randomised: 0,
@@ -140,6 +140,7 @@ export default function Packager() {
                 duplicates_removed: rep.flow.duplicatesRemoved || prev.duplicates_removed,
                 screened:           rep.flow.screened          || prev.screened,
                 excluded_title:     rep.flow.excludedAbstract  || prev.excluded_title,
+                reports_not_retrieved: rep.flow.reportsNotRetrieved ?? prev.reports_not_retrieved,
                 full_text:          rep.flow.fullTextAssessed  || prev.full_text,
                 excluded_fulltext:  rep.flow.excludedFullText  || prev.excluded_fulltext,
                 included:           rep.flow.included          || prev.included,
@@ -222,6 +223,7 @@ export default function Packager() {
             duplicates_removed: rep.flow.duplicatesRemoved || prev.duplicates_removed,
             screened:           rep.flow.screened          || prev.screened,
             excluded_title:     rep.flow.excludedAbstract  || prev.excluded_title,
+            reports_not_retrieved: rep.flow.reportsNotRetrieved ?? prev.reports_not_retrieved,
             full_text:          rep.flow.fullTextAssessed  || prev.full_text,
             excluded_fulltext:  rep.flow.excludedFullText  || prev.excluded_fulltext,
             included:           rep.flow.included          || prev.included,
@@ -253,6 +255,7 @@ export default function Packager() {
             duplicates_removed: rep.flow.duplicatesRemoved || 0,
             screened:           rep.flow.screened          || 0,
             excluded_title:     rep.flow.excludedAbstract  || 0,
+            reports_not_retrieved: rep.flow.reportsNotRetrieved || 0,
             full_text:          rep.flow.fullTextAssessed  || 0,
             excluded_fulltext:  rep.flow.excludedFullText  || 0,
             included:           rep.flow.included          || 0,
@@ -300,8 +303,9 @@ export default function Packager() {
 
   const flowConsistent = () => {
     const afterDup = flowNumbers.identified - flowNumbers.duplicates_removed
-    const afterScreen = afterDup - flowNumbers.excluded_title
-    return Math.abs(afterScreen - flowNumbers.full_text) <= 1 && Math.abs(flowNumbers.full_text - flowNumbers.excluded_fulltext - flowNumbers.included) <= 1
+    const afterScreen = afterDup - flowNumbers.excluded_title   // reports sought for retrieval
+    const assessable  = afterScreen - (flowNumbers.reports_not_retrieved || 0)  // minus reports not retrieved
+    return Math.abs(assessable - flowNumbers.full_text) <= 1 && Math.abs(flowNumbers.full_text - flowNumbers.excluded_fulltext - flowNumbers.included) <= 1
   }
 
   // RCT — planned/target participant-flow consistency (mirrors the reporting step's check)
@@ -559,7 +563,8 @@ VERDICT: NEEDS WORK`
             </div>
             <div className="space-y-3 border-b border-gray-800 pb-4">
               <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Stage 3 — Eligibility</p>
-              <FlowNumber label="Full-text articles assessed" value={flowNumbers.full_text} onChange={v => updateFlowNumber('full_text', v)} hint={`Should equal ${flowNumbers.screened - flowNumbers.excluded_title}`} />
+              <FlowNumber label="Reports not retrieved (full text not obtained)" value={flowNumbers.reports_not_retrieved} onChange={v => updateFlowNumber('reports_not_retrieved', v)} hint="PRISMA 2020: reports sought for retrieval but full text not obtained. 0 if all were retrieved." />
+              <FlowNumber label="Full-text articles assessed" value={flowNumbers.full_text} onChange={v => updateFlowNumber('full_text', v)} hint={`Should equal ${flowNumbers.screened - flowNumbers.excluded_title - (flowNumbers.reports_not_retrieved || 0)}`} />
               <FlowNumber label="Full-text articles excluded" value={flowNumbers.excluded_fulltext} onChange={v => updateFlowNumber('excluded_fulltext', v)} />
             </div>
             <div className="space-y-3">

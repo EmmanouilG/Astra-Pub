@@ -397,6 +397,21 @@ def flow_dict_from_numbers(flow: dict, is_rct: bool = False, is_cohort: bool = F
              "count": n("included")},
         ]
 
+    # Eligibility stage. PRISMA 2020 (and reviews adopting its flow) splits the
+    # retrieval step out: reports sought for retrieval -> reports not retrieved ->
+    # reports assessed for eligibility (= sought - not retrieved) -> excluded. The
+    # two extra boxes render ONLY when some reports could not be retrieved, so a
+    # review that obtained every full text (the common case) is byte-identical to
+    # before. RCT/Cohort never reach here (they return their participant flow above).
+    not_retrieved = num("reportsNotRetrieved", "reports_not_retrieved")
+    eligibility_boxes = []
+    if not_retrieved > 0:
+        sought = num("screened") - num("excludedAbstract", "excluded_title")
+        eligibility_boxes.append({"label": "Reports sought for retrieval", "count": sought})
+        eligibility_boxes.append({"label": "Reports not retrieved", "count": not_retrieved})
+    eligibility_boxes.append({"label": "Reports assessed for eligibility", "count": n("fullTextAssessed", "full_text")})
+    eligibility_boxes.append({"label": "Reports excluded", "count": n("excludedFullText", "excluded_fulltext")})
+
     return {
         "type": checklist_name,
         "standard": checklist_name,
@@ -406,10 +421,7 @@ def flow_dict_from_numbers(flow: dict, is_rct: bool = False, is_cohort: bool = F
                 {"label": "Records screened", "count": n("screened")},
                 {"label": "Records excluded", "count": n("excludedAbstract", "excluded_title")},
             ]},
-            {"label": "Eligibility", "boxes": [
-                {"label": "Reports assessed for eligibility", "count": n("fullTextAssessed", "full_text")},
-                {"label": "Reports excluded", "count": n("excludedFullText", "excluded_fulltext")},
-            ]},
+            {"label": "Eligibility", "boxes": eligibility_boxes},
             {"label": "Included", "boxes": included_boxes},
         ],
     }
