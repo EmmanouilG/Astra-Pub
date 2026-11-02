@@ -294,7 +294,7 @@ def markdown_from_full_checklist(items: list, checklist_name: str = None) -> str
     return "\n".join(lines)
 
 
-def flow_dict_from_numbers(flow: dict, is_rct: bool = False, is_cohort: bool = False, checklist_name: str = "PRISMA 2020") -> dict:
+def flow_dict_from_numbers(flow: dict, is_rct: bool = False, is_cohort: bool = False, checklist_name: str = "PRISMA 2020", completed: bool = False) -> dict:
     """Builds the {type, standard, stages: [...]} shape flow_diagram_png_bytes
     expects. The shared 4-stage identification/screening/eligibility/included
     flow (same box structure) is used by SR, Meta-Analysis, Scoping Review,
@@ -356,28 +356,30 @@ def flow_dict_from_numbers(flow: dict, is_rct: bool = False, is_cohort: bool = F
         }
 
     if is_rct:
+        # A protocol (SPIRIT) reports a PLANNED/target flow; a COMPLETED trial
+        # (CONSORT, completed=True) reports the ACTUAL participant flow.
         return {
             "type": "Participant",
-            "standard": "Planned/Target Flow (SPIRIT 2025 protocol)",
+            "standard": "CONSORT 2025 (completed trial)" if completed else "Planned/Target Flow (SPIRIT 2025 protocol)",
             "stages": [
                 {"label": "Enrollment", "boxes": [
-                    {"label": "Planned to be assessed for eligibility", "count": n("assessedEligibility")},
-                    {"label": "Planned exclusions before randomisation", "count": n("excludedPreRandomisation")},
+                    {"label": ("Assessed for eligibility" if completed else "Planned to be assessed for eligibility"), "count": n("assessedEligibility")},
+                    {"label": ("Excluded before randomisation" if completed else "Planned exclusions before randomisation"), "count": n("excludedPreRandomisation")},
                 ]},
                 {"label": "Randomisation", "boxes": [
-                    {"label": "Planned to be randomised", "count": n("randomised")},
+                    {"label": ("Randomised" if completed else "Planned to be randomised"), "count": n("randomised")},
                 ]},
                 {"label": "Allocation", "boxes": [
                     {"label": "Allocated — intervention arm", "count": n("allocatedIntervention")},
                     {"label": "Allocated — comparator arm", "count": n("allocatedComparator")},
                 ]},
                 {"label": "Follow-Up", "boxes": [
-                    {"label": "Anticipated loss — intervention arm", "count": n("lostFollowUpIntervention")},
-                    {"label": "Anticipated loss — comparator arm", "count": n("lostFollowUpComparator")},
+                    {"label": ("Lost to follow-up — intervention arm" if completed else "Anticipated loss — intervention arm"), "count": n("lostFollowUpIntervention")},
+                    {"label": ("Lost to follow-up — comparator arm" if completed else "Anticipated loss — comparator arm"), "count": n("lostFollowUpComparator")},
                 ]},
                 {"label": "Analysis", "boxes": [
-                    {"label": "Planned to be analysed — intervention arm", "count": n("analysedIntervention")},
-                    {"label": "Planned to be analysed — comparator arm", "count": n("analysedComparator")},
+                    {"label": ("Analysed — intervention arm" if completed else "Planned to be analysed — intervention arm"), "count": n("analysedIntervention")},
+                    {"label": ("Analysed — comparator arm" if completed else "Planned to be analysed — comparator arm"), "count": n("analysedComparator")},
                 ]},
             ],
         }

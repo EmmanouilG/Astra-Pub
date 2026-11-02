@@ -356,6 +356,10 @@ def build_ethics_checklist(research_type: str, playbook: Dict) -> List[Dict]:
     Builds an ethical transparency checklist tailored
     to the research type.
     """
+    # A completed RCT (CONSORT) has the same trial ethics requirements as the
+    # RCT protocol (registration, consent, DMC, harms monitoring).
+    if research_type == "RCT_COMPLETED":
+        research_type = "RCT"
     common = [
         {"item": "Research question pre-registered before data collection/screening", "required": True,  "status": "PENDING"},
         {"item": "Conflict of interest statement prepared", "required": True,  "status": "PENDING"},

@@ -43,7 +43,7 @@ export default function FinalReviewPage() {
   const buildPackagePayload = () => {
     const pkg = research?.data?.packager  || {}
     const rep = research?.data?.reporting || {}
-    const isRCTPayload = research?.researchTypeKey === 'RCT'
+    const isRCTPayload = research?.researchTypeKey === 'RCT' || research?.researchTypeKey === 'RCT_COMPLETED'
     return {
       research_type:       research?.researchTypeKey || 'SYSTEMATIC_REVIEW',
       manuscript_sections: (pkg.manuscript_sections && Object.keys(pkg.manuscript_sections).length)
@@ -112,12 +112,18 @@ export default function FinalReviewPage() {
   // or multi-study data extraction — those are systematic-review-specific
   // deliverables, so they're omitted from the RCT submission package.
   const isRCT = research?.researchTypeKey === 'RCT'
+  const isRctCompleted = research?.researchTypeKey === 'RCT_COMPLETED'
   const isUmbrella = research?.researchTypeKey === 'UMBRELLA_REVIEW'
   const isScoping = research?.researchTypeKey === 'SCOPING_REVIEW'
   const isCohort = research?.researchTypeKey === 'COHORT_STUDY'
   const checklistShortLabel = isUmbrella ? 'PRIOR' : isScoping ? 'PRISMA-ScR' : isCohort ? 'STROBE' : 'PRISMA'
   const checklistFullLabel  = isUmbrella ? 'PRIOR 2022' : isScoping ? 'PRISMA-ScR 2018' : isCohort ? 'STROBE 2007' : 'PRISMA 2020'
-  const submissionFiles = isRCT ? [
+  const submissionFiles = isRctCompleted ? [
+    { key: 'manuscript',      label: 'Manuscript',               ext: '.docx', icon: '📄', url: `${API_BASE}/packager/manuscript`,      filename: 'Manuscript.docx',          build: buildPackagePayload },
+    { key: 'cover_letter',    label: 'Cover Letter',              ext: '.docx', icon: '✉️', url: `${API_BASE}/packager/cover_letter`,    filename: 'Cover_Letter.docx',        build: buildPackagePayload },
+    { key: 'checklist',       label: 'CONSORT 2025 Checklist',    ext: '.pdf',  icon: '✅', url: `${API_BASE}/packager/checklist`,       filename: 'CONSORT_Checklist.pdf',    build: buildPackagePayload },
+    { key: 'flow_diagram',    label: 'CONSORT Participant Flow Diagram', ext: '.png', icon: '📊', url: `${API_BASE}/packager/flow_diagram`, filename: 'CONSORT_Flow_Diagram.png', build: buildPackagePayload },
+  ] : isRCT ? [
     { key: 'manuscript',      label: 'Manuscript',               ext: '.docx', icon: '📄', url: `${API_BASE}/packager/manuscript`,      filename: 'Manuscript.docx',          build: buildPackagePayload },
     { key: 'cover_letter',    label: 'Cover Letter',              ext: '.docx', icon: '✉️', url: `${API_BASE}/packager/cover_letter`,    filename: 'Cover_Letter.docx',        build: buildPackagePayload },
     { key: 'checklist',       label: 'SPIRIT 2025 Checklist',     ext: '.pdf',  icon: '✅', url: `${API_BASE}/packager/checklist`,       filename: 'SPIRIT_Checklist.pdf',     build: buildPackagePayload },

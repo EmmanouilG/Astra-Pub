@@ -49,6 +49,19 @@ export const STEP_DEPENDENTS_BY_TYPE = {
     rctSamplesize:    ['rctAnalysis'],
     reporting:        ['packager'],
   },
+  // Completed RCT (CONSORT) reuses the RCT method keys and adds the actual
+  // results (rctResults) which feed the analysis (synthesizer) and reporting.
+  RCT_COMPLETED: {
+    pico:             ['rctEligibility', 'rctInterventions', 'rctOutcomes', 'rctSamplesize', 'rctRandomisation', 'rctBlinding', 'rctAnalysis'],
+    rctOutcomes:      ['rctSamplesize', 'rctAnalysis', 'rctResults'],
+    rctEligibility:   ['rctRandomisation'],
+    rctInterventions: ['rctBlinding'],
+    rctSamplesize:    ['rctAnalysis'],
+    rctAnalysis:      ['synthesizer'],
+    rctResults:       ['synthesizer', 'reporting'],
+    synthesizer:      ['reporting'],
+    reporting:        ['packager'],
+  },
   COHORT_STUDY: {
     pico:           ['cohortDesign', 'cohortParticipants', 'cohortExposure', 'cohortOutcomes', 'cohortConfounders', 'extraction'],
     cohortDesign:   ['cohortParticipants', 'cohortExposure', 'cohortOutcomes'],
@@ -82,4 +95,5 @@ export const STEP_LABELS = {
   rctRandomisation: 'Randomisation',
   rctBlinding:      'Blinding',
   rctAnalysis:      'Statistical Analysis Plan',
+  rctResults:       'Trial Results (Flow, Baseline, Outcomes, Harms)',
 }

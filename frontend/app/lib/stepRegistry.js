@@ -754,6 +754,152 @@ export const COHORT_STUDY_STEPS = [
 ]
 
 // ============================================================
+// 7. COMPLETED RCT — CONSORT 2025 (15 steps)
+// Note: reports a trial that HAS been conducted (real results). The design
+// steps (3-10) reuse the SPIRIT RCT method pages at the SAME step numbers so
+// their hardcoded markStepComplete(3..10) still lines up; steps 11-12 add the
+// actual RESULTS (flow/baseline/outcomes/harms + analysis) that a protocol
+// does not have. Governed by CONSORT 2025 (SPIRIT 2025 is the protocol).
+// ============================================================
+export const RCT_COMPLETED_STEPS = [
+  {
+    number: 1,
+    key: 'pico_objectives',
+    label: 'Define PICO & trial objectives',
+    page: '/pico',
+    pageStatus: 'exists',
+    reviewFocus:
+      'Primary and secondary objectives clearly stated (including any harm-related); PICO operationalised as the trial that was run (intervention vs control); hypothesis stated.',
+  },
+  {
+    number: 2,
+    key: 'registration',
+    label: 'Trial registration (ClinicalTrials.gov / WHO ICTRP)',
+    page: '/registration',
+    pageStatus: 'exists',
+    reviewFocus:
+      'Trial was prospectively registered before enrolment (CONSORT 2025 Item 2); registry name, registration number (with URL) and date recorded; protocol/SAP access stated.',
+  },
+  {
+    number: 3,
+    key: 'eligibility',
+    label: 'Participant eligibility criteria',
+    page: '/rct-eligibility',
+    pageStatus: 'exists',
+    reviewFocus:
+      'Eligibility criteria for participants (and sites/those delivering the intervention) operationalised and clinically justified; settings and locations where data were collected described.',
+  },
+  {
+    number: 4,
+    key: 'interventions',
+    label: 'Interventions — as delivered (incl. fidelity)',
+    page: '/rct-interventions',
+    pageStatus: 'exists',
+    reviewFocus:
+      'Each intervention described in replicable detail (CONSORT 2025 Item 13); what was actually delivered vs planned (fidelity) and concomitant care captured for the Results.',
+  },
+  {
+    number: 5,
+    key: 'outcomes',
+    label: 'Outcomes — primary & secondary with measurement tools',
+    page: '/rct-outcomes',
+    pageStatus: 'exists',
+    reviewFocus:
+      'Pre-specified primary and secondary outcomes, measurement method, and timepoints defined (CONSORT 2025 Item 14) — these drive the outcome-results entry.',
+  },
+  {
+    number: 6,
+    key: 'sample_size',
+    label: 'Sample size & power calculation',
+    page: '/rct-samplesize',
+    pageStatus: 'exists',
+    reviewFocus:
+      'How the sample size was determined with assumptions (CONSORT 2025 Item 16); any interim analyses and stopping guidelines; the achieved sample should reconcile with the participant flow.',
+  },
+  {
+    number: 7,
+    key: 'randomisation',
+    label: 'Randomisation — sequence generation & allocation ratio',
+    page: '/rct-randomisation',
+    pageStatus: 'exists',
+    reviewFocus:
+      'Method of sequence generation; type of randomisation and any restriction (blocking/stratification); allocation ratio (CONSORT 2025 Item 17).',
+  },
+  {
+    number: 8,
+    key: 'allocation_concealment',
+    label: 'Allocation concealment mechanism',
+    page: '/rct-randomisation',
+    pageStatus: 'shared',
+    reviewFocus:
+      'Mechanism used to implement the allocation sequence and conceal it until assignment; who generated the sequence, enrolled participants, and assigned them (CONSORT 2025 Items 18-19).',
+  },
+  {
+    number: 9,
+    key: 'blinding',
+    label: 'Blinding — who was blinded and how',
+    page: '/rct-blinding',
+    pageStatus: 'exists',
+    reviewFocus:
+      'Who was blinded after assignment (participants, providers, assessors) and how; similarity of interventions; any unblinding (CONSORT 2025 Item 20).',
+  },
+  {
+    number: 10,
+    key: 'statistical_methods',
+    label: 'Statistical analysis plan (ITT & per-protocol)',
+    page: '/rct-analysis',
+    pageStatus: 'exists',
+    reviewFocus:
+      'Statistical methods for comparing groups on each outcome and harms; the analysis population (ITT/per-protocol); handling of missing data; pre-specified vs post-hoc analyses (CONSORT 2025 Item 21).',
+  },
+  {
+    number: 11,
+    key: 'results',
+    label: 'Enter trial results (flow, baseline, outcomes, harms)',
+    page: '/rct-results',
+    pageStatus: 'tobuild',
+    reviewFocus:
+      'ACTUAL results entered by the researcher: participant flow with losses/exclusions and reasons, recruitment dates, baseline table, each outcome per group with effect estimate + 95% CI, and harms (CONSORT 2025 Items 22-28). Nothing is invented — only what the trial produced.',
+  },
+  {
+    number: 12,
+    key: 'synthesis',
+    label: 'Analyse results (effect estimates & precision)',
+    page: '/synthesizer',
+    pageStatus: 'exists',
+    reviewFocus:
+      'Analysis appropriate for the primary-outcome type (ANCOVA/logistic/Cox); effect estimate with 95% CI reported for each outcome; computed estimates reconcile with the entered per-arm data.',
+  },
+  {
+    number: 13,
+    key: 'flow_diagram',
+    label: 'Generate CONSORT participant-flow diagram',
+    page: '/reporting',
+    pageStatus: 'partial',
+    reviewFocus:
+      'CONSORT participant-flow diagram showing enrolment, allocation, follow-up and analysis for each arm with ACTUAL numbers; losses/exclusions with reasons; mathematically consistent and reconciling with the numbers analysed.',
+  },
+  {
+    number: 14,
+    key: 'manuscript',
+    label: 'Write manuscript (CONSORT 2025 30-item checklist)',
+    page: '/reporting',
+    pageStatus: 'shared',
+    reviewFocus:
+      'All applicable CONSORT 2025 items addressed; every outcome reported with effect estimate and precision; harms reported; limitations and generalisability discussed; claims consistent with the results.',
+  },
+  {
+    number: 15,
+    key: 'submit',
+    label: 'Assemble submission package',
+    page: '/packager',
+    pageStatus: 'partial',
+    reviewFocus:
+      'Package complete: manuscript (.docx), CONSORT flow diagram (.png), cover letter, CONSORT 2025 checklist (.pdf), data-availability statement — submission-ready.',
+  },
+]
+
+// ============================================================
 // REGISTRY — research type key → metadata + steps
 // ============================================================
 export const RESEARCH_TYPE_REGISTRY = {
@@ -785,6 +931,12 @@ export const RESEARCH_TYPE_REGISTRY = {
     label: 'RCT Protocol',
     checklist: 'SPIRIT 2025',
     steps: RCT_STEPS,
+    hasFinalReview: true,
+  },
+  RCT_COMPLETED: {
+    label: 'Completed RCT',
+    checklist: 'CONSORT 2025',
+    steps: RCT_COMPLETED_STEPS,
     hasFinalReview: true,
   },
   COHORT_STUDY: {

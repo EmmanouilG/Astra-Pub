@@ -167,6 +167,47 @@ const SPIRIT_2025_CHECKLIST_ITEMS = [
   { section: 'Ethics', item: 34, label: 'Ancillary and post-trial care — provisions, if any, and compensation for those harmed by trial participation' },
 ]
 
+// CONSORT 2025 checklist — the reporting standard for a COMPLETED randomised
+// trial (SPIRIT 2025 above governs the protocol). Flattened to the 30 main
+// items (letter sub-parts merged into one line, same style as the arrays
+// above). Hopewell S, et al. CONSORT 2025 statement. JAMA/Lancet/BMJ/PLoS Med
+// 2025 (doi:10.1371/journal.pmed.1004587). NEW vs 2010: Open Science (items
+// 2-5), patient & public involvement (8), harms definition (15) + harms
+// results (27), intervention fidelity/concomitant care (24). The Results
+// items (22-28) require the trial's ACTUAL data.
+const CONSORT_2025_CHECKLIST_ITEMS = [
+  { section: 'Title & Abstract', item: 1,  label: 'Title identifies the study as a randomised trial; abstract gives a structured summary of trial design, methods, results, and conclusions' },
+  { section: 'Open science', item: 2,  label: 'Trial registration — registry name, registration number (with URL), and date of registration' },
+  { section: 'Open science', item: 3,  label: 'Where the full trial protocol and statistical analysis plan can be accessed' },
+  { section: 'Open science', item: 4,  label: 'Availability of the de-identified participant-level data, statistical code, and other materials' },
+  { section: 'Open science', item: 5,  label: 'Sources of funding and the role of funders; and each author’s financial and other conflicts of interest' },
+  { section: 'Introduction', item: 6,  label: 'Scientific background and rationale for the trial' },
+  { section: 'Introduction', item: 7,  label: 'Specific objectives or hypotheses, including any relating to harms' },
+  { section: 'Methods', item: 8,  label: 'Patient and public involvement in the design, conduct, or reporting of the trial (or its absence)' },
+  { section: 'Methods', item: 9,  label: 'Trial design (e.g. parallel, factorial), allocation ratio, and framework (superiority, non-inferiority, equivalence)' },
+  { section: 'Methods', item: 10, label: 'Important changes to methods after trial commencement, with reasons' },
+  { section: 'Methods', item: 11, label: 'Settings and locations where the data were collected' },
+  { section: 'Methods', item: 12, label: 'Eligibility criteria for participants (and, where applicable, for sites and those delivering the interventions)' },
+  { section: 'Methods', item: 13, label: 'The interventions for each group with enough detail to allow replication, including how and when they were administered' },
+  { section: 'Methods', item: 14, label: 'Completely defined pre-specified primary and secondary outcome measures, including how and when they were assessed' },
+  { section: 'Methods', item: 15, label: 'How harms were defined and how they were identified and assessed' },
+  { section: 'Methods', item: 16, label: 'How sample size was determined (with assumptions); and any interim analyses and stopping guidelines' },
+  { section: 'Methods', item: 17, label: 'Method used to generate the random allocation sequence; and type of randomisation and any restriction (e.g. blocking, stratification)' },
+  { section: 'Methods', item: 18, label: 'Mechanism used to implement the allocation sequence and conceal it until interventions were assigned' },
+  { section: 'Methods', item: 19, label: 'Who generated the allocation sequence, who enrolled participants, and who assigned them to interventions' },
+  { section: 'Methods', item: 20, label: 'Who was blinded after assignment (participants, care providers, outcome assessors) and how; and similarity of interventions' },
+  { section: 'Methods', item: 21, label: 'Statistical methods for comparing groups on primary and secondary outcomes and harms; the analysis population (ITT / per-protocol); handling of missing data; and any additional analyses (subgroup/sensitivity), pre-specified vs post-hoc' },
+  { section: 'Results', item: 22, label: 'Participant flow per group — numbers randomised, receiving the intended treatment, and analysed for the primary outcome; with losses and exclusions after randomisation and the reasons (flow diagram recommended)' },
+  { section: 'Results', item: 23, label: 'Dates defining the recruitment and follow-up periods; and why the trial ended or was stopped' },
+  { section: 'Results', item: 24, label: 'What was actually delivered compared with what was planned (fidelity); and concomitant care received by each group' },
+  { section: 'Results', item: 25, label: 'A table of baseline demographic and clinical characteristics for each group' },
+  { section: 'Results', item: 26, label: 'For each primary and secondary outcome: results for each group, the estimated effect size, and its precision (e.g. 95% confidence interval)' },
+  { section: 'Results', item: 27, label: 'All important harms or unintended effects in each group' },
+  { section: 'Results', item: 28, label: 'Results of any other analyses performed (e.g. subgroup, sensitivity), distinguishing pre-specified from exploratory' },
+  { section: 'Discussion', item: 29, label: 'Interpretation consistent with the results, balancing benefits and harms and considering other relevant evidence' },
+  { section: 'Discussion', item: 30, label: 'Trial limitations, sources of potential bias, imprecision, multiplicity, and generalisability (external validity)' },
+]
+
 // STROBE 2007 checklist, flattened to 22 rows (merging each item's a/b/c/d/e
 // sub-parts into one descriptive line, same simplification style as the
 // PRISMA list above) — von Elm E, Altman DG, Egger M, et al. The
@@ -409,15 +450,20 @@ function ManuscriptSection({ label, value, onChange, onDraft, required, rows = 5
 export default function ReportingPage() {
   const [research, setResearch]   = useState(null)
   const isRCT = research?.researchTypeKey === 'RCT'
+  const isRctCompleted = research?.researchTypeKey === 'RCT_COMPLETED'
+  // A completed RCT shares the participant-FLOW shape with the protocol (same
+  // rctFlow state + consistency), so flow-related branches use isRctAny; the
+  // checklist, labels, and "planned vs actual" wording switch on isRctCompleted.
+  const isRctAny = isRCT || isRctCompleted
   const isUmbrella = research?.researchTypeKey === 'UMBRELLA_REVIEW'
   const isScoping = research?.researchTypeKey === 'SCOPING_REVIEW'
   const isCohort = research?.researchTypeKey === 'COHORT_STUDY'
   const isMeta = research?.researchTypeKey === 'META_ANALYSIS'
-  const checklistName = isUmbrella ? 'PRIOR 2022' : isScoping ? 'PRISMA-ScR 2018' : isRCT ? 'SPIRIT 2025' : isCohort ? 'STROBE 2007' : isMeta ? 'PRISMA 2020 + MOOSE' : 'PRISMA 2020'
+  const checklistName = isUmbrella ? 'PRIOR 2022' : isScoping ? 'PRISMA-ScR 2018' : isRctCompleted ? 'CONSORT 2025' : isRCT ? 'SPIRIT 2025' : isCohort ? 'STROBE 2007' : isMeta ? 'PRISMA 2020 + MOOSE' : 'PRISMA 2020'
   // Short label drives the FLOW-DIAGRAM heading/filename, which for a
   // Meta-Analysis is still a PRISMA flow — so it stays 'PRISMA' even though the
   // reporting checklist is the combined PRISMA 2020 + MOOSE set below.
-  const checklistShortLabel = isUmbrella ? 'PRIOR' : isScoping ? 'PRISMA-ScR' : isRCT ? 'SPIRIT' : isCohort ? 'STROBE' : 'PRISMA'
+  const checklistShortLabel = isUmbrella ? 'PRIOR' : isScoping ? 'PRISMA-ScR' : isRctCompleted ? 'CONSORT' : isRCT ? 'SPIRIT' : isCohort ? 'STROBE' : 'PRISMA'
 
   // PRISMA flow diagram numbers (Systematic Review)
   const [flow, setFlow] = useState({
@@ -545,7 +591,7 @@ export default function ReportingPage() {
     // RCT: no literature/screening steps exist to pre-populate from — the
     // planned flow numbers are entered by the researcher, referencing the
     // sample size (step 6) and allocation ratio (step 7) they already wrote.
-    if (r.researchTypeKey === 'RCT') return
+    if (r.researchTypeKey === 'RCT' || r.researchTypeKey === 'RCT_COMPLETED') return
 
     // Cohort Study: this is the researcher's own primary study, not a
     // literature review — there are no search/screening steps to pre-populate
@@ -646,7 +692,7 @@ export default function ReportingPage() {
   // Returns the drafted text, or '' on failure.
   const draftSection = async (sectionKey, sectionLabel) => {
     const d = research?.data || {}
-    const guideline = isRCT ? 'SPIRIT 2025' : isUmbrella ? 'PRIOR 2022'
+    const guideline = isRctCompleted ? 'CONSORT 2025' : isRCT ? 'SPIRIT 2025' : isUmbrella ? 'PRIOR 2022'
       : isScoping ? 'PRISMA-ScR 2018' : isCohort ? 'STROBE 2007'
       : isMeta ? 'PRISMA 2020 and MOOSE' : 'PRISMA 2020'
     // Grounding is type-conditional: review types get the review-pipeline fields
@@ -678,7 +724,7 @@ export default function ReportingPage() {
         // its real bibliographic details instead of writing "[not reported]".
         existing_reviews:   d.audit?.existing_reviews || null,
       } : {}),
-      ...(isRCT ? {
+      ...(isRctAny ? {
         rct_flow:        rctFlow,
         eligibility:     d.rctEligibility || null,
         interventions:   d.rctInterventions || null,
@@ -688,6 +734,9 @@ export default function ReportingPage() {
         blinding:        d.rctBlinding || null,
         analysis_plan:   d.rctAnalysis || null,
       } : {}),
+      // Completed trial (CONSORT): the ACTUAL results the researcher entered,
+      // so the Results sections can be drafted from real data (never invented).
+      ...(isRctCompleted ? { trial_results: d.rctResults || null } : {}),
       ...(isCohort ? {
         cohort_flow:     cohortFlow,
         design:          d.cohortDesign || null,
@@ -713,7 +762,7 @@ STYLE — write for a journal, not an internal report:
 - Follow every background or epidemiological claim (disease burden, prevalence, mechanism of action) with [CITATION NEEDED] unless a supporting source is present in the DATA; never present an uncited statistic as an established fact.
 
 SECTION TO WRITE: ${sectionLabel}
-WHAT IT SHOULD CONTAIN: ${(isRCT ? RCT_SECTION_GUIDE : isCohort ? COHORT_SECTION_GUIDE : SECTION_DRAFT_GUIDE)[sectionKey] || SECTION_DRAFT_GUIDE[sectionKey] || 'Write this section grounded strictly in the data.'}
+WHAT IT SHOULD CONTAIN: ${(isRctAny ? RCT_SECTION_GUIDE : isCohort ? COHORT_SECTION_GUIDE : SECTION_DRAFT_GUIDE)[sectionKey] || SECTION_DRAFT_GUIDE[sectionKey] || 'Write this section grounded strictly in the data.'}
 
 RESEARCH DATA (the single source of truth):
 ${JSON.stringify(grounding, _draftReplacer, 2)}`
@@ -742,7 +791,20 @@ ${JSON.stringify(grounding, _draftReplacer, 2)}`
   // competing-interests or data-availability statements) — so the reviewer
   // judges content that exists instead of flagging it absent.
   const reviewSections      = MANUSCRIPT_SECTIONS.filter(s => s.required || (sections[s.key] || '').trim())
-  const checklistItems      = isRCT ? SPIRIT_2025_CHECKLIST_ITEMS : isUmbrella ? PRIOR_CHECKLIST_ITEMS : isScoping ? PRISMA_SCR_CHECKLIST_ITEMS : isCohort ? STROBE_CHECKLIST_ITEMS : isMeta ? META_ANALYSIS_CHECKLIST_ITEMS : PRISMA_CHECKLIST_ITEMS
+  const checklistItems      = isRctCompleted ? CONSORT_2025_CHECKLIST_ITEMS : isRCT ? SPIRIT_2025_CHECKLIST_ITEMS : isUmbrella ? PRIOR_CHECKLIST_ITEMS : isScoping ? PRISMA_SCR_CHECKLIST_ITEMS : isCohort ? STROBE_CHECKLIST_ITEMS : isMeta ? META_ANALYSIS_CHECKLIST_ITEMS : PRISMA_CHECKLIST_ITEMS
+  // Participant-flow field labels: a protocol (SPIRIT) reports PLANNED/target
+  // numbers; a completed trial (CONSORT) reports the ACTUAL numbers observed.
+  const rl = isRctCompleted ? {
+    assessed: 'Assessed for eligibility', excluded: 'Excluded before randomisation', randomised: 'Randomised',
+    allocI: 'Allocated — intervention arm', allocC: 'Allocated — comparator arm',
+    lostI: 'Lost to follow-up — intervention arm', lostC: 'Lost to follow-up — comparator arm',
+    analI: 'Analysed — intervention arm', analC: 'Analysed — comparator arm',
+  } : {
+    assessed: 'Planned to be assessed for eligibility', excluded: 'Planned exclusions before randomisation', randomised: 'Planned to be randomised',
+    allocI: 'Planned allocation — intervention arm', allocC: 'Planned allocation — comparator arm',
+    lostI: 'Anticipated loss to follow-up — intervention arm', lostC: 'Anticipated loss to follow-up — comparator arm',
+    analI: 'Planned to be analysed — intervention arm', analC: 'Planned to be analysed — comparator arm',
+  }
   const checklistTotal      = checklistItems.length
   const checkedPrismaCount  = Object.values(checkedItems).filter(Boolean).length
   // Some standards mark items optional/conditional (e.g. PRISMA-ScR items 12 &
@@ -811,7 +873,7 @@ ${JSON.stringify(grounding, _draftReplacer, 2)}`
   }
 
   const allChecked = Object.values(checks).every(Boolean)
-  const flowOk = isRCT
+  const flowOk = isRctAny
     ? rctFlowConsistent && rctFlow.randomised > 0
     : isCohort
     ? cohortFlowConsistent && cohortEnrolledTotal > 0
@@ -859,7 +921,51 @@ ${JSON.stringify(grounding, _draftReplacer, 2)}`
       })
       .join('\n')
 
-    const prompt = isRCT ? `You are a strict RCT reporting methodology expert following SPIRIT 2025 (the protocol reporting standard).
+    const prompt = isRctCompleted ? `You are a strict RCT reporting methodology expert following CONSORT 2025 (the reporting standard for COMPLETED randomised trials).
+Reviewing ${reportStepsLabel} (CONSORT participant-flow diagram + Manuscript writing) for a COMPLETED trial.
+
+Research Title  : ${r?.title || 'Unknown'}
+Review Type     : ${getTypeMeta(r?.researchTypeKey)?.label || 'Unknown'}
+Target Journal  : ${targetJournal || 'Not specified'}
+
+IMPORTANT CONTEXT: This trial HAS been conducted — the numbers below are the
+ACTUAL participant flow, and the manuscript reports real results. CONSORT 2025
+is the correct standard (not SPIRIT, which is for protocols). Treat "[not reported]"
+as a genuine gap the authors must fill, never as something to invent.
+
+Actual participant flow:
+- Assessed for eligibility: ${rctFlow.assessedEligibility}
+- Excluded before randomisation: ${rctFlow.excludedPreRandomisation}
+- Randomised: ${rctFlow.randomised}
+- Allocated — intervention arm: ${rctFlow.allocatedIntervention}
+- Allocated — comparator arm: ${rctFlow.allocatedComparator}
+- Lost to follow-up — intervention arm: ${rctFlow.lostFollowUpIntervention}
+- Lost to follow-up — comparator arm: ${rctFlow.lostFollowUpComparator}
+- Analysed — intervention arm: ${rctFlow.analysedIntervention}
+- Analysed — comparator arm: ${rctFlow.analysedComparator}
+- Flow arithmetic consistent: ${rctFlowConsistent ? 'Yes' : 'NO — NUMBERS INCONSISTENT'}
+
+Manuscript sections (${completedSections.length}/${requiredSections.length} required written) — FULL CONTENT below; verify what is ACTUALLY reported, not merely that a section exists. "[PLACEHOLDER]" marks a reserved spot — treat as addressed-but-pending:
+${reviewSections.map(s => { const t = (sections[s.key] || '').trim(); return `\n----- ${s.label} -----\n${t ? (t.length > 16000 ? t.slice(0, 16000) + ' …[truncated for review only; the full section is complete in the manuscript]' : t) : '(empty — not written)'}` }).join('\n')}
+
+CONSORT 2025 checklist — ${checkedApplicable}/${applicableTotal} items marked addressed. Per-item status below ([x] = addressed, [ ] = not yet); do NOT guess which are missing:
+${checklistStatus}
+Cover letter: ${coverLetter.length > 50 ? 'Written' : 'Missing or too short'}
+Funding statement: ${fundingStatement}
+
+Check per CONSORT 2025:
+1. Is the participant flow arithmetically consistent (randomised = allocated intervention + allocated comparator; analysed ≤ allocated − lost to follow-up per arm) and do the numbers analysed reconcile with the outcome results?
+2. Are losses and exclusions after randomisation reported WITH REASONS?
+3. Is EACH primary and secondary outcome reported per group WITH an effect estimate AND its precision (e.g. 95% CI)? Flag any outcome missing an estimate or CI.
+4. Are harms reported for each group, and is a baseline characteristics table present?
+5. Is prospective trial registration reported (registry, number, date) and where the protocol/SAP can be accessed?
+6. Are all required manuscript sections completed, and at least ${minChecklistItems}/${applicableTotal} CONSORT 2025 checklist items addressed?
+7. Do the conclusions avoid overstating what the results and their precision support?
+8. Is the manuscript ready to move to final submission packaging?
+
+End with exactly one of:
+VERDICT: APPROVED
+VERDICT: NEEDS WORK` : isRCT ? `You are a strict RCT reporting methodology expert following SPIRIT 2025 (the protocol reporting standard).
 Reviewing ${reportStepsLabel} (planned participant-flow diagram + Manuscript writing) for an RCT PROTOCOL.
 
 Research Title  : ${r?.title || 'Unknown'}
@@ -1024,8 +1130,15 @@ VERDICT: NEEDS WORK`
 
         <div>
           <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">{stepRangeLabel} of {totalSteps}</p>
-          <h1 className="text-2xl font-bold mb-1">{isRCT ? 'Planned Participant Flow & Manuscript' : `${checklistShortLabel} Flow Diagram & Manuscript`}</h1>
-          {isRCT ? (
+          <h1 className="text-2xl font-bold mb-1">{isRctCompleted ? 'Participant Flow & Manuscript' : isRCT ? 'Planned Participant Flow & Manuscript' : `${checklistShortLabel} Flow Diagram & Manuscript`}</h1>
+          {isRctCompleted ? (
+            <p className="text-gray-400 text-sm">
+              Enter the trial&apos;s actual participant flow (step {reportingStepNumbers[0]}) and write your manuscript
+              sections (step {reportingStepNumbers[1]}), checking compliance with the CONSORT 2025 30-item checklist.
+              These are the real numbers observed in the completed trial — they must reconcile with the numbers
+              analysed in your results. The final submission package is assembled in the next step.
+            </p>
+          ) : isRCT ? (
             <p className="text-gray-400 text-sm">
               Complete your planned participant flow (step 11) and write your manuscript
               sections (step 12), checking compliance with the SPIRIT 2025 34-item checklist. Since
@@ -1083,56 +1196,57 @@ VERDICT: NEEDS WORK`
           ))}
         </div>
 
-        {/* ── Flow tab (RCT — planned/target) ── */}
-        {activeTab === 'flow' && isRCT && (
+        {/* ── Flow tab (RCT protocol = planned/target; completed RCT = actual) ── */}
+        {activeTab === 'flow' && isRctAny && (
           <div className="space-y-4">
             <div className="bg-blue-950 border border-blue-800 rounded-xl px-4 py-3">
               <p className="text-blue-300 text-xs leading-relaxed">
-                ✦ The trial hasn't been conducted yet, so these are planned/target numbers — reference
-                the sample size from Step 6 and the allocation ratio from Step 7 when filling this in.
+                {isRctCompleted
+                  ? '✦ Enter the ACTUAL participant numbers from the completed trial. They must be internally consistent (randomised = allocated across arms; analysed ≤ allocated − lost) and reconcile with the numbers analysed in your results.'
+                  : '✦ The trial hasn\'t been conducted yet, so these are planned/target numbers — reference the sample size from Step 6 and the allocation ratio from Step 7 when filling this in.'}
               </p>
             </div>
 
             <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
               <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Enrollment</p>
-              <FlowNumber label="Planned to be assessed for eligibility" value={rctFlow.assessedEligibility} onChange={v => updateRctFlow('assessedEligibility', v)} />
-              <FlowNumber label="Planned exclusions before randomisation" value={rctFlow.excludedPreRandomisation} onChange={v => updateRctFlow('excludedPreRandomisation', v)}
+              <FlowNumber label={rl.assessed} value={rctFlow.assessedEligibility} onChange={v => updateRctFlow('assessedEligibility', v)} />
+              <FlowNumber label={rl.excluded} value={rctFlow.excludedPreRandomisation} onChange={v => updateRctFlow('excludedPreRandomisation', v)}
                 hint="Not meeting eligibility criteria + declined to participate + other reasons" />
             </div>
 
             <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
               <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Randomisation</p>
               <FlowNumber
-                label="Planned to be randomised"
+                label={rl.randomised}
                 value={rctFlow.randomised}
                 onChange={v => updateRctFlow('randomised', v)}
-                hint={`Should equal ${afterExclusion} (assessed minus pre-randomisation exclusions), and match your Step 6 sample size`}
+                hint={isRctCompleted ? `Should equal ${afterExclusion} (assessed minus pre-randomisation exclusions)` : `Should equal ${afterExclusion} (assessed minus pre-randomisation exclusions), and match your Step 6 sample size`}
               />
             </div>
 
             <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
               <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Allocation</p>
-              <FlowNumber label="Planned allocation — intervention arm" value={rctFlow.allocatedIntervention} onChange={v => updateRctFlow('allocatedIntervention', v)} />
-              <FlowNumber label="Planned allocation — comparator arm" value={rctFlow.allocatedComparator} onChange={v => updateRctFlow('allocatedComparator', v)}
+              <FlowNumber label={rl.allocI} value={rctFlow.allocatedIntervention} onChange={v => updateRctFlow('allocatedIntervention', v)} />
+              <FlowNumber label={rl.allocC} value={rctFlow.allocatedComparator} onChange={v => updateRctFlow('allocatedComparator', v)}
                 hint={`Both arms should sum to ${rctFlow.randomised} (the randomised total)`} />
             </div>
 
             <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
               <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Follow-Up</p>
-              <FlowNumber label="Anticipated loss to follow-up — intervention arm" value={rctFlow.lostFollowUpIntervention} onChange={v => updateRctFlow('lostFollowUpIntervention', v)} />
-              <FlowNumber label="Anticipated loss to follow-up — comparator arm" value={rctFlow.lostFollowUpComparator} onChange={v => updateRctFlow('lostFollowUpComparator', v)} />
+              <FlowNumber label={rl.lostI} value={rctFlow.lostFollowUpIntervention} onChange={v => updateRctFlow('lostFollowUpIntervention', v)} />
+              <FlowNumber label={rl.lostC} value={rctFlow.lostFollowUpComparator} onChange={v => updateRctFlow('lostFollowUpComparator', v)} />
             </div>
 
             <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-3">
               <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Analysis</p>
               <FlowNumber
-                label="Planned to be analysed — intervention arm"
+                label={rl.analI}
                 value={rctFlow.analysedIntervention}
                 onChange={v => updateRctFlow('analysedIntervention', v)}
                 hint={`Should be ≤ ${rctFlow.allocatedIntervention - rctFlow.lostFollowUpIntervention} (allocated minus lost to follow-up)`}
               />
               <FlowNumber
-                label="Planned to be analysed — comparator arm"
+                label={rl.analC}
                 value={rctFlow.analysedComparator}
                 onChange={v => updateRctFlow('analysedComparator', v)}
                 hint={`Should be ≤ ${rctFlow.allocatedComparator - rctFlow.lostFollowUpComparator} (allocated minus lost to follow-up)`}
@@ -1147,9 +1261,9 @@ VERDICT: NEEDS WORK`
                 : 'bg-red-950 border border-red-800 text-red-300'
             }`}>
               {rctFlow.randomised === 0
-                ? 'Enter your planned flow diagram numbers above.'
+                ? (isRctCompleted ? 'Enter the actual flow diagram numbers above.' : 'Enter your planned flow diagram numbers above.')
                 : rctFlowConsistent
-                ? `✓ Planned flow diagram is consistent — ${rctFlow.randomised} participants to be randomised.`
+                ? `✓ ${isRctCompleted ? 'Participant flow is consistent' : 'Planned flow diagram is consistent'} — ${rctFlow.randomised} ${isRctCompleted ? 'randomised' : 'participants to be randomised'}.`
                 : '✕ Numbers are inconsistent — check each stage.'}
             </div>
           </div>
@@ -1221,7 +1335,7 @@ VERDICT: NEEDS WORK`
         )}
 
         {/* ── Flow tab (Systematic Review — PRISMA) ── */}
-        {activeTab === 'flow' && !isRCT && !isCohort && (
+        {activeTab === 'flow' && !isRctAny && !isCohort && (
           <div className="space-y-4">
             <div className="bg-blue-950 border border-blue-800 rounded-xl px-4 py-3">
               <p className="text-blue-300 text-xs leading-relaxed">
@@ -1460,7 +1574,9 @@ Yours sincerely,
             </div>
             <div className="space-y-3">
               {[
-                { key: 'flowAccurate',      label: isRCT
+                { key: 'flowAccurate',      label: isRctCompleted
+                    ? `CONSORT participant flow is consistent — ${rctFlow.randomised} randomised, ${rctFlow.analysedIntervention + rctFlow.analysedComparator} analysed, numbers reconcile`
+                    : isRCT
                     ? `Planned participant flow is consistent — ${rctFlow.randomised} participants to be randomised, matches Step 6 sample size`
                     : isCohort
                     ? `STROBE flow diagram is accurate — ${cohortEnrolledTotal} participants enrolled, numbers consistent`
@@ -1527,7 +1643,7 @@ Yours sincerely,
 
         {!hasMinData && (
           <p className="text-yellow-400 text-xs">
-            ⚠ Complete a consistent {isRCT ? 'planned flow diagram (≥1 participant to be randomised)' : isCohort ? 'flow diagram (≥1 participant enrolled)' : 'flow diagram (≥1 study included)'},
+            ⚠ Complete a consistent {isRctCompleted ? 'participant flow (≥1 participant randomised)' : isRCT ? 'planned flow diagram (≥1 participant to be randomised)' : isCohort ? 'flow diagram (≥1 participant enrolled)' : 'flow diagram (≥1 study included)'},
             at least 5 manuscript sections, and ≥{minChecklistItems} {checklistName} checklist items, then confirm the checklist to continue.
           </p>
         )}

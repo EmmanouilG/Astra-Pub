@@ -237,6 +237,10 @@ def select_base_plan(research_type: str) -> Dict:
     Selects the base statistical analysis template
     for the given research type.
     """
+    # A COMPLETED RCT (CONSORT) is analysed exactly like an RCT (the trial's own
+    # ANCOVA/logistic/Cox analysis of the collected data) — reuse the RCT plan.
+    if research_type == "RCT_COMPLETED":
+        research_type = "RCT"
     template = ANALYSIS_TEMPLATES.get(research_type)
     if not template:
         return ANALYSIS_TEMPLATES["SYSTEMATIC_REVIEW"]
@@ -321,6 +325,8 @@ def generate_r_code_template(research_type: str, customisation: Dict) -> str:
     """
     Generates a basic R code template for the analysis.
     """
+    if research_type == "RCT_COMPLETED":
+        research_type = "RCT"   # same single-trial analysis template as the RCT
     if research_type == "META_ANALYSIS":
         return """# Astra-Pub: Meta-Analysis R Template
 # Install: install.packages(c("meta", "metafor", "dmetar"))
@@ -654,6 +660,8 @@ def build_reporting_checklist(research_type: str, checklist: str) -> List[Dict]:
     Builds a statistical reporting checklist specific to
     the research type and methodology standard.
     """
+    if research_type == "RCT_COMPLETED":
+        research_type = "RCT"   # trial-level statistical reporting, same as the RCT
     if research_type == "SCOPING_REVIEW":
         # Scoping reviews map the breadth of evidence descriptively/thematically —
         # they never compute p-values, effect sizes, or run inferential statistical

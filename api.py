@@ -52,6 +52,7 @@ SHORT_LABEL_BY_TYPE = {
     "SCOPING_REVIEW":    "PRISMA-ScR",
     "UMBRELLA_REVIEW":   "PRIOR",
     "RCT":               "SPIRIT",
+    "RCT_COMPLETED":     "CONSORT",
     "COHORT_STUDY":      "STROBE",
 }
 
@@ -696,9 +697,10 @@ async def _flow_diagram_png_bytes(req: PackagerRequest) -> bytes:
     if req.flow_diagram and any(v not in (None, "") for v in req.flow_diagram.values()):
         flow = flow_dict_from_numbers(
             req.flow_diagram,
-            is_rct=(req.research_type == 'RCT'),
+            is_rct=(req.research_type in ('RCT', 'RCT_COMPLETED')),
             is_cohort=(req.research_type == 'COHORT_STUDY'),
             checklist_name=CHECKLIST_NAME_BY_TYPE.get(req.research_type, "PRISMA 2020"),
+            completed=(req.research_type == 'RCT_COMPLETED'),
         )
     else:
         loop = asyncio.get_event_loop()

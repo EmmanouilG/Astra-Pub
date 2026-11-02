@@ -106,6 +106,32 @@ const AUTODETECT_RULES = {
     24: 'blinding',               // blinding
     27: 'statistical_methods',    // statistical methods
   },
+  // CONSORT 2025 (30 items) — COMPLETED randomised trial. Methods/registration
+  // items are backed by the design steps; the Results items (22-27) are backed
+  // by the dedicated results-entry step, where the researcher enters the actual
+  // flow/baseline/outcome/harms data (not invented). Title/abstract, funding,
+  // PPI, design, harms-definition, ancillary analyses, and Discussion stay manual.
+  RCT_COMPLETED: {
+    2:  'registration',            // trial registration
+    3:  'registration',            // protocol / SAP access
+    7:  'pico_objectives',         // objectives
+    11: 'eligibility',             // settings & locations
+    12: 'eligibility',             // eligibility criteria
+    13: 'interventions',           // interventions (as delivered)
+    14: 'outcomes',                // pre-specified outcomes
+    16: 'sample_size',             // sample size
+    17: 'randomisation',           // sequence generation / type
+    18: 'allocation_concealment',  // allocation concealment mechanism
+    19: 'allocation_concealment',  // who generated / enrolled / assigned
+    20: 'blinding',                // blinding
+    21: 'statistical_methods',     // statistical methods
+    24: 'interventions',           // fidelity / concomitant care (captured on interventions page)
+    22: 'results',                 // participant flow (actual)
+    23: 'results',                 // recruitment dates
+    25: 'results',                 // baseline data table
+    26: 'results',                 // outcomes & estimation
+    27: 'results',                 // harms
+  },
   // STROBE 2007 (22 items) — observational cohort
   COHORT_STUDY: {
     3:  'research_question',      // objectives / hypotheses

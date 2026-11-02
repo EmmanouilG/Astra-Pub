@@ -25,6 +25,7 @@ const RESEARCH_TYPES = [
   { key: '4', id: 'UMBRELLA_REVIEW',   label: 'Umbrella Review',    checklist: 'PRIOR 2022',          color: 'orange', prospero: true  },
   { key: '5', id: 'RCT',               label: 'RCT Protocol',       checklist: 'SPIRIT 2025',         color: 'green',  prospero: false },
   { key: '6', id: 'COHORT_STUDY',      label: 'Cohort Study',       checklist: 'STROBE 2007',         color: 'red',    prospero: false },
+  { key: '7', id: 'RCT_COMPLETED',     label: 'Completed RCT',      checklist: 'CONSORT 2025',        color: 'emerald', prospero: false },
 ]
 
 const colorMap = {
@@ -34,6 +35,7 @@ const colorMap = {
   orange: 'border-orange-500 bg-orange-950 text-orange-300',
   green:  'border-green-500 bg-green-950 text-green-300',
   red:    'border-red-500 bg-red-950 text-red-300',
+  emerald:'border-emerald-500 bg-emerald-950 text-emerald-300',
 }
 
 export default function RouterPage() {

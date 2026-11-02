@@ -821,6 +821,11 @@ def run_publication_packager(
         Dict with all package components as strings + metadata
         (JSON-serialisable — frontend handles download)
     """
+    # The fallback generators branch on playbook["research_id"]; a completed RCT
+    # (CONSORT) reuses the RCT trial content, so normalise the id for them while
+    # keeping the CONSORT checklist label (playbook["checklist"]) intact.
+    if playbook.get("research_id") == "RCT_COMPLETED":
+        playbook = {**playbook, "research_id": "RCT"}
     print(f"\n{'='*60}")
     print(f"ASTRA-PUB: PUBLICATION PACKAGER — Objective 7")
     print(f"{'='*60}")

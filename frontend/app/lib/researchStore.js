@@ -38,6 +38,7 @@ export const NO_REGISTRY_TYPES = [
 // WHO ICTRP, ISRCTN, EU-CTR, etc.) before enrolment begins.
 export const CLINICAL_TRIAL_REGISTRY_TYPES = [
   'RCT',
+  'RCT_COMPLETED',   // a completed trial was likewise registered in a trial registry
 ]
 
 // ── Domain types that shift PROSPERO → alternative registry ──
@@ -382,6 +383,44 @@ function _finalReviewReplacer(key, value) {
 }
 
 export function buildFinalReviewPrompt(research) {
+  if (research.researchTypeKey === 'RCT_COMPLETED') {
+    return `You are a strict RCT reporting methodology expert following CONSORT 2025 (the reporting standard for COMPLETED randomised trials).
+You are conducting a FINAL review of a complete randomised controlled trial report.
+
+Research Title: ${research.title}
+Review Type: ${research.researchTypeKey}
+Domain: ${research.domainKey}
+
+All step data:
+${JSON.stringify(research.data, _finalReviewReplacer, 2)}
+
+IMPORTANT CONTEXT: This trial HAS been conducted — the report presents ACTUAL
+results (participant flow with real numbers, baseline data, outcome results with
+effect estimates, and harms). CONSORT 2025 is the correct standard (SPIRIT 2025
+governs the protocol stage, not this completed report). Do NOT treat the flow as
+"planned"; it must reflect what actually happened. Treat "[not reported]" as a
+genuine reporting gap the authors must fill, never as something to invent.
+
+Your task:
+1. Check consistency across ALL steps — do they tell a coherent completed-trial story?
+2. Check the objectives (Step 1) match the eligibility (Step 3), interventions (Step 4), and the outcomes actually reported (Steps 5, 11).
+3. Check prospective trial registration is reported (registry, number, date) and where the protocol/SAP can be accessed (CONSORT 2025 Items 2-3).
+4. Check the participant flow (Steps 11/13) is internally consistent — randomised = allocated across arms; numbers analysed ≤ allocated − lost; losses and exclusions after randomisation are reported WITH REASONS — and that the "numbers analysed" match the outcome results.
+5. Check EACH primary and secondary outcome is reported per group WITH an effect estimate AND its precision (e.g. 95% CI) — flag any outcome missing an estimate or CI (CONSORT 2025 Item 26).
+6. Check the statistical analysis actually performed (Steps 10, 12) matches the pre-specified plan and the analysis population (ITT/per-protocol); distinguish pre-specified from post-hoc analyses.
+7. Check harms are reported for each group (CONSORT 2025 Item 27).
+8. Check a baseline characteristics table is present (Item 25) and recruitment/follow-up dates are reported (Item 23).
+9. Check for any contradictions between steps, and that no claim overstates what the results and their precision support.
+10. List any CONSORT 2025 (30-item) checklist items still not addressed.
+11. Check all limitations, potential bias, imprecision, and generalisability are disclosed.
+
+End with exactly one of:
+VERDICT: READY FOR SUBMISSION
+VERDICT: NOT YET READY
+
+If NOT YET READY, list exactly what must be fixed before submission.`
+  }
+
   if (research.researchTypeKey === 'RCT') {
     return `You are a strict RCT reporting methodology expert following SPIRIT 2025 (the protocol reporting standard).
 You are conducting a FINAL review of a complete RCT protocol pipeline.

@@ -76,12 +76,16 @@ export default function Packager() {
   const isScoping = researchTypeKey === 'SCOPING_REVIEW'
   const isCohort = researchTypeKey === 'COHORT_STUDY'
   const isMeta = researchTypeKey === 'META_ANALYSIS'
-  const checklistName = isUmbrella ? 'PRIOR 2022' : isScoping ? 'PRISMA-ScR 2018' : isRCT ? 'SPIRIT 2025' : isCohort ? 'STROBE 2007' : isMeta ? 'PRISMA 2020 + MOOSE' : 'PRISMA 2020'
+  // Completed RCT (CONSORT) shares the participant-flow shape with the RCT
+  // protocol (isRctAny) but uses the CONSORT checklist/labels.
+  const isRctCompleted = researchTypeKey === 'RCT_COMPLETED'
+  const isRctAny = isRCT || isRctCompleted
+  const checklistName = isUmbrella ? 'PRIOR 2022' : isScoping ? 'PRISMA-ScR 2018' : isRctCompleted ? 'CONSORT 2025' : isRCT ? 'SPIRIT 2025' : isCohort ? 'STROBE 2007' : isMeta ? 'PRISMA 2020 + MOOSE' : 'PRISMA 2020'
   // Flow diagram stays PRISMA for a Meta-Analysis, so the short label (used for
   // the flow-diagram heading/filename) remains 'PRISMA'; the checklist total
   // below is the combined PRISMA 27 + MOOSE 34 = 61.
-  const checklistShortLabel = isUmbrella ? 'PRIOR' : isScoping ? 'PRISMA-ScR' : isRCT ? 'SPIRIT' : isCohort ? 'STROBE' : 'PRISMA'
-  const checklistTotal = isRCT ? 34 : isScoping ? 22 : isCohort ? 22 : isMeta ? 61 : 27
+  const checklistShortLabel = isUmbrella ? 'PRIOR' : isScoping ? 'PRISMA-ScR' : isRctCompleted ? 'CONSORT' : isRCT ? 'SPIRIT' : isCohort ? 'STROBE' : 'PRISMA'
+  const checklistTotal = isRctCompleted ? 30 : isRCT ? 34 : isScoping ? 22 : isCohort ? 22 : isMeta ? 61 : 27
   const [coverLetter, setCoverLetter]     = useState('')
   const [targetJournal, setTargetJournal] = useState('')
   const [authorChecklist, setAuthorChecklist] = useState([])
@@ -105,6 +109,8 @@ export default function Packager() {
       const r = getResearch(id)
       if (r) {
         const rIsRCT = r.researchTypeKey === 'RCT'
+        // Completed RCT carries the SAME participant-flow (rctFlow) as the protocol.
+        const rIsRctAny = rIsRCT || r.researchTypeKey === 'RCT_COMPLETED'
         setIsRCT(rIsRCT)
         setResearchTypeKey(r.researchTypeKey || 'SYSTEMATIC_REVIEW')
         const total = getStepCount(r.researchTypeKey || 'SYSTEMATIC_REVIEW')
@@ -123,7 +129,7 @@ export default function Packager() {
             if (rep.targetJournal) setTargetJournal(rep.targetJournal)
             if (rep.prismaChecklistItems?.length) setAuthorChecklist(rep.prismaChecklistItems)
             if (rep.prismaChecklistFull?.length) setAuthorChecklistFull(rep.prismaChecklistFull)
-            if (rIsRCT) {
+            if (rIsRctAny) {
               if (rep.rctFlow) setRctFlowNumbers(prev => ({ ...prev, ...rep.rctFlow }))
             } else if (r.researchTypeKey === 'COHORT_STUDY') {
               if (rep.cohortFlow) setCohortFlowNumbers(prev => ({ ...prev, ...rep.cohortFlow }))
@@ -173,6 +179,10 @@ export default function Packager() {
   const runPackager = async (summary, rIsRCT = false, rIsCohort = false) => {
     setLoading(true)
     setIsRCT(rIsRCT)
+    // A completed RCT carries the SAME participant-flow as the protocol, but must
+    // NOT set isRCT (that would mislabel it SPIRIT); gate flow carry-over on this.
+    const _rtk = (() => { const i = sessionStorage.getItem('active_research_id'); return i ? (getResearch(i)?.researchTypeKey) : null })()
+    const rIsRctAny = rIsRCT || _rtk === 'RCT_COMPLETED'
     try {
       const screening   = sessionStorage.getItem('screening')
       const synthesizer = sessionStorage.getItem('synthesizer')
@@ -210,7 +220,7 @@ export default function Packager() {
         // so the real count never carries forward into review/packaging.
         if (rep.prismaChecklistItems?.length) setAuthorChecklist(rep.prismaChecklistItems)
         if (rep.prismaChecklistFull?.length) setAuthorChecklistFull(rep.prismaChecklistFull)
-        if (rIsRCT) {
+        if (rIsRctAny) {
           if (rep.rctFlow) setRctFlowNumbers(prev => ({ ...prev, ...rep.rctFlow }))
         } else if (rIsCohort) {
           if (rep.cohortFlow) setCohortFlowNumbers(prev => ({ ...prev, ...rep.cohortFlow }))
@@ -242,7 +252,7 @@ export default function Packager() {
         setSections(rep.sections || {})
         setCoverLetter(rep.coverLetter || '')
         setTargetJournal(rep.targetJournal || '')
-        if (rIsRCT) {
+        if (rIsRctAny) {
           if (rep.rctFlow) setRctFlowNumbers(prev => ({ ...prev, ...rep.rctFlow }))
         } else if (rIsCohort) {
           if (rep.cohortFlow) setCohortFlowNumbers(prev => ({ ...prev, ...rep.cohortFlow }))
@@ -332,7 +342,7 @@ export default function Packager() {
       // says to render (RCT participant-flow for RCT, PRISMA otherwise) — buildCurrentData()
       // keeps flow_diagram/rct_flow_diagram as fixed-meaning cache keys, so
       // override just for this request.
-      const payload = { ...buildCurrentData(), flow_diagram: isRCT ? rctFlowNumbers : isCohort ? cohortFlowNumbers : flowNumbers }
+      const payload = { ...buildCurrentData(), flow_diagram: isRctAny ? rctFlowNumbers : isCohort ? cohortFlowNumbers : flowNumbers }
       const res = await fetch(`${API_BASE}/packager/${endpoint}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const blob = await res.blob(); const url = URL.createObjectURL(blob)
@@ -344,7 +354,40 @@ export default function Packager() {
     setReviewing(true); saveEdits()
     const id = sessionStorage.getItem('active_research_id'); const r = id ? getResearch(id) : null
     const sectionKeys = Object.keys(sections)
-    const prompt = isRCT ? `You are a strict RCT reporting methodology expert following SPIRIT 2025 (the protocol reporting standard).
+    const prompt = isRctCompleted ? `You are a strict RCT reporting methodology expert following CONSORT 2025 (the reporting standard for COMPLETED randomised trials).
+Reviewing Step ${lastStepNumber} (Publication Packager) — assembling the final submission package for a COMPLETED trial.
+
+Research Title: ${r?.title || 'Unknown'}
+Target Journal: ${targetJournal || 'Not specified'}
+Manuscript sections (${sectionKeys.length}) — FULL CONTENT so you can verify what is actually written; treat "[PLACEHOLDER]" as addressed-but-pending:${sectionKeys.map(k => `\n----- ${k} -----\n${((sections[k]||'').trim().length > 40000 ? (sections[k]||'').trim().slice(0,40000) + ' …[truncated for review only; the full section is complete in the package]' : (sections[k]||'').trim()) || '(empty)'}`).join('')}
+
+IMPORTANT CONTEXT: This trial HAS been conducted — the numbers below are the ACTUAL
+participant flow and the manuscript reports real results. CONSORT 2025 is the correct
+standard (not SPIRIT, which is for protocols). Treat "[not reported]" as a real gap.
+
+Actual participant flow:
+- Assessed for eligibility: ${rctFlowNumbers.assessedEligibility}
+- Excluded before randomisation: ${rctFlowNumbers.excludedPreRandomisation}
+- Randomised: ${rctFlowNumbers.randomised}
+- Allocated — intervention arm: ${rctFlowNumbers.allocatedIntervention}
+- Allocated — comparator arm: ${rctFlowNumbers.allocatedComparator}
+- Lost to follow-up — intervention arm: ${rctFlowNumbers.lostFollowUpIntervention}
+- Lost to follow-up — comparator arm: ${rctFlowNumbers.lostFollowUpComparator}
+- Analysed — intervention arm: ${rctFlowNumbers.analysedIntervention}
+- Analysed — comparator arm: ${rctFlowNumbers.analysedComparator}
+
+NOTE: a publication-quality CONSORT participant-flow FIGURE (.png) is generated from these numbers and IS included in the submission package. Assess whether the NUMBERS are complete, arithmetically consistent, and reconcile with the numbers analysed; do NOT report the figure itself as missing.
+
+Cover Letter: ${coverLetter}
+Funding statement: ${r?.data?.reporting?.fundingStatement || 'Not provided'}
+Author Checklist Items: ${authorChecklist.length} (CONSORT 2025 requires 30)
+User Edits: ${userEdits.length}
+
+Review: Are all required manuscript sections present? Is the participant flow arithmetically consistent and reconciling with the numbers analysed? Does every outcome report an effect estimate with its precision (95% CI)? Are harms and a baseline table present? Is the checklist sufficient (CONSORT 2025 — 30 items)? Any issues that would cause desk rejection at a Q1 clinical journal (e.g. BMJ, Lancet, JAMA)?
+
+End with exactly one of:
+VERDICT: APPROVED
+VERDICT: NEEDS WORK` : isRCT ? `You are a strict RCT reporting methodology expert following SPIRIT 2025 (the protocol reporting standard).
 Reviewing Step ${lastStepNumber} (Publication Packager) — assembling the final submission package for an RCT PROTOCOL.
 
 Research Title: ${r?.title || 'Unknown'}
@@ -444,7 +487,7 @@ VERDICT: NEEDS WORK`
     try {
       const res = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) })
       const data = await res.json()
-      const result = { stepNumber: lastStepNumber, stepLabel: isRCT ? 'Publication Packager (SPIRIT 2025)' : isUmbrella ? 'Publication Packager (PRIOR)' : isScoping ? 'Publication Packager (PRISMA-ScR)' : isCohort ? 'Publication Packager (STROBE)' : 'Publication Packager', verdict: data.verdict, feedback: data.feedback, userEdits: userEdits.length, timestamp: Date.now() }
+      const result = { stepNumber: lastStepNumber, stepLabel: isRctCompleted ? 'Publication Packager (CONSORT 2025)' : isRCT ? 'Publication Packager (SPIRIT 2025)' : isUmbrella ? 'Publication Packager (PRIOR)' : isScoping ? 'Publication Packager (PRISMA-ScR)' : isCohort ? 'Publication Packager (STROBE)' : 'Publication Packager', verdict: data.verdict, feedback: data.feedback, userEdits: userEdits.length, timestamp: Date.now() }
       setReviewResult(result); if (id) saveStepReview(id, lastStepNumber, result)
     } catch { setReviewResult({ verdict: 'ERROR', feedback: 'Could not connect to API.', timestamp: Date.now() }) }
     setReviewing(false)
@@ -472,7 +515,7 @@ VERDICT: NEEDS WORK`
 
         {staleWarning && <div className="bg-yellow-950/40 border border-yellow-700 rounded-2xl px-5 py-4 flex items-start justify-between gap-4"><p className="text-yellow-300 text-xs leading-relaxed">⚠ {STEP_LABELS[staleWarning.source] || staleWarning.source} was edited after this step was completed — review this step to confirm it's still consistent.</p><button onClick={dismissStaleWarning} className="text-yellow-500 hover:text-yellow-300 text-xs font-medium shrink-0">Dismiss</button></div>}
         {userEdits.length > 0 && <div className="bg-blue-950 border border-blue-800 rounded-xl px-4 py-3 flex items-center justify-between"><p className="text-blue-300 text-xs">✎ {userEdits.length} edit{userEdits.length > 1 ? 's' : ''} recorded</p><button onClick={saveEdits} className="text-blue-400 hover:text-blue-200 text-xs underline transition">Save edits</button></div>}
-        {isRCT
+        {isRctAny
           ? rctFlowNumbers.randomised > 0 && !rctFlowConsistent() && <div className="bg-red-950 border border-red-800 rounded-2xl px-5 py-4"><p className="text-red-400 font-medium text-sm mb-1">⚠ Flow Diagram Numbers Inconsistent</p><p className="text-gray-400 text-xs">Check the Flow Diagram tab — numbers must be mathematically consistent.</p></div>
           : isCohort
           ? (cohortFlowNumbers.enrolledExposed + cohortFlowNumbers.enrolledUnexposed) > 0 && !cohortFlowConsistent() && <div className="bg-red-950 border border-red-800 rounded-2xl px-5 py-4"><p className="text-red-400 font-medium text-sm mb-1">⚠ Flow Diagram Numbers Inconsistent</p><p className="text-gray-400 text-xs">Check the Flow Diagram tab — numbers must be mathematically consistent.</p></div>
@@ -495,7 +538,7 @@ VERDICT: NEEDS WORK`
           </div>
         )}
 
-        {activeTab === 'flow diagram' && isRCT && (
+        {activeTab === 'flow diagram' && isRctAny && (
           <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-5">
             <div><h2 className="text-sm font-medium text-white mb-1">Planned Participant Flow Diagram</h2><p className="text-gray-500 text-xs">Planned/target numbers, carried from Step 11 — the trial hasn't been conducted yet. Must be mathematically consistent.</p></div>
             <div className="space-y-3 border-b border-gray-800 pb-4">

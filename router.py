@@ -270,6 +270,45 @@ RESEARCH_TYPES = {
                 "Write manuscript following STROBE 2007 checklist"
             ]
         }
+    },
+    "7": {
+        "id":        "RCT_COMPLETED",
+        "label":     "Completed Randomized Controlled Trial (CONSORT)",
+        "checklist": "CONSORT 2025",
+        "playbook": {
+            "checklist": "CONSORT 2025",
+            "sections": [
+                "Title",
+                "Abstract",
+                "Open Science — Registration, Protocol, Data Sharing, Funding & COI",
+                "Introduction — Background & Objectives",
+                "Methods — Trial Design",
+                "Methods — Participants & Settings",
+                "Methods — Interventions (as delivered)",
+                "Methods — Outcomes",
+                "Methods — Harms Definition",
+                "Methods — Sample Size",
+                "Methods — Randomisation & Blinding",
+                "Methods — Statistical Methods",
+                "Results — Participant Flow (CONSORT flow diagram)",
+                "Results — Recruitment",
+                "Results — Baseline Data",
+                "Results — Outcomes & Estimation",
+                "Results — Harms",
+                "Discussion — Interpretation, Limitations, Generalisability"
+            ],
+            "steps": [
+                "Confirm the trial was prospectively registered (registry, number, date)",
+                "State where the protocol and statistical analysis plan can be accessed",
+                "Report the actual participant flow per arm (randomised, treated, analysed; losses and exclusions with reasons)",
+                "Report recruitment and follow-up dates, and why the trial ended",
+                "Present a baseline characteristics table for each group",
+                "Report each outcome per group with effect estimate and 95% confidence interval",
+                "Report all important harms in each group",
+                "Interpret results balancing benefits and harms; state limitations and generalisability",
+                "Write manuscript following the CONSORT 2025 (30-item) checklist"
+            ]
+        }
     }
 }
 
