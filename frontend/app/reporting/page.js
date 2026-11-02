@@ -11,6 +11,7 @@ import {
   clearStale,
 } from '../lib/researchStore'
 import { STEP_LABELS } from '../lib/stepDependencies'
+import { autoDetectChecklistItems } from '../lib/checklistAutodetect'
 import { API_BASE } from '../lib/apiBase'
 
 // Which step numbers this page (/reporting) covers, per research type.
@@ -469,6 +470,9 @@ export default function ReportingPage() {
 
   // Reporting checklist (PRISMA for reviews, SPIRIT 2025 for the RCT protocol)
   const [checkedItems, setCheckedItems] = useState({})
+  // Items Astra pre-checked from completed upstream steps (for the "Astra-detected"
+  // chip + banner). Informational only — the researcher still owns every box.
+  const [autoDetected, setAutoDetected] = useState({})
 
   // Other fields
   const [targetJournal, setTargetJournal]   = useState('')
@@ -504,6 +508,12 @@ export default function ReportingPage() {
     const r = getResearch(id)
     if (!r) { router.push('/'); return }
     setResearch(r)
+    // Pre-check checklist items that completed upstream steps already back
+    // (Methods/process/objectives/registration). Default-seed here; the saved
+    // branch below overrides it for a researcher who has their own checklist state.
+    const auto = autoDetectChecklistItems(r.researchTypeKey, r)
+    setAutoDetected(auto)
+    setCheckedItems(auto)
     setTotalSteps(getStepCount(r.researchTypeKey || 'SYSTEMATIC_REVIEW'))
     const reportSteps = getReportingStepNumbers(r.researchTypeKey)
     setReportingStepNumbers(reportSteps)
@@ -518,7 +528,12 @@ export default function ReportingPage() {
       setRctFlow(d.rctFlow || rctFlow)
       setCohortFlow(d.cohortFlow || cohortFlow)
       setSections(d.sections || {})
-      setCheckedItems(d.checkedItems || {})
+      // Seed from auto-detected items ONCE: only if the researcher has no saved
+      // checks yet AND we have not already seeded. A returning researcher's own
+      // checks/unchecks are kept exactly — auto-detect never re-clobbers them.
+      const saved = d.checkedItems || {}
+      const hasChecks = Object.values(saved).some(Boolean)
+      setCheckedItems(hasChecks || d.checklistSeeded ? saved : { ...saved, ...auto })
       setTargetJournal(d.targetJournal || '')
       setCoverLetter(d.coverLetter || '')
       setFundingStatement(d.fundingStatement || 'This research received no specific grant from any funding agency.')
@@ -752,6 +767,9 @@ ${JSON.stringify(grounding, _draftReplacer, 2)}`
       cohortFlow,
       sections,
       checkedItems,
+      // Marks that the auto-detect seed has been applied once, so re-opening the
+      // page never re-adds pre-checks the researcher may have deliberately removed.
+      checklistSeeded: true,
       targetJournal,
       coverLetter,
       fundingStatement,
@@ -1310,6 +1328,16 @@ VERDICT: NEEDS WORK`
               </span>
             </div>
 
+            {Object.keys(autoDetected).length > 0 && (
+              <div className="bg-blue-950/40 border border-blue-800 rounded-xl px-4 py-3">
+                <p className="text-blue-300 text-xs leading-relaxed">
+                  ✨ Astra pre-checked {Object.keys(autoDetected).length} item{Object.keys(autoDetected).length > 1 ? 's' : ''} it
+                  can verify from your completed earlier steps (marked <span className="font-medium">Astra-detected</span>).
+                  Review and confirm — you can check or uncheck any item.
+                </p>
+              </div>
+            )}
+
             {Object.entries(groupedChecklist).map(([section, items]) => (
               <div key={section} className="bg-gray-900 border border-gray-800 rounded-2xl p-5 space-y-3">
                 <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">{section}</p>
@@ -1328,6 +1356,9 @@ VERDICT: NEEDS WORK`
                       <span className="text-gray-600 text-xs mr-2">#{item.item}</span>
                       {item.optional && !checkedItems[item.item] && (
                         <span className="text-[10px] font-medium text-blue-300 bg-blue-950/40 border border-blue-900 rounded px-1.5 py-0.5 mr-2 align-middle">Optional · N/A</span>
+                      )}
+                      {autoDetected[item.item] && (
+                        <span className="text-[10px] font-medium text-emerald-300 bg-emerald-950/40 border border-emerald-800 rounded px-1.5 py-0.5 mr-2 align-middle">Astra-detected</span>
                       )}
                       <span className={`text-xs leading-relaxed ${checkedItems[item.item] ? 'text-green-200' : item.optional ? 'text-gray-400' : 'text-gray-300'}`}>
                         {item.label}
