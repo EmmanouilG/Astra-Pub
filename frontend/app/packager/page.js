@@ -86,6 +86,21 @@ export default function Packager() {
   // below is the combined PRISMA 27 + MOOSE 34 = 61.
   const checklistShortLabel = isUmbrella ? 'PRIOR' : isScoping ? 'PRISMA-ScR' : isRctCompleted ? 'CONSORT' : isRCT ? 'SPIRIT' : isCohort ? 'STROBE' : 'PRISMA'
   const checklistTotal = isRctCompleted ? 30 : isRCT ? 34 : isScoping ? 22 : isCohort ? 22 : isMeta ? 61 : 27
+  // Participant-flow labels: the RCT protocol (SPIRIT) reports PLANNED/target
+  // numbers; a completed trial (CONSORT) reports the ACTUAL numbers. The non-
+  // completed branch is identical to the previous hardcoded labels, so the
+  // SPIRIT protocol packager is unchanged; only RCT_COMPLETED reads as "actual".
+  const rl = isRctCompleted ? {
+    assessed: 'Assessed for eligibility', excluded: 'Excluded before randomisation', randomised: 'Randomised',
+    allocI: 'Allocated — intervention arm', allocC: 'Allocated — comparator arm',
+    lostI: 'Lost to follow-up — intervention arm', lostC: 'Lost to follow-up — comparator arm',
+    analI: 'Analysed — intervention arm', analC: 'Analysed — comparator arm',
+  } : {
+    assessed: 'Planned to be assessed for eligibility', excluded: 'Planned exclusions before randomisation', randomised: 'Planned to be randomised',
+    allocI: 'Planned allocation — intervention arm', allocC: 'Planned allocation — comparator arm',
+    lostI: 'Anticipated loss to follow-up — intervention arm', lostC: 'Anticipated loss to follow-up — comparator arm',
+    analI: 'Planned to be analysed — intervention arm', analC: 'Planned to be analysed — comparator arm',
+  }
   const [coverLetter, setCoverLetter]     = useState('')
   const [targetJournal, setTargetJournal] = useState('')
   const [authorChecklist, setAuthorChecklist] = useState([])
@@ -540,33 +555,33 @@ VERDICT: NEEDS WORK`
 
         {activeTab === 'flow diagram' && isRctAny && (
           <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-5">
-            <div><h2 className="text-sm font-medium text-white mb-1">Planned Participant Flow Diagram</h2><p className="text-gray-500 text-xs">Planned/target numbers, carried from Step 11 — the trial hasn't been conducted yet. Must be mathematically consistent.</p></div>
+            <div><h2 className="text-sm font-medium text-white mb-1">{isRctCompleted ? 'CONSORT Participant Flow Diagram' : 'Planned Participant Flow Diagram'}</h2><p className="text-gray-500 text-xs">{isRctCompleted ? 'Actual participant numbers, carried from Step 11. Must be mathematically consistent and reconcile with the numbers analysed.' : 'Planned/target numbers, carried from Step 11 — the trial hasn\'t been conducted yet. Must be mathematically consistent.'}</p></div>
             <div className="space-y-3 border-b border-gray-800 pb-4">
               <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Enrollment</p>
-              <FlowNumber label="Planned to be assessed for eligibility" value={rctFlowNumbers.assessedEligibility} onChange={v => updateRctFlowNumber('assessedEligibility', v)} />
-              <FlowNumber label="Planned exclusions before randomisation" value={rctFlowNumbers.excludedPreRandomisation} onChange={v => updateRctFlowNumber('excludedPreRandomisation', v)} />
+              <FlowNumber label={rl.assessed} value={rctFlowNumbers.assessedEligibility} onChange={v => updateRctFlowNumber('assessedEligibility', v)} />
+              <FlowNumber label={rl.excluded} value={rctFlowNumbers.excludedPreRandomisation} onChange={v => updateRctFlowNumber('excludedPreRandomisation', v)} />
             </div>
             <div className="space-y-3 border-b border-gray-800 pb-4">
               <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Randomisation</p>
-              <FlowNumber label="Planned to be randomised" value={rctFlowNumbers.randomised} onChange={v => updateRctFlowNumber('randomised', v)} hint={`Should equal ${rctFlowNumbers.assessedEligibility - rctFlowNumbers.excludedPreRandomisation}`} />
+              <FlowNumber label={rl.randomised} value={rctFlowNumbers.randomised} onChange={v => updateRctFlowNumber('randomised', v)} hint={`Should equal ${rctFlowNumbers.assessedEligibility - rctFlowNumbers.excludedPreRandomisation}`} />
             </div>
             <div className="space-y-3 border-b border-gray-800 pb-4">
               <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Allocation</p>
-              <FlowNumber label="Planned allocation — intervention arm" value={rctFlowNumbers.allocatedIntervention} onChange={v => updateRctFlowNumber('allocatedIntervention', v)} />
-              <FlowNumber label="Planned allocation — comparator arm" value={rctFlowNumbers.allocatedComparator} onChange={v => updateRctFlowNumber('allocatedComparator', v)} hint={`Both arms should sum to ${rctFlowNumbers.randomised}`} />
+              <FlowNumber label={rl.allocI} value={rctFlowNumbers.allocatedIntervention} onChange={v => updateRctFlowNumber('allocatedIntervention', v)} />
+              <FlowNumber label={rl.allocC} value={rctFlowNumbers.allocatedComparator} onChange={v => updateRctFlowNumber('allocatedComparator', v)} hint={`Both arms should sum to ${rctFlowNumbers.randomised}`} />
             </div>
             <div className="space-y-3 border-b border-gray-800 pb-4">
               <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Follow-Up</p>
-              <FlowNumber label="Anticipated loss to follow-up — intervention arm" value={rctFlowNumbers.lostFollowUpIntervention} onChange={v => updateRctFlowNumber('lostFollowUpIntervention', v)} />
-              <FlowNumber label="Anticipated loss to follow-up — comparator arm" value={rctFlowNumbers.lostFollowUpComparator} onChange={v => updateRctFlowNumber('lostFollowUpComparator', v)} />
+              <FlowNumber label={rl.lostI} value={rctFlowNumbers.lostFollowUpIntervention} onChange={v => updateRctFlowNumber('lostFollowUpIntervention', v)} />
+              <FlowNumber label={rl.lostC} value={rctFlowNumbers.lostFollowUpComparator} onChange={v => updateRctFlowNumber('lostFollowUpComparator', v)} />
             </div>
             <div className="space-y-3">
               <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Analysis</p>
-              <FlowNumber label="Planned to be analysed — intervention arm" value={rctFlowNumbers.analysedIntervention} onChange={v => updateRctFlowNumber('analysedIntervention', v)} hint={`Should be ≤ ${rctFlowNumbers.allocatedIntervention - rctFlowNumbers.lostFollowUpIntervention}`} />
-              <FlowNumber label="Planned to be analysed — comparator arm" value={rctFlowNumbers.analysedComparator} onChange={v => updateRctFlowNumber('analysedComparator', v)} hint={`Should be ≤ ${rctFlowNumbers.allocatedComparator - rctFlowNumbers.lostFollowUpComparator}`} />
+              <FlowNumber label={rl.analI} value={rctFlowNumbers.analysedIntervention} onChange={v => updateRctFlowNumber('analysedIntervention', v)} hint={`Should be ≤ ${rctFlowNumbers.allocatedIntervention - rctFlowNumbers.lostFollowUpIntervention}`} />
+              <FlowNumber label={rl.analC} value={rctFlowNumbers.analysedComparator} onChange={v => updateRctFlowNumber('analysedComparator', v)} hint={`Should be ≤ ${rctFlowNumbers.allocatedComparator - rctFlowNumbers.lostFollowUpComparator}`} />
             </div>
             <div className={`rounded-xl px-4 py-3 text-xs ${rctFlowConsistent() && rctFlowNumbers.randomised > 0 ? 'bg-green-950 border border-green-800 text-green-300' : rctFlowNumbers.randomised === 0 ? 'bg-gray-800 border border-gray-700 text-gray-500' : 'bg-red-950 border border-red-800 text-red-300'}`}>
-              {rctFlowNumbers.randomised === 0 ? 'Enter your planned flow diagram numbers above.' : rctFlowConsistent() ? '✓ Planned flow diagram numbers are mathematically consistent.' : '✕ Numbers are inconsistent — check each stage.'}
+              {rctFlowNumbers.randomised === 0 ? (isRctCompleted ? 'Enter the actual flow diagram numbers above.' : 'Enter your planned flow diagram numbers above.') : rctFlowConsistent() ? (isRctCompleted ? '✓ Participant flow numbers are mathematically consistent.' : '✓ Planned flow diagram numbers are mathematically consistent.') : '✕ Numbers are inconsistent — check each stage.'}
             </div>
           </div>
         )}
