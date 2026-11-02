@@ -688,6 +688,11 @@ ABSOLUTE RULES (violating any of these makes the output unusable):
 - Keep all claims consistent with the certainty/GRADE rating in the DATA; do not overstate.
 - Output the section text ONLY — no heading like "${sectionLabel}:", no preamble ("Here is…"), no markdown headers, no commentary.
 
+STYLE — write for a journal, not an internal report:
+- Write formal, publishable scientific prose. NEVER mention the research workflow, software, or the data object itself: do not use "the data" / "the DATA" / "pipeline data" / "from the data", "value statement", "seed papers", "execution record" / "pilot execution record", "access status" (e.g. "access status: requested"), "source: abstract", "risk-of-bias data: none", or any field name from the DATA JSON. Refer to the body of evidence as "the included studies", "the identified literature", or "the evidence".
+- Use the ${guideline} standard's own terminology consistently.${isScoping ? ' This is a SCOPING review: use "charting" and "sources of evidence" (never "data extraction", "data were extracted", or "the extraction"); DESCRIBE and MAP the evidence only — do NOT state or imply that the intervention is effective, feasible, beneficial, or promising, because a scoping review performs no critical appraisal and no synthesis of effects.' : ''}
+- Follow every background or epidemiological claim (disease burden, prevalence, mechanism of action) with [CITATION NEEDED] unless a supporting source is present in the DATA; never present an uncited statistic as an established fact.
+
 SECTION TO WRITE: ${sectionLabel}
 WHAT IT SHOULD CONTAIN: ${(isRCT ? RCT_SECTION_GUIDE : isCohort ? COHORT_SECTION_GUIDE : SECTION_DRAFT_GUIDE)[sectionKey] || SECTION_DRAFT_GUIDE[sectionKey] || 'Write this section grounded strictly in the data.'}
 
