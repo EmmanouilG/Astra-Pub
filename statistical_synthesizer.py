@@ -545,6 +545,13 @@ table(data$country_setting)
 
 # ── Country mapping ──
 data %>% count(country_setting, sort = TRUE)
+
+# ── Reproducibility: analysis software + package versions ──
+# Scoping reviews report HOW charted data were handled/summarised (PRISMA-ScR
+# Item 13) and, per PRISMA 2020 / data-availability best practice, where/how the
+# analysis is reproducible. Paste this output into the manuscript to state the
+# exact software and package versions used.
+sessionInfo()
 """
 
     elif research_type == "UMBRELLA_REVIEW":
