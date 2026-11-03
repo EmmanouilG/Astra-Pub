@@ -192,6 +192,7 @@ export default function PicoPage() {
       const isUmbrella = typeKey === 'UMBRELLA_REVIEW'
       const isScoping = typeKey === 'SCOPING_REVIEW'
       const isCohort  = typeKey === 'COHORT_STUDY'
+      const isMeta    = typeKey === 'META_ANALYSIS'
       const prompt = isCohort ? `You are a STROBE 2007 observational cohort study methodology expert.
 Based on the following research information, draft the core study design elements for this COHORT STUDY
 protocol using a PECO framework (Population, Exposure, Comparison, Outcome) — the exposure-based analogue
@@ -282,8 +283,8 @@ QUESTION: [One clear, broad research question appropriate for mapping/scoping li
 VALUE: [2-3 sentences on what gap this scoping review fills by mapping the existing literature, and who benefits (e.g. researchers designing future primary studies or systematic reviews)]
 
 Be broad and exploratory rather than narrow and testable. Do NOT draft a comparator or an outcome — those
-belong to PICO-based reviews, not PCC-based scoping reviews.` : `You are a systematic review methodology expert.
-Based on the following research information, draft a PICO framework for a systematic review.
+belong to PICO-based reviews, not PCC-based scoping reviews.` : `You are a ${isMeta ? 'meta-analysis methodology expert following PRISMA 2020 and MOOSE' : 'systematic review methodology expert'}.
+Based on the following research information, draft a PICO framework for ${isMeta ? 'a meta-analysis (a systematic review with quantitative pooling of effect sizes)' : 'a systematic review'}.
 
 Research Title: ${s.title || 'Unknown'}
 Research Goal: ${s.goal || 'Unknown'}
@@ -357,6 +358,7 @@ Be specific and operationalizable. Each element should be clear enough that a re
       const isUmbrella = researchTypeKey === 'UMBRELLA_REVIEW'
       const isScoping = researchTypeKey === 'SCOPING_REVIEW'
       const isCohort  = researchTypeKey === 'COHORT_STUDY'
+      const isMeta    = researchTypeKey === 'META_ANALYSIS'
       const prompt = isCohort ? `You are a strict STROBE 2007 observational cohort study methodology expert.
 Verify this PECO / cohort study design framework. This defines the researcher's OWN observational study
 (participant eligibility, exposure definition, comparison/reference group, outcome ascertainment) — it is
@@ -478,8 +480,8 @@ For each issue found, state exactly what needs to be changed and why.
 
 End with exactly one of:
 VERDICT: APPROVED
-VERDICT: NEEDS WORK` : `You are a strict systematic review methodology expert following PRISMA 2020.
-Verify this PICO framework for a systematic review.
+VERDICT: NEEDS WORK` : `You are a strict ${isMeta ? 'meta-analysis methodology expert following PRISMA 2020 and MOOSE' : 'systematic review methodology expert following PRISMA 2020'}.
+Verify this PICO framework for ${isMeta ? 'a meta-analysis (a systematic review with quantitative pooling of effect sizes)' : 'a systematic review'}.
 
 Research Title: ${s.title || 'Unknown'}
 
@@ -551,6 +553,8 @@ VERDICT: NEEDS WORK`
         ? 'Claude found no methodological issues. Your PCC framework meets PRISMA-ScR 2018 standards. You may complete the step or continue refining.'
         : researchTypeKey === 'COHORT_STUDY'
         ? 'Claude found no methodological issues. Your PECO framework meets STROBE 2007 standards. You may complete the step or continue refining.'
+        : researchTypeKey === 'META_ANALYSIS'
+        ? 'Claude found no methodological issues. Your PICO meets PRISMA 2020 + MOOSE standards. You may complete the step or continue refining.'
         : 'Claude found no methodological issues. Your PICO meets PRISMA 2020 standards. You may complete the step or continue refining.',
     },
     'NEEDS WORK': {
@@ -710,7 +714,7 @@ VERDICT: NEEDS WORK`
             </p>
           ) : (
             <p className="text-gray-400 text-sm">
-              PICO is the foundation of your systematic review — it defines your research question and
+              PICO is the foundation of your {researchTypeKey === 'META_ANALYSIS' ? 'meta-analysis' : 'systematic review'} — it defines your research question and
               determines which studies you include or exclude. Claude has drafted a PICO from your title,
               keywords, and audit. Edit any field. You can optionally request review and
               complete the step whenever you judge it ready.

@@ -273,7 +273,17 @@ export default function FinalReviewPage() {
         <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-3">
           <h2 className="text-sm font-medium text-white">What Claude checks in this review</h2>
           <div className="space-y-2">
-            {(isRCT ? [
+            {(isRctCompleted ? [
+              'Consistency across all steps — does the completed-trial report tell a coherent story?',
+              'PICO/trial objectives match the eligibility, interventions, and outcomes reported',
+              'Participant flow is internally consistent and reconciles with the numbers analysed',
+              'Each outcome is reported per group with an effect estimate and its precision (95% CI)',
+              'Harms are reported for each group; the analysis matches the pre-specified plan',
+              'No contradictions between steps',
+              `All ${typeMeta?.checklist} reporting items addressed`,
+              'All limitations, potential bias, and generalisability disclosed',
+              'Report is ready for submission to a Q1 journal',
+            ] : isRCT ? [
               'Consistency across all steps — does the protocol tell a coherent story?',
               'PICO/trial objectives match the eligibility criteria, interventions, and outcomes',
               'Sample size calculation is consistent with the planned participant flow diagram',
@@ -283,9 +293,19 @@ export default function FinalReviewPage() {
               `All ${typeMeta?.checklist} reporting items addressed`,
               'All limitations properly disclosed',
               'Protocol is ready for submission to a Q1 journal',
+            ] : isCohort ? [
+              'Consistency across all steps — does the cohort study tell a coherent story?',
+              'PECO (exposure and outcome) matches the study design, participants, and follow-up',
+              'Confounders are identified with a stated control method; residual confounding acknowledged',
+              'Statistical methods are appropriate for cohort data (e.g. Cox, logistic, Poisson)',
+              'Selection, information, and confounding bias are assessed',
+              'No contradictions between steps',
+              `All ${typeMeta?.checklist} reporting items addressed`,
+              'All limitations properly disclosed',
+              'Study is ready for submission to a Q1 journal',
             ] : [
               'Consistency across all steps — does the research tell a coherent story?',
-              'PICO matches the search keywords and screening criteria',
+              isScoping ? 'PCC matches the search terms and charting criteria' : 'PICO matches the search keywords and screening criteria',
               'Synthesis method is appropriate for the research question',
               `${checklistShortLabel} flow diagram counts are consistent with screening steps`,
               'No contradictions between steps',

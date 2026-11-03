@@ -124,6 +124,7 @@ export default function Synthesizer() {
   const router = useRouter()
   const hasRun = useRef(false)
   const [isCohortView, setIsCohortView] = useState(false)
+  const [isRctCompletedView, setIsRctCompletedView] = useState(false)
 
   useEffect(() => {
     if (hasRun.current) return
@@ -132,6 +133,7 @@ export default function Synthesizer() {
     if (id) {
       const r = getResearch(id)
       if (r) setIsCohortView(r.researchTypeKey === 'COHORT_STUDY')
+      if (r) setIsRctCompletedView(r.researchTypeKey === 'RCT_COMPLETED')
       if (r) setTotalSteps(getStepCount(r.researchTypeKey || 'SYSTEMATIC_REVIEW'))
       if (r) setSynthStepNumbers(getSynthesizerStepNumbers(r.researchTypeKey))
       if (r?.data?.synthesizer) {
@@ -371,7 +373,7 @@ VERDICT: NEEDS WORK`
 
         <div className="bg-blue-950 border border-blue-800 rounded-2xl px-5 py-4">
           <p className="text-blue-300 text-sm font-medium mb-1">⚠ Pre-Registration Principle</p>
-          <p className="text-gray-400 text-xs leading-relaxed">Your analysis plan must be decided <span className="text-white font-medium">before</span> {isCohortView ? 'any results are seen' : 'screening results are seen'}. Changing the primary method after seeing results is outcome switching and must be disclosed.</p>
+          <p className="text-gray-400 text-xs leading-relaxed">Your analysis plan must be decided <span className="text-white font-medium">before</span> {(isCohortView || isRctCompletedView) ? 'any results are seen' : 'screening results are seen'}. Changing the primary method after seeing results is outcome switching and must be disclosed.</p>
         </div>
 
         {userEdits.length > 0 && (
@@ -432,7 +434,7 @@ VERDICT: NEEDS WORK`
               { key: 'testsReviewed',   label: 'I have reviewed the key statistical tests and understand what each one measures' },
               { key: 'codeReviewed',    label: 'I have reviewed the R code template and it reflects my chosen analysis method' },
               { key: 'matchesProtocol', label: 'This analysis plan is consistent with the methodology committed to in my playbook protocol' },
-              { key: 'preRegistered',   label: isCohortView ? 'I confirm this analysis plan was decided before seeing any results' : 'I confirm this analysis plan was decided before seeing screening results' },
+              { key: 'preRegistered',   label: (isCohortView || isRctCompletedView) ? 'I confirm this analysis plan was decided before seeing any results' : 'I confirm this analysis plan was decided before seeing screening results' },
             ].map(item => (
               <div key={item.key} onClick={() => toggleCheck(item.key)}
                 className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition ${checks[item.key] ? 'border-green-700 bg-green-950/40' : 'border-gray-700 bg-gray-800 hover:border-gray-500'}`}>
