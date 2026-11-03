@@ -32,6 +32,7 @@ export default function RctRandomisationPage() {
   const [complete, setComplete]   = useState(false)
   const [totalSteps, setTotalSteps] = useState(13)
   const [staleWarning, setStaleWarning] = useState(null)
+  const [isRctCompleted, setIsRctCompleted] = useState(false)
   const router = useRouter()
   const hasRun = useRef(false)
 
@@ -44,6 +45,7 @@ export default function RctRandomisationPage() {
     if (!r) { router.push('/'); return }
     const steps = getStepsForType(r.researchTypeKey)
     if (steps.length) setTotalSteps(steps.length)
+    setIsRctCompleted(r.researchTypeKey === 'RCT_COMPLETED')
     if (r.staleSteps?.rctRandomisation) setStaleWarning(r.staleSteps.rctRandomisation)
     if (r.data?.rctRandomisation) {
       const d = r.data.rctRandomisation
@@ -121,8 +123,8 @@ SPIRIT 2025 Items 21 and 22: sequence generation (with allocation ratio and any 
     try {
       const summary = sessionStorage.getItem('final_summary')
       const s = summary ? JSON.parse(summary) : {}
-      const prompt = `You are a strict clinical trial methodology expert following SPIRIT 2025.
-Verify this randomisation plan for an RCT.
+      const prompt = `You are a strict clinical trial methodology expert following ${isRctCompleted ? 'CONSORT 2025' : 'SPIRIT 2025'}.
+Verify this randomisation plan for ${isRctCompleted ? 'a completed RCT' : 'an RCT'}.
 
 Research Title: ${s.title || 'Unknown'}
 
@@ -138,7 +140,7 @@ ${data.stratification}
 ALLOCATION CONCEALMENT:
 ${data.concealment}
 
-Verify against SPIRIT 2025 Items 21 and 22:
+Verify against ${isRctCompleted ? 'CONSORT 2025 Items 17-19' : 'SPIRIT 2025 Items 21 and 22'}:
 1. Is the sequence generation method truly random and unpredictable?
 2. Is the allocation ratio clearly stated with any blocking details?
 3. If stratification is used, are the factors clinically justified and not excessive?
@@ -175,7 +177,7 @@ VERDICT: NEEDS WORK`
     APPROVED: {
       border: 'border-green-700', bg: 'bg-green-950/40', badge: 'bg-green-800 text-green-200',
       icon: '✓', title: 'Review Passed',
-      message: 'Claude found no issues. Your randomisation plan meets SPIRIT 2025 standards.',
+      message: `Claude found no issues. Your randomisation plan meets ${isRctCompleted ? 'CONSORT 2025' : 'SPIRIT 2025'} standards.`,
     },
     'NEEDS WORK': {
       border: 'border-yellow-700', bg: 'bg-yellow-950/40', badge: 'bg-yellow-800 text-yellow-200',
@@ -197,7 +199,7 @@ VERDICT: NEEDS WORK`
           <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Steps 7 &amp; 8 of {totalSteps}</p>
           <h1 className="text-2xl font-bold mb-1">Randomisation — Sequence Generation &amp; Allocation Concealment</h1>
           <p className="text-gray-400 text-sm">
-            SPIRIT 2025 Items 21 and 22 cover sequence generation, allocation ratio,
+            {isRctCompleted ? 'CONSORT 2025 Items 17-19' : 'SPIRIT 2025 Items 21 and 22'} cover sequence generation, allocation ratio,
             and concealment as three distinct requirements. Completing this page marks
             both steps 7 and 8. Claude has drafted a plan from your trial details.
             Edit any field, optionally request review and complete when ready.

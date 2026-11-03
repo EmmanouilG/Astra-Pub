@@ -32,6 +32,7 @@ export default function RctEligibilityPage() {
   const [complete, setComplete]   = useState(false)
   const [totalSteps, setTotalSteps] = useState(13)
   const [staleWarning, setStaleWarning] = useState(null)
+  const [isRctCompleted, setIsRctCompleted] = useState(false)
   const router = useRouter()
   const hasRun = useRef(false)
 
@@ -44,6 +45,7 @@ export default function RctEligibilityPage() {
     if (!r) { router.push('/'); return }
     const steps = getStepsForType(r.researchTypeKey)
     if (steps.length) setTotalSteps(steps.length)
+    setIsRctCompleted(r.researchTypeKey === 'RCT_COMPLETED')
     if (r.staleSteps?.rctEligibility) setStaleWarning(r.staleSteps.rctEligibility)
     if (r.data?.rctEligibility) {
       const d = r.data.rctEligibility
@@ -121,8 +123,8 @@ Be specific and operationalizable. Each criterion should be clear enough for any
     try {
       const summary = sessionStorage.getItem('final_summary')
       const s = summary ? JSON.parse(summary) : {}
-      const prompt = `You are a strict clinical trial methodology expert following SPIRIT 2025.
-Verify these participant eligibility criteria for an RCT.
+      const prompt = `You are a strict clinical trial methodology expert following ${isRctCompleted ? 'CONSORT 2025' : 'SPIRIT 2025'}.
+Verify these participant eligibility criteria for ${isRctCompleted ? 'a completed RCT' : 'an RCT'}.
 
 Research Title: ${s.title || 'Unknown'}
 
@@ -138,7 +140,7 @@ ${data.setting}
 JUSTIFICATION:
 ${data.justification}
 
-Verify against SPIRIT 2025 Item 14 criteria:
+Verify against ${isRctCompleted ? 'CONSORT 2025 Item 12' : 'SPIRIT 2025 Item 14'} criteria:
 1. Are inclusion criteria specific and operationalizable without ambiguity?
 2. Are exclusion criteria clinically justified (not redundant with inclusions)?
 3. Is the setting described with enough detail for replication?
@@ -175,7 +177,7 @@ VERDICT: NEEDS WORK`
     APPROVED: {
       border: 'border-green-700', bg: 'bg-green-950/40', badge: 'bg-green-800 text-green-200',
       icon: '✓', title: 'Review Passed',
-      message: 'Claude found no issues. Your eligibility criteria meet SPIRIT 2025 standards. You may complete the step or continue refining.',
+      message: `Claude found no issues. Your eligibility criteria meet ${isRctCompleted ? 'CONSORT 2025' : 'SPIRIT 2025'} standards. You may complete the step or continue refining.`,
     },
     'NEEDS WORK': {
       border: 'border-yellow-700', bg: 'bg-yellow-950/40', badge: 'bg-yellow-800 text-yellow-200',
@@ -197,7 +199,7 @@ VERDICT: NEEDS WORK`
           <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 3 of {totalSteps}</p>
           <h1 className="text-2xl font-bold mb-1">Participant Eligibility Criteria</h1>
           <p className="text-gray-400 text-sm">
-            SPIRIT 2025 Item 14 requires explicit inclusion and exclusion criteria defining
+            {isRctCompleted ? 'CONSORT 2025 Item 12' : 'SPIRIT 2025 Item 14'} requires explicit inclusion and exclusion criteria defining
             who is eligible to participate. Claude has drafted criteria from your PICO.
             Edit any field, optionally request review and complete when ready.
           </p>

@@ -32,6 +32,7 @@ export default function RctOutcomesPage() {
   const [complete, setComplete]   = useState(false)
   const [totalSteps, setTotalSteps] = useState(13)
   const [staleWarning, setStaleWarning] = useState(null)
+  const [isRctCompleted, setIsRctCompleted] = useState(false)
   const router = useRouter()
   const hasRun = useRef(false)
 
@@ -44,6 +45,7 @@ export default function RctOutcomesPage() {
     if (!r) { router.push('/'); return }
     const steps = getStepsForType(r.researchTypeKey)
     if (steps.length) setTotalSteps(steps.length)
+    setIsRctCompleted(r.researchTypeKey === 'RCT_COMPLETED')
     if (r.staleSteps?.rctOutcomes) setStaleWarning(r.staleSteps.rctOutcomes)
     if (r.data?.rctOutcomes) {
       const d = r.data.rctOutcomes
@@ -120,8 +122,8 @@ Be specific. Each outcome must be pre-specified and measurable without ambiguity
     try {
       const summary = sessionStorage.getItem('final_summary')
       const s = summary ? JSON.parse(summary) : {}
-      const prompt = `You are a strict clinical trial methodology expert following SPIRIT 2025.
-Verify these outcome definitions for an RCT.
+      const prompt = `You are a strict clinical trial methodology expert following ${isRctCompleted ? 'CONSORT 2025' : 'SPIRIT 2025'}.
+Verify these outcome definitions for ${isRctCompleted ? 'a completed RCT' : 'an RCT'}.
 
 Research Title: ${s.title || 'Unknown'}
 
@@ -137,7 +139,7 @@ ${data.tools}
 ASSESSMENT TIMEPOINTS:
 ${data.timepoints}
 
-Verify against SPIRIT 2025 Item 16:
+Verify against ${isRctCompleted ? 'CONSORT 2025 Item 14' : 'SPIRIT 2025 Item 16'}:
 1. Is there exactly one pre-specified primary outcome? Is it clinically meaningful and measurable?
 2. Are secondary outcomes clearly listed and distinct from the primary?
 3. Are measurement tools validated and appropriate for the outcomes?
@@ -174,7 +176,7 @@ VERDICT: NEEDS WORK`
     APPROVED: {
       border: 'border-green-700', bg: 'bg-green-950/40', badge: 'bg-green-800 text-green-200',
       icon: '✓', title: 'Review Passed',
-      message: 'Claude found no issues. Your outcomes meet SPIRIT 2025 standards.',
+      message: `Claude found no issues. Your outcomes meet ${isRctCompleted ? 'CONSORT 2025' : 'SPIRIT 2025'} standards.`,
     },
     'NEEDS WORK': {
       border: 'border-yellow-700', bg: 'bg-yellow-950/40', badge: 'bg-yellow-800 text-yellow-200',
@@ -196,7 +198,7 @@ VERDICT: NEEDS WORK`
           <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 5 of {totalSteps}</p>
           <h1 className="text-2xl font-bold mb-1">Outcomes — Primary &amp; Secondary with Measurement Tools</h1>
           <p className="text-gray-400 text-sm">
-            SPIRIT 2025 Item 16 requires all outcomes to be pre-specified with validated
+            {isRctCompleted ? 'CONSORT 2025 Item 14' : 'SPIRIT 2025 Item 16'} requires all outcomes to be pre-specified with validated
             measurement tools and assessment timepoints. Claude has drafted outcomes from your PICO O.
             Edit any field, optionally request review and complete when ready.
           </p>

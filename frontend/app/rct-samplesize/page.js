@@ -32,6 +32,7 @@ export default function RctSamplesizePage() {
   const [complete, setComplete]   = useState(false)
   const [totalSteps, setTotalSteps] = useState(13)
   const [staleWarning, setStaleWarning] = useState(null)
+  const [isRctCompleted, setIsRctCompleted] = useState(false)
   const router = useRouter()
   const hasRun = useRef(false)
 
@@ -44,6 +45,7 @@ export default function RctSamplesizePage() {
     if (!r) { router.push('/'); return }
     const steps = getStepsForType(r.researchTypeKey)
     if (steps.length) setTotalSteps(steps.length)
+    setIsRctCompleted(r.researchTypeKey === 'RCT_COMPLETED')
     if (r.staleSteps?.rctSamplesize) setStaleWarning(r.staleSteps.rctSamplesize)
     if (r.data?.rctSamplesize) {
       const d = r.data.rctSamplesize
@@ -123,8 +125,8 @@ Be specific. The effect size must be clinically justified, not just statisticall
     try {
       const summary = sessionStorage.getItem('final_summary')
       const s = summary ? JSON.parse(summary) : {}
-      const prompt = `You are a strict clinical trial statistician following SPIRIT 2025.
-Verify this sample size and power calculation for an RCT.
+      const prompt = `You are a strict clinical trial statistician following ${isRctCompleted ? 'CONSORT 2025' : 'SPIRIT 2025'}.
+Verify this sample size and power calculation for ${isRctCompleted ? 'a completed RCT' : 'an RCT'}.
 
 Research Title: ${s.title || 'Unknown'}
 
@@ -146,7 +148,7 @@ ${data.attrition}
 SOFTWARE / FORMULA:
 ${data.software}
 
-Verify against SPIRIT 2025 Item 19 criteria:
+Verify against ${isRctCompleted ? 'CONSORT 2025 Item 16' : 'SPIRIT 2025 Item 19'} criteria:
 1. Is the assumed effect size clinically justified (not just statistically convenient)?
 2. Are the alpha level and power standard and appropriate (alpha ≤ 0.05, power ≥ 80%)?
 3. Is the sample size calculation shown clearly with all inputs?
@@ -183,7 +185,7 @@ VERDICT: NEEDS WORK`
     APPROVED: {
       border: 'border-green-700', bg: 'bg-green-950/40', badge: 'bg-green-800 text-green-200',
       icon: '✓', title: 'Review Passed',
-      message: 'Claude found no issues. Your power calculation meets SPIRIT 2025 standards.',
+      message: `Claude found no issues. Your power calculation meets ${isRctCompleted ? 'CONSORT 2025' : 'SPIRIT 2025'} standards.`,
     },
     'NEEDS WORK': {
       border: 'border-yellow-700', bg: 'bg-yellow-950/40', badge: 'bg-yellow-800 text-yellow-200',
@@ -205,7 +207,7 @@ VERDICT: NEEDS WORK`
           <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 6 of {totalSteps}</p>
           <h1 className="text-2xl font-bold mb-1">Sample Size &amp; Power Calculation</h1>
           <p className="text-gray-400 text-sm">
-            SPIRIT 2025 Item 19 requires a pre-specified power calculation with a clinically
+            {isRctCompleted ? 'CONSORT 2025 Item 16' : 'SPIRIT 2025 Item 19'} requires a pre-specified power calculation with a clinically
             justified effect size. Claude has drafted a calculation from your primary outcome.
             Edit any field, optionally request review and complete when ready.
           </p>

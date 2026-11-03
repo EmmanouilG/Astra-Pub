@@ -187,7 +187,8 @@ export default function PicoPage() {
       const audit   = sessionStorage.getItem('audit')
       const s       = summary ? JSON.parse(summary) : {}
       const a       = audit   ? JSON.parse(audit)   : {}
-      const isRCT     = typeKey === 'RCT'
+      const isRctCompleted = typeKey === 'RCT_COMPLETED'
+      const isRCT     = typeKey === 'RCT' || isRctCompleted
       const isUmbrella = typeKey === 'UMBRELLA_REVIEW'
       const isScoping = typeKey === 'SCOPING_REVIEW'
       const isCohort  = typeKey === 'COHORT_STUDY'
@@ -214,8 +215,8 @@ QUESTION: [One clear, answerable question about the association between the expo
 VALUE: [2-3 sentences on what real-world value this cohort study adds, what gap it fills, and who benefits]
 
 Be specific and operationalizable. Each element should be clear enough to inform participant recruitment,
-exposure ascertainment, and confounder identification (STROBE Items 3, 6, 7).` : isRCT ? `You are a SPIRIT 2025 randomised controlled trial (protocol) methodology expert.
-Based on the following research information, draft the core trial design elements for this RCT protocol.
+exposure ascertainment, and confounder identification (STROBE Items 3, 6, 7).` : isRCT ? `You are a ${isRctCompleted ? 'CONSORT 2025 completed randomised controlled trial' : 'SPIRIT 2025 randomised controlled trial (protocol)'} methodology expert.
+Based on the following research information, draft the core trial design elements (PICO) for this ${isRctCompleted ? 'completed trial (the trial that was actually run)' : 'RCT protocol'}.
 This PICO defines the trial itself (participant eligibility, the intervention and control arms, and
 trial outcomes) — it is NOT eligibility criteria for selecting studies in a review.
 
@@ -351,7 +352,8 @@ Be specific and operationalizable. Each element should be clear enough that a re
       const s       = summary ? JSON.parse(summary) : {}
       const auditRaw = sessionStorage.getItem('audit')
       const a       = auditRaw ? JSON.parse(auditRaw) : {}
-      const isRCT     = researchTypeKey === 'RCT'
+      const isRctCompleted = researchTypeKey === 'RCT_COMPLETED'
+      const isRCT     = researchTypeKey === 'RCT' || isRctCompleted
       const isUmbrella = researchTypeKey === 'UMBRELLA_REVIEW'
       const isScoping = researchTypeKey === 'SCOPING_REVIEW'
       const isCohort  = researchTypeKey === 'COHORT_STUDY'
@@ -388,8 +390,8 @@ For each issue found, state exactly what needs to be changed and why.
 
 End with exactly one of:
 VERDICT: APPROVED
-VERDICT: NEEDS WORK` : isRCT ? `You are a strict SPIRIT 2025 randomised controlled trial (protocol) methodology expert.
-Verify this PICO / trial design framework for an RCT protocol. This defines the trial itself
+VERDICT: NEEDS WORK` : isRCT ? `You are a strict ${isRctCompleted ? 'CONSORT 2025 completed randomised controlled trial' : 'SPIRIT 2025 randomised controlled trial (protocol)'} methodology expert.
+Verify this PICO / trial design framework for ${isRctCompleted ? 'a completed trial' : 'an RCT protocol'}. This defines the trial itself
 (participant eligibility, intervention and control arms, trial outcomes) — it is NOT eligibility
 criteria for selecting studies in a systematic review, so do not apply PRISMA or evaluate it as
 review inclusion criteria.
@@ -406,7 +408,7 @@ Research Value Statement: ${pico.valueStatement}
 
 SCOPE — assess the trial's PICO / design question ONLY: SPIRIT 2025 Item 10 (objectives) and whether P/I/C/O correctly frame the trial. The items below are each collected in a LATER pipeline step, so do NOT require them here and do NOT withhold approval for their absence (note in at most one line that they are set later, if relevant): detailed eligibility operationalisation — exact cognitive/organ-function cut-offs, washout periods, full contraindication list (Item 10 — eligibility step); full intervention replication detail — exact mg dose, formulation, manufacturer, precise timing, NPO/missed-dose and concomitant-medication rules (Item 11 — interventions step); outcome measurement instruments, exact assessment schedule, adjudication rules and multiplicity handling (Item 12 — outcomes step); sample size and power inputs (Item 14 — sample-size step); randomisation sequence generation, block sizes, allocation ratio and concealment mechanism (Items 16a-16b — randomisation & allocation steps); the blinding mechanism (Item 17 — blinding step); and the statistical analysis plan, ITT/per-protocol and missing-data handling (Item 20 — analysis-plan step). A design decision the framework explicitly and appropriately defers to a later step is NOT a deficiency.
 
-Verify each element against SPIRIT 2025 (at the design-question level):
+Verify each element against ${isRctCompleted ? 'CONSORT 2025' : 'SPIRIT 2025'} (at the design-question level):
 1. P — Is the population specific enough to frame the trial (age, condition, clinical/surgical setting)? Do NOT demand exact eligibility cut-offs, washout periods, or the full contraindication list — those are set in the eligibility step.
 2. I — Is the intervention/experimental arm clearly identified (agent, route, and the general regimen)? Do NOT demand the exact mg dose, formulation, manufacturer, or missed-dose rules — those are set in the interventions step.
 3. C — Is the comparator/control condition clearly defined? (SPIRIT 2025 Item 15)
@@ -539,7 +541,9 @@ VERDICT: NEEDS WORK`
     APPROVED: {
       border: 'border-green-700', bg: 'bg-green-950/40', badge: 'bg-green-800 text-green-200',
       icon: '✓', title: 'Review Passed',
-      message: researchTypeKey === 'RCT'
+      message: researchTypeKey === 'RCT_COMPLETED'
+        ? 'Claude found no methodological issues. Your PICO meets CONSORT 2025 standards. You may complete the step or continue refining.'
+        : researchTypeKey === 'RCT'
         ? 'Claude found no methodological issues. Your PICO meets SPIRIT 2025 standards. You may complete the step or continue refining.'
         : researchTypeKey === 'UMBRELLA_REVIEW'
         ? 'Claude found no methodological issues. Your PICO meets PRIOR 2022 standards. You may complete the step or continue refining.'
@@ -663,9 +667,16 @@ VERDICT: NEEDS WORK`
         <div>
           <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 1 of {totalSteps}</p>
           <h1 className="text-2xl font-bold mb-1">
-            {researchTypeKey === 'RCT' ? 'Define PICO & trial objectives' : researchTypeKey === 'SCOPING_REVIEW' ? 'Define PCC & research question' : researchTypeKey === 'COHORT_STUDY' ? 'Define PECO & research question' : 'Define PICO & research question'}
+            {(researchTypeKey === 'RCT' || researchTypeKey === 'RCT_COMPLETED') ? 'Define PICO & trial objectives' : researchTypeKey === 'SCOPING_REVIEW' ? 'Define PCC & research question' : researchTypeKey === 'COHORT_STUDY' ? 'Define PECO & research question' : 'Define PICO & research question'}
           </h1>
-          {researchTypeKey === 'RCT' ? (
+          {researchTypeKey === 'RCT_COMPLETED' ? (
+            <p className="text-gray-400 text-sm">
+              PICO is the foundation of your completed trial report — it defines who was enrolled, the
+              intervention and control arms, and the trial outcomes that were measured. Claude has drafted a
+              PICO from your title, keywords, and audit. Edit any field. You can optionally request review and
+              complete the step whenever you judge it ready.
+            </p>
+          ) : researchTypeKey === 'RCT' ? (
             <p className="text-gray-400 text-sm">
               PICO is the foundation of your trial protocol — it defines participant eligibility, the
               intervention and control arms, and trial outcomes. Claude has drafted a PICO from your title,

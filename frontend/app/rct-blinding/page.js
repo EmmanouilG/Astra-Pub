@@ -32,6 +32,7 @@ export default function RctBlindingPage() {
   const [complete, setComplete]   = useState(false)
   const [totalSteps, setTotalSteps] = useState(13)
   const [staleWarning, setStaleWarning] = useState(null)
+  const [isRctCompleted, setIsRctCompleted] = useState(false)
   const router = useRouter()
   const hasRun = useRef(false)
 
@@ -44,6 +45,7 @@ export default function RctBlindingPage() {
     if (!r) { router.push('/'); return }
     const steps = getStepsForType(r.researchTypeKey)
     if (steps.length) setTotalSteps(steps.length)
+    setIsRctCompleted(r.researchTypeKey === 'RCT_COMPLETED')
     if (r.staleSteps?.rctBlinding) setStaleWarning(r.staleSteps.rctBlinding)
     if (r.data?.rctBlinding) {
       const d = r.data.rctBlinding
@@ -121,8 +123,8 @@ SPIRIT 2025 Item 24: if blinding is not possible, this must be explicitly stated
     try {
       const summary = sessionStorage.getItem('final_summary')
       const s = summary ? JSON.parse(summary) : {}
-      const prompt = `You are a strict clinical trial methodology expert following SPIRIT 2025.
-Verify this blinding plan for an RCT.
+      const prompt = `You are a strict clinical trial methodology expert following ${isRctCompleted ? 'CONSORT 2025' : 'SPIRIT 2025'}.
+Verify this blinding plan for ${isRctCompleted ? 'a completed RCT' : 'an RCT'}.
 
 Research Title: ${s.title || 'Unknown'}
 
@@ -138,7 +140,7 @@ ${data.unblindingProcedure}
 BIAS DISCUSSION:
 ${data.biasDiscussion}
 
-Verify against SPIRIT 2025 Item 24 criteria:
+Verify against ${isRctCompleted ? 'CONSORT 2025 Item 20' : 'SPIRIT 2025 Item 24'} criteria:
 1. Is it explicitly stated for each role (participants, care providers, outcome assessors, analysts) whether they are blinded?
 2. Is the blinding method described specifically enough to assess its adequacy?
 3. Is there a clear emergency unblinding procedure with criteria?
@@ -175,7 +177,7 @@ VERDICT: NEEDS WORK`
     APPROVED: {
       border: 'border-green-700', bg: 'bg-green-950/40', badge: 'bg-green-800 text-green-200',
       icon: '✓', title: 'Review Passed',
-      message: 'Claude found no issues. Your blinding plan meets SPIRIT 2025 standards.',
+      message: `Claude found no issues. Your blinding plan meets ${isRctCompleted ? 'CONSORT 2025' : 'SPIRIT 2025'} standards.`,
     },
     'NEEDS WORK': {
       border: 'border-yellow-700', bg: 'bg-yellow-950/40', badge: 'bg-yellow-800 text-yellow-200',
@@ -197,7 +199,7 @@ VERDICT: NEEDS WORK`
           <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 9 of {totalSteps}</p>
           <h1 className="text-2xl font-bold mb-1">Blinding — Who Is Blinded and How</h1>
           <p className="text-gray-400 text-sm">
-            SPIRIT 2025 Item 24 requires explicit statement of who is blinded and the
+            {isRctCompleted ? 'CONSORT 2025 Item 20' : 'SPIRIT 2025 Item 24'} requires explicit statement of who is blinded and the
             method used. If blinding is not possible, the reason must be stated and
             bias implications discussed. Claude has drafted a plan from your intervention details.
             Edit any field, optionally request review and complete when ready.

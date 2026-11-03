@@ -32,6 +32,7 @@ export default function RctAnalysisPage() {
   const [complete, setComplete]   = useState(false)
   const [totalSteps, setTotalSteps] = useState(13)
   const [staleWarning, setStaleWarning] = useState(null)
+  const [isRctCompleted, setIsRctCompleted] = useState(false)
   const router = useRouter()
   const hasRun = useRef(false)
 
@@ -44,6 +45,7 @@ export default function RctAnalysisPage() {
     if (!r) { router.push('/'); return }
     const steps = getStepsForType(r.researchTypeKey)
     if (steps.length) setTotalSteps(steps.length)
+    setIsRctCompleted(r.researchTypeKey === 'RCT_COMPLETED')
     if (r.staleSteps?.rctAnalysis) setStaleWarning(r.staleSteps.rctAnalysis)
     if (r.data?.rctAnalysis) {
       const d = r.data.rctAnalysis
@@ -125,8 +127,8 @@ All analyses must be pre-specified. Post-hoc analyses must be clearly labelled a
     try {
       const summary = sessionStorage.getItem('final_summary')
       const s = summary ? JSON.parse(summary) : {}
-      const prompt = `You are a strict clinical trial statistician following SPIRIT 2025.
-Verify this statistical analysis plan for an RCT.
+      const prompt = `You are a strict clinical trial statistician following ${isRctCompleted ? 'CONSORT 2025' : 'SPIRIT 2025'}.
+Verify this statistical analysis plan for ${isRctCompleted ? 'a completed RCT' : 'an RCT'}.
 
 Research Title: ${s.title || 'Unknown'}
 
@@ -145,7 +147,7 @@ ${data.missingData}
 SUBGROUP ANALYSES:
 ${data.subgroups}
 
-Verify against SPIRIT 2025 Item 27 criteria:
+Verify against ${isRctCompleted ? 'CONSORT 2025 Item 21' : 'SPIRIT 2025 Item 27'} criteria:
 1. Is the primary statistical method appropriate for the outcome type and study design?
 2. Is ITT clearly defined — are all randomised participants included in the primary analysis?
 3. Is the per-protocol analysis described as a sensitivity analysis (not the primary analysis)?
@@ -182,7 +184,7 @@ VERDICT: NEEDS WORK`
     APPROVED: {
       border: 'border-green-700', bg: 'bg-green-950/40', badge: 'bg-green-800 text-green-200',
       icon: '✓', title: 'Review Passed',
-      message: 'Claude found no issues. Your analysis plan meets SPIRIT 2025 standards.',
+      message: `Claude found no issues. Your analysis plan meets ${isRctCompleted ? 'CONSORT 2025' : 'SPIRIT 2025'} standards.`,
     },
     'NEEDS WORK': {
       border: 'border-yellow-700', bg: 'bg-yellow-950/40', badge: 'bg-yellow-800 text-yellow-200',
@@ -204,7 +206,7 @@ VERDICT: NEEDS WORK`
           <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 10 of {totalSteps}</p>
           <h1 className="text-2xl font-bold mb-1">Statistical Analysis Plan (ITT &amp; Per-Protocol)</h1>
           <p className="text-gray-400 text-sm">
-            SPIRIT 2025 Item 27 requires all statistical methods to be pre-specified,
+            {isRctCompleted ? 'CONSORT 2025 Item 21' : 'SPIRIT 2025 Item 27'} requires all statistical methods to be pre-specified,
             including the primary analysis, ITT and per-protocol populations, missing
             data handling, and any subgroup analyses. Claude has drafted a plan from
             your outcomes and sample size. Edit any field, optionally request review

@@ -32,6 +32,7 @@ export default function RctInterventionsPage() {
   const [complete, setComplete]   = useState(false)
   const [totalSteps, setTotalSteps] = useState(13)
   const [staleWarning, setStaleWarning] = useState(null)
+  const [isRctCompleted, setIsRctCompleted] = useState(false)
   const router = useRouter()
   const hasRun = useRef(false)
 
@@ -44,6 +45,7 @@ export default function RctInterventionsPage() {
     if (!r) { router.push('/'); return }
     const steps = getStepsForType(r.researchTypeKey)
     if (steps.length) setTotalSteps(steps.length)
+    setIsRctCompleted(r.researchTypeKey === 'RCT_COMPLETED')
     if (r.staleSteps?.rctInterventions) setStaleWarning(r.staleSteps.rctInterventions)
     if (r.data?.rctInterventions) {
       const d = r.data.rctInterventions
@@ -120,8 +122,8 @@ Be specific enough that another researcher could replicate each arm without cont
     try {
       const summary = sessionStorage.getItem('final_summary')
       const s = summary ? JSON.parse(summary) : {}
-      const prompt = `You are a strict clinical trial methodology expert following SPIRIT 2025.
-Verify these intervention descriptions for an RCT.
+      const prompt = `You are a strict clinical trial methodology expert following ${isRctCompleted ? 'CONSORT 2025' : 'SPIRIT 2025'}.
+Verify these intervention descriptions for ${isRctCompleted ? 'a completed RCT' : 'an RCT'}.
 
 Research Title: ${s.title || 'Unknown'}
 
@@ -139,7 +141,7 @@ ${data.fidelity}
 
 SCOPE — assess the INTERVENTION and its delivery ONLY (SPIRIT 2025 Item 15: each arm's content, dose/schedule/route, who delivers, and fidelity). The following are each collected in their OWN pipeline step, so do NOT require them here and do NOT withhold approval for their absence (note in at most one line that they are set in their step, if relevant): participant eligibility, cognitive cut-offs, washout and the surgical-population definition (Item 10 — eligibility step); the primary/secondary outcome instruments, assessment schedule and assessor training (Item 12 — outcomes step); sample size, control-arm incidence and effect size (Item 14 — sample-size step); randomisation sequence generation, allocation ratio and concealment (Items 16a-16b — randomisation step); who is blinded and the blinding mechanism beyond matching the product (Item 17 — blinding step); and the statistical analysis plan, ITT/per-protocol and follow-up handling (Item 20 — analysis step). A detail the description appropriately defers to one of those steps is NOT a deficiency here.
 
-Verify against SPIRIT 2025 Item 15 (the interventions, at arm level):
+Verify against ${isRctCompleted ? 'CONSORT 2025 Item 13' : 'SPIRIT 2025 Item 15'} (the interventions, at arm level):
 1. Is the experimental intervention described with sufficient detail for replication (agent, dose, frequency, duration, route, who delivers)?
 2. Is the control arm clearly described — matching placebo/comparator, same schedule, appropriate?
 3. Are the INTERVENTION-DELIVERY procedures described (how and when each dose is given, by whom, recorded how)? Do NOT require the screening, outcome-assessment, randomisation or follow-up procedures here — those belong to their own steps.
@@ -176,7 +178,7 @@ VERDICT: NEEDS WORK`
     APPROVED: {
       border: 'border-green-700', bg: 'bg-green-950/40', badge: 'bg-green-800 text-green-200',
       icon: '✓', title: 'Review Passed',
-      message: 'Claude found no issues. Your intervention descriptions meet SPIRIT 2025 standards.',
+      message: `Claude found no issues. Your intervention descriptions meet ${isRctCompleted ? 'CONSORT 2025' : 'SPIRIT 2025'} standards.`,
     },
     'NEEDS WORK': {
       border: 'border-yellow-700', bg: 'bg-yellow-950/40', badge: 'bg-yellow-800 text-yellow-200',
@@ -198,7 +200,7 @@ VERDICT: NEEDS WORK`
           <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 4 of {totalSteps}</p>
           <h1 className="text-2xl font-bold mb-1">Interventions — Detailed Description of Each Arm</h1>
           <p className="text-gray-400 text-sm">
-            SPIRIT 2025 Item 15 requires each intervention to be described with sufficient
+            {isRctCompleted ? 'CONSORT 2025 Item 13' : 'SPIRIT 2025 Item 15'} requires each intervention to be described with sufficient
             detail for replication. Claude has drafted descriptions from your PICO.
             Edit any field, optionally request review and complete when ready.
           </p>

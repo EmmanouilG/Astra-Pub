@@ -615,7 +615,7 @@ VERDICT: NEEDS WORK`
           </div>
         )}
 
-        {activeTab === 'flow diagram' && !isRCT && !isCohort && (
+        {activeTab === 'flow diagram' && !isRctAny && !isCohort && (
           <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-5">
             <div><h2 className="text-sm font-medium text-white mb-1">{checklistName} Flow Diagram</h2><p className="text-gray-500 text-xs">Enter actual numbers from your screening process. Must be mathematically consistent.</p></div>
             <div className="space-y-3 border-b border-gray-800 pb-4">
