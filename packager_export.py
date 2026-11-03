@@ -360,7 +360,7 @@ def flow_dict_from_numbers(flow: dict, is_rct: bool = False, is_cohort: bool = F
         # (CONSORT, completed=True) reports the ACTUAL participant flow.
         return {
             "type": "Participant",
-            "standard": "CONSORT 2025 (completed trial)" if completed else "Planned/Target Flow (SPIRIT 2025 protocol)",
+            "standard": "CONSORT 2025 — completed trial" if completed else "SPIRIT 2025 protocol — planned/target flow",
             "stages": [
                 {"label": "Enrollment", "boxes": [
                     {"label": ("Assessed for eligibility" if completed else "Planned to be assessed for eligibility"), "count": n("assessedEligibility")},
