@@ -116,8 +116,9 @@ export default function FinalReviewPage() {
   const isUmbrella = research?.researchTypeKey === 'UMBRELLA_REVIEW'
   const isScoping = research?.researchTypeKey === 'SCOPING_REVIEW'
   const isCohort = research?.researchTypeKey === 'COHORT_STUDY'
+  const isMeta = research?.researchTypeKey === 'META_ANALYSIS'
   const checklistShortLabel = isUmbrella ? 'PRIOR' : isScoping ? 'PRISMA-ScR' : isCohort ? 'STROBE' : 'PRISMA'
-  const checklistFullLabel  = isUmbrella ? 'PRIOR 2022' : isScoping ? 'PRISMA-ScR 2018' : isCohort ? 'STROBE 2007' : 'PRISMA 2020'
+  const checklistFullLabel  = isUmbrella ? 'PRIOR 2022' : isScoping ? 'PRISMA-ScR 2018' : isCohort ? 'STROBE 2007' : isMeta ? 'PRISMA 2020 + MOOSE' : 'PRISMA 2020'
   const submissionFiles = isRctCompleted ? [
     { key: 'manuscript',      label: 'Manuscript',               ext: '.docx', icon: '📄', url: `${API_BASE}/packager/manuscript`,      filename: 'Manuscript.docx',          build: buildPackagePayload },
     { key: 'cover_letter',    label: 'Cover Letter',              ext: '.docx', icon: '✉️', url: `${API_BASE}/packager/cover_letter`,    filename: 'Cover_Letter.docx',        build: buildPackagePayload },

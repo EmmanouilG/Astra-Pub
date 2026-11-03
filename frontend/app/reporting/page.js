@@ -246,7 +246,7 @@ const STROBE_CHECKLIST_ITEMS = [
 // of Observational Studies in Epidemiology (MOOSE): a proposal for reporting.
 // JAMA 2000;283(15):2008-2012. Numbered 28+ so a Meta-Analysis's combined
 // "PRISMA 2020 + MOOSE" checklist keeps every item key unique (PRISMA 1-27,
-// MOOSE 28-61). MOOSE is a *reporting* checklist for observational meta-analyses,
+// MOOSE 28-62). MOOSE is a *reporting* checklist for observational meta-analyses,
 // not an extraction schema — it lives in the reporting/packaging layer only.
 const MOOSE_CHECKLIST_ITEMS = [
   { section: 'MOOSE — Background',      item: 28, label: 'Problem definition' },
@@ -273,21 +273,22 @@ const MOOSE_CHECKLIST_ITEMS = [
   { section: 'MOOSE — Methods',         item: 49, label: 'Assessment of heterogeneity' },
   { section: 'MOOSE — Methods',         item: 50, label: 'Description of statistical methods (e.g., complete description of fixed or random effects models, justification of whether the chosen models account for predictors of study results, dose-response models, or cumulative meta-analysis) in sufficient detail to be replicated' },
   { section: 'MOOSE — Methods',         item: 51, label: 'Provision of appropriate tables and graphics' },
-  { section: 'MOOSE — Results',         item: 52, label: 'Table giving descriptive information for each study included' },
-  { section: 'MOOSE — Results',         item: 53, label: 'Results of sensitivity testing (e.g., subgroup analysis)' },
-  { section: 'MOOSE — Results',         item: 54, label: 'Indication of statistical uncertainty of findings' },
-  { section: 'MOOSE — Discussion',      item: 55, label: 'Quantitative assessment of bias (e.g., publication bias)' },
-  { section: 'MOOSE — Discussion',      item: 56, label: 'Justification for exclusion (e.g., exclusion of non-English-language citations)' },
-  { section: 'MOOSE — Discussion',      item: 57, label: 'Assessment of quality of included studies' },
-  { section: 'MOOSE — Conclusions',     item: 58, label: 'Consideration of alternative explanations for observed results' },
-  { section: 'MOOSE — Conclusions',     item: 59, label: 'Generalization of the conclusions (i.e., appropriate for the data presented and within the domain of the literature review)' },
-  { section: 'MOOSE — Conclusions',     item: 60, label: 'Guidelines for future research' },
-  { section: 'MOOSE — Conclusions',     item: 61, label: 'Disclosure of funding source' },
+  { section: 'MOOSE — Results',         item: 52, label: 'Graphic summarizing individual study estimates and the overall estimate (e.g. forest plot)' },
+  { section: 'MOOSE — Results',         item: 53, label: 'Table giving descriptive information for each study included' },
+  { section: 'MOOSE — Results',         item: 54, label: 'Results of sensitivity testing (e.g., subgroup analysis)' },
+  { section: 'MOOSE — Results',         item: 55, label: 'Indication of statistical uncertainty of findings' },
+  { section: 'MOOSE — Discussion',      item: 56, label: 'Quantitative assessment of bias (e.g., publication bias)' },
+  { section: 'MOOSE — Discussion',      item: 57, label: 'Justification for exclusion (e.g., exclusion of non-English-language citations)' },
+  { section: 'MOOSE — Discussion',      item: 58, label: 'Assessment of quality of included studies' },
+  { section: 'MOOSE — Conclusions',     item: 59, label: 'Consideration of alternative explanations for observed results' },
+  { section: 'MOOSE — Conclusions',     item: 60, label: 'Generalization of the conclusions (i.e., appropriate for the data presented and within the domain of the literature review)' },
+  { section: 'MOOSE — Conclusions',     item: 61, label: 'Guidelines for future research' },
+  { section: 'MOOSE — Conclusions',     item: 62, label: 'Disclosure of funding source' },
 ]
 
 // Meta-Analysis reports under BOTH PRISMA 2020 (the base reporting standard +
 // flow diagram) AND MOOSE (observational-meta-analysis specifics). The two are
-// presented as one section-grouped checklist so a researcher confirms all 61
+// presented as one section-grouped checklist so a researcher confirms all 62
 // items in one place; PRISMA groups render first, then the "MOOSE — ..." groups.
 const META_ANALYSIS_CHECKLIST_ITEMS = [...PRISMA_CHECKLIST_ITEMS, ...MOOSE_CHECKLIST_ITEMS]
 
@@ -880,12 +881,12 @@ ${JSON.stringify(grounding, _draftReplacer, 2)}`
     : flowConsistent && flow.included > 0
   // Minimum checklist items before the researcher can proceed. The 20-item
   // floor was calibrated for the 22-27 item single-standard checklists (all of
-  // which stay at 20 via the max). For the 61-item combined PRISMA 2020 + MOOSE
-  // list it would be far too lenient (20/61 = 33%), so scale to checklistTotal-7
+  // which stay at 20 via the max). For the 62-item combined PRISMA 2020 + MOOSE
+  // list it would be far too lenient (20/62 = 32%), so scale to checklistTotal-7
   // for large lists — keeps every existing type's threshold unchanged.
   // The peer-review prompt below uses this SAME value for its "items addressed"
   // question, so the review and the continue-gate never disagree on the bar
-  // (previously the review asked for checklistTotal-2, e.g. 59/61 vs a 54 gate).
+  // (previously the review asked for checklistTotal-2, e.g. 60/62 vs a 55 gate).
   const minChecklistItems = Math.max(20, applicableTotal - 7)
   // This stage covers two PRISMA steps (flow + manuscript), so label the range
   // to match the peer review, which reports on "Steps 11-12".

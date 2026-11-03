@@ -83,9 +83,9 @@ export default function Packager() {
   const checklistName = isUmbrella ? 'PRIOR 2022' : isScoping ? 'PRISMA-ScR 2018' : isRctCompleted ? 'CONSORT 2025' : isRCT ? 'SPIRIT 2025' : isCohort ? 'STROBE 2007' : isMeta ? 'PRISMA 2020 + MOOSE' : 'PRISMA 2020'
   // Flow diagram stays PRISMA for a Meta-Analysis, so the short label (used for
   // the flow-diagram heading/filename) remains 'PRISMA'; the checklist total
-  // below is the combined PRISMA 27 + MOOSE 34 = 61.
+  // below is the combined PRISMA 27 + MOOSE 35 = 62.
   const checklistShortLabel = isUmbrella ? 'PRIOR' : isScoping ? 'PRISMA-ScR' : isRctCompleted ? 'CONSORT' : isRCT ? 'SPIRIT' : isCohort ? 'STROBE' : 'PRISMA'
-  const checklistTotal = isRctCompleted ? 30 : isRCT ? 34 : isScoping ? 22 : isCohort ? 22 : isMeta ? 61 : 27
+  const checklistTotal = isRctCompleted ? 30 : isRCT ? 34 : isScoping ? 22 : isCohort ? 22 : isMeta ? 62 : 27
   // Participant-flow labels: the RCT protocol (SPIRIT) reports PLANNED/target
   // numbers; a completed trial (CONSORT) reports the ACTUAL numbers. The non-
   // completed branch is identical to the previous hardcoded labels, so the
