@@ -470,6 +470,12 @@ const [totalSteps, setTotalSteps]     = useState(13)
     const isPrisma2020Family = checklistName === 'PRISMA 2020' || checklistName === 'PRISMA 2020 + MOOSE'
     const isScopingReview = r?.researchTypeKey === 'SCOPING_REVIEW'
     const isCohortReview  = r?.researchTypeKey === 'COHORT_STUDY'
+    // Persona matches the review type so an umbrella/meta isn't reviewed as a plain SR.
+    const reviewPersona =
+      r?.researchTypeKey === 'UMBRELLA_REVIEW' ? 'umbrella review (overview of reviews)'
+      : isScopingReview ? 'scoping review'
+      : r?.researchTypeKey === 'META_ANALYSIS' ? 'meta-analysis'
+      : 'systematic review'
     const prompt = isCohortReview ? `You are a strict epidemiologist following STROBE 2007.
 Reviewing Step ${extractionStepNumber} (Data Sources & Measurement Instruments).
 
@@ -502,7 +508,7 @@ Check per STROBE 2007 Item 8:
 
 End with exactly one of:
 VERDICT: APPROVED
-VERDICT: NEEDS WORK` : `You are a strict ${isScopingReview ? 'scoping review' : 'systematic review'} methodology expert following ${checklistName}.
+VERDICT: NEEDS WORK` : `You are a strict ${reviewPersona} methodology expert following ${checklistName}.
 Reviewing Step ${extractionStepNumber} (${isScopingReview ? 'Data Charting' : 'Data Extraction'} — the vFINAL single source of truth).
 
 Research Title   : ${r?.title || 'Unknown'}
