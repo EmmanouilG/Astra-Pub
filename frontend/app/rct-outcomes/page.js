@@ -64,7 +64,7 @@ export default function RctOutcomesPage() {
       const summary = sessionStorage.getItem('final_summary')
       const s = summary ? JSON.parse(summary) : {}
       const pico = r?.data?.pico || {}
-      const prompt = `You are a clinical trial methodology expert following SPIRIT 2025.
+      const prompt = `You are a clinical trial methodology expert following ${isRctCompleted ? 'CONSORT 2025' : 'SPIRIT 2025'}.
 Draft outcome definitions for an RCT based on the following:
 
 Research Title: ${s.title || 'Unknown'}

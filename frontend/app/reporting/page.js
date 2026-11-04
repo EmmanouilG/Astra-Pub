@@ -1516,7 +1516,18 @@ VERDICT: NEEDS WORK`
                 <textarea value={coverLetter}
                   onChange={e => { setCoverLetter(e.target.value); setReviewResult(null) }}
                   rows={8}
-                  placeholder={isRCT ? `Dear Editor,
+                  placeholder={isRctCompleted ? `Dear Editor,
+
+I am pleased to submit our randomised controlled trial titled "${research?.title || '[title]'}" for consideration in [Journal Name].
+
+This trial addresses [brief description of the clinical gap and contribution].
+
+The manuscript follows the CONSORT 2025 reporting guidelines for randomised trials. [Add any specific points relevant to the journal.]
+
+We confirm that this work is original, has not been published elsewhere, and is not under consideration by another journal.
+
+Yours sincerely,
+[Author name]` : isRCT ? `Dear Editor,
 
 I am pleased to submit our randomised controlled trial protocol titled "${research?.title || '[title]'}" for consideration in [Journal Name].
 

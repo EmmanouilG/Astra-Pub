@@ -65,7 +65,7 @@ export default function RctBlindingPage() {
       const s = summary ? JSON.parse(summary) : {}
       const pico = r?.data?.pico || {}
       const interventions = r?.data?.rctInterventions || {}
-      const prompt = `You are a clinical trial methodology expert following SPIRIT 2025.
+      const prompt = `You are a clinical trial methodology expert following ${isRctCompleted ? 'CONSORT 2025' : 'SPIRIT 2025'}.
 Draft a blinding plan for an RCT based on the following:
 
 Research Title: ${s.title || 'Unknown'}
@@ -80,7 +80,7 @@ METHOD: [How blinding is achieved — identical appearance of active and placebo
 UNBLINDING_PROCEDURE: [When and how unblinding occurs — emergency unblinding criteria, who holds the code, procedure for breaking the blind]
 BIAS_DISCUSSION: [If any role cannot be blinded, state who, why it is not possible for this intervention type, and how the resulting performance/detection bias will be minimised]
 
-SPIRIT 2025 Item 24: if blinding is not possible, this must be explicitly stated with the reason.`
+${isRctCompleted ? 'CONSORT 2025 Item 20' : 'SPIRIT 2025 Item 24'}: if blinding is not possible, this must be explicitly stated with the reason.`
       const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: prompt + buildPriorStepsBlock(r, 'rctBlinding') }) })
       const json = await res.json()
       parseDraft(json.feedback)

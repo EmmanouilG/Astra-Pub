@@ -65,7 +65,7 @@ export default function RctSamplesizePage() {
       const s = summary ? JSON.parse(summary) : {}
       const pico = r?.data?.pico || {}
       const outcomes = r?.data?.rctOutcomes || {}
-      const prompt = `You are a clinical trial statistician and methodology expert following SPIRIT 2025.
+      const prompt = `You are a clinical trial statistician and methodology expert following ${isRctCompleted ? 'CONSORT 2025' : 'SPIRIT 2025'}.
 Draft a sample size and power calculation for an RCT based on the following:
 
 Research Title: ${s.title || 'Unknown'}

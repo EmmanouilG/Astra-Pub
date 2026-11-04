@@ -64,7 +64,7 @@ export default function RctInterventionsPage() {
       const summary = sessionStorage.getItem('final_summary')
       const s = summary ? JSON.parse(summary) : {}
       const pico = r?.data?.pico || {}
-      const prompt = `You are a clinical trial methodology expert following SPIRIT 2025.
+      const prompt = `You are a clinical trial methodology expert following ${isRctCompleted ? 'CONSORT 2025' : 'SPIRIT 2025'}.
 Draft a detailed intervention description for an RCT based on the following:
 
 Research Title: ${s.title || 'Unknown'}
@@ -78,7 +78,7 @@ CONTROL: [Detailed description of the control/comparator arm — placebo, usual 
 PROCEDURES: [Step-by-step procedures for delivering each arm — timeline, visits, measurements at each timepoint]
 FIDELITY: [How intervention fidelity will be monitored and ensured — training, checklists, supervision, recording]
 
-Be specific enough that another researcher could replicate each arm without contacting the authors (SPIRIT 2025 Item 15).`
+Be specific enough that another researcher could replicate each arm without contacting the authors (${isRctCompleted ? 'CONSORT 2025 Item 13' : 'SPIRIT 2025 Item 15'}).`
       const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: prompt + buildPriorStepsBlock(r, 'rctInterventions') }) })
       const json = await res.json()
       parseDraft(json.feedback)
