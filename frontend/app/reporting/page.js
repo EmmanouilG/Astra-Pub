@@ -343,6 +343,33 @@ const COHORT_SECTION_GUIDE = {
   conclusion:   'A brief, cautious conclusion; if no results yet, state none can be drawn until the study is completed.',
 }
 
+// PRISMA-ScR 2018 section guides for a scoping-review manuscript. A scoping
+// review MAPS the breadth of evidence: it uses the PCC framework and data
+// CHARTING, performs NO critical appraisal and NO synthesis of effects.
+const SCOPING_SECTION_GUIDE = {
+  title:        'A concise title identifying the design as a scoping review (the phrase "scoping review" should appear, per PRISMA-ScR) and the topic.',
+  abstract:     'A structured abstract per PRISMA-ScR (Background, Objectives, Eligibility/Methods, Results, Conclusions). Summarise the breadth and nature of the evidence CHARTED. Do NOT report a pooled effect, risk-of-bias or quality results, or GRADE/certainty — a scoping review neither synthesises effects nor appraises quality.',
+  introduction: 'Background and rationale, and an explicit objective framed around the PCC (Population, Concept, Context) — NOT PICO. One to two short paragraphs.',
+  methods:      'PRISMA-ScR 2018 Methods for a SCOPING REVIEW, from the pipeline data: protocol/registration (e.g. OSF); the PCC-framed eligibility criteria; information sources and the search; the source-selection process; and the data-CHARTING process with the items charted. State explicitly that a formal critical appraisal / risk-of-bias assessment was NOT conducted, which is appropriate and expected for a scoping review. Do NOT write "data extraction", name a risk-of-bias tool, apply GRADE, or describe a meta-analysis, heterogeneity, or pooled synthesis of effects.',
+  results:      'PRISMA-ScR Results: a selection narrative from the flow counts, then a DESCRIPTIVE MAPPING of the charted sources and their key characteristics (narrative and/or tabular, organised by the charting categories). Do NOT report risk-of-bias results, a pooled effect, heterogeneity, or certainty, and do NOT state or imply that any intervention is effective, beneficial, or promising — a scoping review maps evidence, it does not evaluate it.',
+  discussion:   'Summary of the evidence mapped, the gaps identified, and implications for future research or reviews. Discuss the breadth and the limitations of the mapping, not effect sizes, and draw NO effectiveness conclusions.',
+  conclusion:   'A brief conclusion about the state of, and gaps in, the evidence base — NOT a judgement of intervention effectiveness.',
+}
+
+// PRIOR 2022 section guides for an umbrella review (overview of reviews). The
+// unit of analysis is the systematic review/meta-analysis, NOT the primary
+// study: eligibility, data collection and appraisal (AMSTAR-2) operate at the
+// REVIEW level, with primary-study overlap (CCA) and GRADE certainty.
+const UMBRELLA_SECTION_GUIDE = {
+  title:        'A concise title identifying the design as an umbrella review / overview of reviews (per PRIOR) and the topic.',
+  abstract:     'A structured abstract per PRIOR (Background, Objectives, Methods, Results, Conclusions) for an OVERVIEW OF REVIEWS. Summarise findings AT THE REVIEW LEVEL — the number of included systematic reviews/meta-analyses, their AMSTAR-2 confidence, the degree of primary-study overlap, and GRADE certainty where assessed. Report effects only as summarised from the included reviews, never re-pooled from primary studies.',
+  introduction: 'Background and rationale for an overview of existing reviews, and an explicit objective targeting systematic reviews/meta-analyses on the topic. One to two short paragraphs.',
+  methods:      'PRIOR 2022 Methods for an UMBRELLA REVIEW, from the pipeline data: protocol/registration; the definition of a systematic review used as the eligibility unit; information sources and the search; the selection process; review-LEVEL data collection; quality assessment of the included reviews with AMSTAR-2 (an overall confidence rating per review); assessment of PRIMARY-STUDY OVERLAP via the corrected covered area (CCA) with an overlap category; and the synthesis method with GRADE certainty per outcome. Do NOT describe primary-study-level data extraction or a primary-study risk-of-bias tool, and do NOT re-pool primary studies — everything operates at the REVIEW level.',
+  results:      'PRIOR Results: a selection narrative from the flow counts; the characteristics of the included REVIEWS (for each review, its PICO, the number of primary studies, participants, and the effect estimates as that review reported them); the AMSTAR-2 confidence per review; the corrected covered area (CCA) and overlap category; and the GRADE-rated synthesis across reviews — using ONLY values present in the data. Do NOT present a re-pooled primary-study meta-analysis.',
+  discussion:   'Interpretation across the included reviews, the impact of review quality (AMSTAR-2) and overlap (CCA) on the conclusions, strengths and limitations, and implications. Claim no more than the included reviews and the GRADE certainty support.',
+  conclusion:   'A brief, cautious conclusion consistent with the review-level evidence and its GRADE certainty; note where high overlap or low-confidence reviews limit what can be concluded.',
+}
+
 // The draft prompt embeds the relevant pipeline data as JSON. Drop any array
 // over ~40 items (e.g. a raw search-yield corpus) so the prompt stays within
 // context — the draft needs the methodology and the included studies, not the
@@ -763,7 +790,7 @@ STYLE — write for a journal, not an internal report:
 - Follow every background or epidemiological claim (disease burden, prevalence, mechanism of action) with [CITATION NEEDED] unless a supporting source is present in the DATA; never present an uncited statistic as an established fact.
 
 SECTION TO WRITE: ${sectionLabel}
-WHAT IT SHOULD CONTAIN: ${(isRctAny ? RCT_SECTION_GUIDE : isCohort ? COHORT_SECTION_GUIDE : SECTION_DRAFT_GUIDE)[sectionKey] || SECTION_DRAFT_GUIDE[sectionKey] || 'Write this section grounded strictly in the data.'}
+WHAT IT SHOULD CONTAIN: ${(isRctAny ? RCT_SECTION_GUIDE : isCohort ? COHORT_SECTION_GUIDE : isScoping ? SCOPING_SECTION_GUIDE : isUmbrella ? UMBRELLA_SECTION_GUIDE : SECTION_DRAFT_GUIDE)[sectionKey] || SECTION_DRAFT_GUIDE[sectionKey] || 'Write this section grounded strictly in the data.'}
 
 RESEARCH DATA (the single source of truth):
 ${JSON.stringify(grounding, _draftReplacer, 2)}`
