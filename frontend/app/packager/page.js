@@ -695,7 +695,9 @@ VERDICT: NEEDS WORK`
           <div className="space-y-3">
             {[
               { key: 'manuscriptReviewed', label: `I have reviewed all ${sectionKeys.length} manuscript sections and they accurately represent my research` },
-              { key: 'flowAccurate',       label: isRCT
+              { key: 'flowAccurate',       label: isRctCompleted
+                  ? 'The CONSORT participant flow diagram numbers are accurate and reconcile with the numbers randomised, allocated and analysed'
+                  : isRCT
                   ? 'The planned participant flow diagram numbers are accurate and consistent with my Step 6 sample size'
                   : isCohort
                   ? 'The STROBE flow diagram numbers are accurate and reflect the actual enrolment and follow-up'
