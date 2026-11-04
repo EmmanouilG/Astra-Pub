@@ -577,7 +577,7 @@ VERDICT: NEEDS WORK`
                 label="Reports not retrieved (full text could not be obtained)"
                 value={reportsNotRetrieved}
                 onChange={v => { setReportsNotRetrieved(v); setReviewResult(null) }}
-                hint="PRISMA 2020: of the records sought for retrieval, those whose full text could not be obtained (e.g. paywalled, no reply to author contact). Leave 0 if all full texts were retrieved."
+                hint={`${displayChecklistName}: of the records sought for retrieval, those whose full text could not be obtained (e.g. paywalled, no reply to author contact). Leave 0 if all full texts were retrieved.`}
                 warning={reportsNotRetrieved > afterTitleAbstract && afterTitleAbstract > 0 ? 'Cannot exceed records sought for retrieval' : ''}
               />
               <CountField
