@@ -308,6 +308,12 @@ export default function ScreeningPage() {
       ? `Steps ${screeningSteps[0]}-${screeningSteps[2]}`
       : `Steps ${screeningSteps[0]}-${screeningSteps[1]}`
     const reviewChecklistName = getTypeMeta(r?.researchTypeKey)?.checklist || 'PRISMA 2020'
+    // Persona matches the review type so a scoping/umbrella isn't reviewed as a plain SR.
+    const reviewPersona =
+      r?.researchTypeKey === 'UMBRELLA_REVIEW' ? 'umbrella review (overview of reviews)'
+      : r?.researchTypeKey === 'SCOPING_REVIEW' ? 'scoping review'
+      : r?.researchTypeKey === 'META_ANALYSIS'  ? 'meta-analysis'
+      : 'systematic review'
     const isPrisma2020Family = reviewChecklistName.startsWith('PRISMA 2020')
     const isScoping = r?.researchTypeKey === 'SCOPING_REVIEW'
     const criteriaBasisLabel = isScoping ? 'PCC framework' : 'PICO'
@@ -333,7 +339,7 @@ export default function ScreeningPage() {
         + Object.values(_lit.registerCounts || {}).reduce((a, b) => a + (b || 0), 0)
       : 0
 
-    const prompt = `You are a strict systematic review methodology expert following ${reviewChecklistName}.
+    const prompt = `You are a strict ${reviewPersona} methodology expert following ${reviewChecklistName}.
 Reviewing the Screening cluster (${screeningStepsRangeLabel}: title/abstract screening${screeningSteps.length === 3 ? ', reviewer-conflict handling,' : ' and'} full-text screening).
 
 Research Title : ${r?.title || 'Unknown'}
