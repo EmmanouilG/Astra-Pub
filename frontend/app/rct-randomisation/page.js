@@ -65,7 +65,8 @@ export default function RctRandomisationPage() {
       const s = summary ? JSON.parse(summary) : {}
       const pico = r?.data?.pico || {}
       const eligibility = r?.data?.rctEligibility || {}
-      const prompt = `You are a clinical trial methodology expert following ${isRctCompleted ? 'CONSORT 2025' : 'SPIRIT 2025'}.
+      const rctCompleted = r?.researchTypeKey === 'RCT_COMPLETED'
+      const prompt = `You are a clinical trial methodology expert following ${rctCompleted ? 'CONSORT 2025' : 'SPIRIT 2025'}.
 Draft a randomisation plan for an RCT based on the following:
 
 Research Title: ${s.title || 'Unknown'}
@@ -80,7 +81,7 @@ ALLOCATION_RATIO: [Ratio of participants assigned to each arm — e.g. 1:1, 2:1;
 STRATIFICATION: [Stratification factors if used — e.g. age, site, disease severity; or state 'No stratification' with justification]
 CONCEALMENT: [Allocation concealment mechanism — e.g. central telephone randomisation, IVRS, sequentially numbered opaque sealed envelopes (SNOSE); describe how concealment is maintained until the moment of assignment]
 
-${isRctCompleted ? 'CONSORT 2025 Items 17-19' : 'SPIRIT 2025 Items 21 and 22'}: sequence generation (with allocation ratio and any blocking) and the allocation-concealment mechanism must each be described separately and in sufficient detail for replication.`
+${rctCompleted ? 'CONSORT 2025 Items 17-19' : 'SPIRIT 2025 Items 21 and 22'}: sequence generation (with allocation ratio and any blocking) and the allocation-concealment mechanism must each be described separately and in sufficient detail for replication.${rctCompleted ? '\n\nIMPORTANT: This is a COMPLETED trial reported under CONSORT 2025. Write in the PAST TENSE (what was actually done), not as a future plan. Reference ONLY CONSORT 2025 — never mention SPIRIT or any protocol-reporting standard. Where a detail is not available, write "not reported" rather than describing a plan.' : ''}`
       const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: prompt + buildPriorStepsBlock(r, 'rctRandomisation') }) })
       const json = await res.json()
       parseDraft(json.feedback)

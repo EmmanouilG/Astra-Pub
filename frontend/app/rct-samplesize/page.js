@@ -65,7 +65,8 @@ export default function RctSamplesizePage() {
       const s = summary ? JSON.parse(summary) : {}
       const pico = r?.data?.pico || {}
       const outcomes = r?.data?.rctOutcomes || {}
-      const prompt = `You are a clinical trial statistician and methodology expert following ${isRctCompleted ? 'CONSORT 2025' : 'SPIRIT 2025'}.
+      const rctCompleted = r?.researchTypeKey === 'RCT_COMPLETED'
+      const prompt = `You are a clinical trial statistician and methodology expert following ${rctCompleted ? 'CONSORT 2025' : 'SPIRIT 2025'}.
 Draft a sample size and power calculation for an RCT based on the following:
 
 Research Title: ${s.title || 'Unknown'}
@@ -81,7 +82,7 @@ SAMPLE_SIZE: [Calculated sample size per group and total — show the calculatio
 ATTRITION: [Expected dropout rate and adjusted total sample size after inflation for attrition]
 SOFTWARE: [Statistical software or formula used for the calculation — e.g. G*Power 3.1, R pwr package, PASS]
 
-Be specific. The effect size must be clinically justified, not just statistically convenient.`
+Be specific. The effect size must be clinically justified, not just statistically convenient.${rctCompleted ? '\n\nIMPORTANT: This is a COMPLETED trial reported under CONSORT 2025. Report in the PAST TENSE how the sample size was originally determined (the a priori assumptions, power and alpha) and reconcile with the achieved numbers; do not write a future plan. Reference ONLY CONSORT 2025 — never mention SPIRIT or any protocol-reporting standard. Where a detail is not available, write "not reported" rather than inventing one.' : ''}`
       const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: prompt + buildPriorStepsBlock(r, 'rctSamplesize') }) })
       const json = await res.json()
       parseDraft(json.feedback)

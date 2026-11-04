@@ -64,7 +64,8 @@ export default function RctOutcomesPage() {
       const summary = sessionStorage.getItem('final_summary')
       const s = summary ? JSON.parse(summary) : {}
       const pico = r?.data?.pico || {}
-      const prompt = `You are a clinical trial methodology expert following ${isRctCompleted ? 'CONSORT 2025' : 'SPIRIT 2025'}.
+      const rctCompleted = r?.researchTypeKey === 'RCT_COMPLETED'
+      const prompt = `You are a clinical trial methodology expert following ${rctCompleted ? 'CONSORT 2025' : 'SPIRIT 2025'}.
 Draft outcome definitions for an RCT based on the following:
 
 Research Title: ${s.title || 'Unknown'}
@@ -78,7 +79,7 @@ SECONDARY: [List secondary outcomes, one per line starting with a dash — inclu
 TOOLS: [Validated measurement instruments for each outcome — name the tool, its validation status, and who administers it]
 TIMEPOINTS: [When each outcome is assessed — baseline, during intervention, end of treatment, follow-up. State the exact schedule.]
 
-Be specific. Each outcome must be pre-specified and measurable without ambiguity.`
+Be specific. Each outcome must be pre-specified and measurable without ambiguity.${rctCompleted ? '\n\nIMPORTANT: This is a COMPLETED trial reported under CONSORT 2025. Write in the PAST TENSE (what was actually measured), not as a future plan. Reference ONLY CONSORT 2025 — never mention SPIRIT or any protocol-reporting standard. Where a detail is not available, write "not reported" rather than describing a plan.' : ''}`
       const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: prompt + buildPriorStepsBlock(r, 'rctOutcomes') }) })
       const json = await res.json()
       parseDraft(json.feedback)

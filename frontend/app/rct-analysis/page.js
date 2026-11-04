@@ -66,7 +66,8 @@ export default function RctAnalysisPage() {
       const pico = r?.data?.pico || {}
       const outcomes = r?.data?.rctOutcomes || {}
       const samplesize = r?.data?.rctSamplesize || {}
-      const prompt = `You are a clinical trial statistician following ${isRctCompleted ? 'CONSORT 2025' : 'SPIRIT 2025'}.
+      const rctCompleted = r?.researchTypeKey === 'RCT_COMPLETED'
+      const prompt = `You are a clinical trial statistician following ${rctCompleted ? 'CONSORT 2025' : 'SPIRIT 2025'}.
 Draft a statistical analysis plan for an RCT based on the following:
 
 Research Title: ${s.title || 'Unknown'}
@@ -84,7 +85,7 @@ PER_PROTOCOL: [Per-protocol analysis description — definition of protocol adhe
 MISSING_DATA: [Missing data handling strategy — assumed mechanism (MCAR/MAR/MNAR), method used (multiple imputation, MMRM, last observation carried forward — LOCF discouraged), sensitivity analysis for missing data assumptions]
 SUBGROUPS: [Pre-specified subgroup analyses — list each subgroup with the interaction test planned; or state 'No subgroup analyses pre-specified' if none]
 
-All analyses must be pre-specified. Post-hoc analyses must be clearly labelled as exploratory.`
+All analyses must be pre-specified. Post-hoc analyses must be clearly labelled as exploratory.${rctCompleted ? '\n\nIMPORTANT: This is a COMPLETED trial reported under CONSORT 2025. Write in the PAST TENSE (the analyses that were actually pre-specified and performed), not as a future plan. Reference ONLY CONSORT 2025 — never mention SPIRIT or any protocol-reporting standard. Where a detail is not available, write "not reported" rather than describing a plan.' : ''}`
       const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: prompt + buildPriorStepsBlock(r, 'rctAnalysis') }) })
       const json = await res.json()
       parseDraft(json.feedback)

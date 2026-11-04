@@ -64,7 +64,8 @@ export default function RctEligibilityPage() {
       const summary = sessionStorage.getItem('final_summary')
       const s = summary ? JSON.parse(summary) : {}
       const pico = r?.data?.pico || {}
-      const prompt = `You are a clinical trial methodology expert following ${isRctCompleted ? 'CONSORT 2025' : 'SPIRIT 2025'}.
+      const rctCompleted = r?.researchTypeKey === 'RCT_COMPLETED'
+      const prompt = `You are a clinical trial methodology expert following ${rctCompleted ? 'CONSORT 2025' : 'SPIRIT 2025'}.
 Draft participant eligibility criteria for an RCT based on the following:
 
 Research Title: ${s.title || 'Unknown'}
@@ -79,7 +80,7 @@ EXCLUSION: [List each exclusion criterion on a new line, starting with a dash]
 SETTING: [Clinical setting and locations where participants will be recruited]
 JUSTIFICATION: [1-2 sentences explaining how the criteria define a homogeneous, clinically relevant population]
 
-Be specific and operationalizable. Each criterion should be clear enough for any clinician to apply without ambiguity.`
+Be specific and operationalizable. Each criterion should be clear enough for any clinician to apply without ambiguity.${rctCompleted ? '\n\nIMPORTANT: This is a COMPLETED trial reported under CONSORT 2025. Write in the PAST TENSE (what was actually done), not as a future plan. Reference ONLY CONSORT 2025 — never mention SPIRIT or any protocol-reporting standard. Where a detail is not available, write "not reported" rather than describing a plan.' : ''}`
       const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: prompt + buildPriorStepsBlock(r, 'rctEligibility') }) })
       const json = await res.json()
       parseDraft(json.feedback)

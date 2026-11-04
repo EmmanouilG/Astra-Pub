@@ -64,7 +64,8 @@ export default function RctInterventionsPage() {
       const summary = sessionStorage.getItem('final_summary')
       const s = summary ? JSON.parse(summary) : {}
       const pico = r?.data?.pico || {}
-      const prompt = `You are a clinical trial methodology expert following ${isRctCompleted ? 'CONSORT 2025' : 'SPIRIT 2025'}.
+      const rctCompleted = r?.researchTypeKey === 'RCT_COMPLETED'
+      const prompt = `You are a clinical trial methodology expert following ${rctCompleted ? 'CONSORT 2025' : 'SPIRIT 2025'}.
 Draft a detailed intervention description for an RCT based on the following:
 
 Research Title: ${s.title || 'Unknown'}
@@ -78,7 +79,7 @@ CONTROL: [Detailed description of the control/comparator arm — placebo, usual 
 PROCEDURES: [Step-by-step procedures for delivering each arm — timeline, visits, measurements at each timepoint]
 FIDELITY: [How intervention fidelity will be monitored and ensured — training, checklists, supervision, recording]
 
-Be specific enough that another researcher could replicate each arm without contacting the authors (${isRctCompleted ? 'CONSORT 2025 Item 13' : 'SPIRIT 2025 Item 15'}).`
+Be specific enough that another researcher could replicate each arm without contacting the authors (${rctCompleted ? 'CONSORT 2025 Item 13' : 'SPIRIT 2025 Item 15'}).${rctCompleted ? '\n\nIMPORTANT: This is a COMPLETED trial reported under CONSORT 2025. Write in the PAST TENSE (what was actually delivered), not as a future plan. Reference ONLY CONSORT 2025 — never mention SPIRIT or any protocol-reporting standard. Where a detail is not available, write "not reported" rather than describing a plan.' : ''}`
       const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: prompt + buildPriorStepsBlock(r, 'rctInterventions') }) })
       const json = await res.json()
       parseDraft(json.feedback)

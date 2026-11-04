@@ -65,8 +65,13 @@ export default function RctBlindingPage() {
       const s = summary ? JSON.parse(summary) : {}
       const pico = r?.data?.pico || {}
       const interventions = r?.data?.rctInterventions || {}
-      const prompt = `You are a clinical trial methodology expert following ${isRctCompleted ? 'CONSORT 2025' : 'SPIRIT 2025'}.
-Draft a blinding plan for an RCT based on the following:
+      // Derive the type from the research object directly: the isRctCompleted
+      // STATE is set in the same mount effect that calls draftBlinding(r), so it
+      // is still false here on first draft (React batches the setState) — reading
+      // it would wrongly draft every completed RCT with the SPIRIT protocol prompt.
+      const rctCompleted = r?.researchTypeKey === 'RCT_COMPLETED'
+      const prompt = `You are a clinical trial methodology expert following ${rctCompleted ? 'CONSORT 2025' : 'SPIRIT 2025'}.
+${rctCompleted ? 'Describe how blinding was carried out in this COMPLETED trial, in the past tense, based on the following:' : 'Draft a blinding plan for this RCT protocol based on the following:'}
 
 Research Title: ${s.title || 'Unknown'}
 Intervention: ${pico.I || 'Unknown'}
@@ -80,7 +85,7 @@ METHOD: [How blinding is achieved — identical appearance of active and placebo
 UNBLINDING_PROCEDURE: [When and how unblinding occurs — emergency unblinding criteria, who holds the code, procedure for breaking the blind]
 BIAS_DISCUSSION: [If any role cannot be blinded, state who, why it is not possible for this intervention type, and how the resulting performance/detection bias will be minimised]
 
-${isRctCompleted ? 'CONSORT 2025 Item 20' : 'SPIRIT 2025 Item 24'}: if blinding is not possible, this must be explicitly stated with the reason.`
+${rctCompleted ? 'CONSORT 2025 Item 20' : 'SPIRIT 2025 Item 24'}: if blinding is not possible, this must be explicitly stated with the reason.${rctCompleted ? '\n\nIMPORTANT: This trial is COMPLETE and is reported under CONSORT 2025. Write entirely in the PAST TENSE (what was actually done, e.g. "participants were blinded"), not as a future plan. Reference ONLY CONSORT 2025 — never mention SPIRIT or any protocol-reporting standard. Where a specific detail is not available, write "not reported" rather than describing what should be done.' : ''}`
       const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: prompt + buildPriorStepsBlock(r, 'rctBlinding') }) })
       const json = await res.json()
       parseDraft(json.feedback)
