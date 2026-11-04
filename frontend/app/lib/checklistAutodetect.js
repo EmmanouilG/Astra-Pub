@@ -62,7 +62,7 @@ const AUTODETECT_RULES = {
     12: 'risk_of_bias',           // methods for assessing risk of bias
     13: 'synthesis',              // methods for synthesising results
   },
-  // PRISMA 2020 + MOOSE (61 items). PRISMA process items + the unambiguous
+  // PRISMA 2020 + MOOSE (62 items). PRISMA process items + the unambiguous
   // MOOSE process items only; MOOSE content/appraisal items stay manual.
   META_ANALYSIS: {
     4:  'research_question',
