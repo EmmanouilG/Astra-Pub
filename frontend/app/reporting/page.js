@@ -519,6 +519,8 @@ export default function ReportingPage() {
     randomised:               0,
     allocatedIntervention:    0,
     allocatedComparator:      0,
+    excludedPostRandomisationIntervention: 0,
+    excludedPostRandomisationComparator:   0,
     lostFollowUpIntervention: 0,
     lostFollowUpComparator:   0,
     analysedIntervention:     0,
@@ -680,8 +682,8 @@ export default function ReportingPage() {
   const rctFlowConsistent =
     afterExclusion >= 0 &&
     allocatedTotal === rctFlow.randomised &&
-    rctFlow.analysedIntervention <= rctFlow.allocatedIntervention - rctFlow.lostFollowUpIntervention &&
-    rctFlow.analysedComparator   <= rctFlow.allocatedComparator   - rctFlow.lostFollowUpComparator
+    rctFlow.analysedIntervention <= rctFlow.allocatedIntervention - rctFlow.lostFollowUpIntervention - rctFlow.excludedPostRandomisationIntervention &&
+    rctFlow.analysedComparator   <= rctFlow.allocatedComparator   - rctFlow.lostFollowUpComparator   - rctFlow.excludedPostRandomisationComparator
 
   const updateFlow = (key, value) => {
     setFlow(prev => ({ ...prev, [key]: value }))
@@ -825,6 +827,7 @@ ${JSON.stringify(grounding, _draftReplacer, 2)}`
   const rl = isRctCompleted ? {
     assessed: 'Assessed for eligibility', excluded: 'Excluded before randomisation', randomised: 'Randomised',
     allocI: 'Allocated — intervention arm', allocC: 'Allocated — comparator arm',
+    exclPostI: 'Excluded after randomisation — intervention arm', exclPostC: 'Excluded after randomisation — comparator arm',
     lostI: 'Lost to follow-up — intervention arm', lostC: 'Lost to follow-up — comparator arm',
     analI: 'Analysed — intervention arm', analC: 'Analysed — comparator arm',
   } : {
@@ -967,6 +970,8 @@ Actual participant flow:
 - Randomised: ${rctFlow.randomised}
 - Allocated — intervention arm: ${rctFlow.allocatedIntervention}
 - Allocated — comparator arm: ${rctFlow.allocatedComparator}
+- Excluded after randomisation — intervention arm: ${rctFlow.excludedPostRandomisationIntervention}
+- Excluded after randomisation — comparator arm: ${rctFlow.excludedPostRandomisationComparator}
 - Lost to follow-up — intervention arm: ${rctFlow.lostFollowUpIntervention}
 - Lost to follow-up — comparator arm: ${rctFlow.lostFollowUpComparator}
 - Analysed — intervention arm: ${rctFlow.analysedIntervention}
@@ -1230,7 +1235,7 @@ VERDICT: NEEDS WORK`
             <div className="bg-blue-950 border border-blue-800 rounded-xl px-4 py-3">
               <p className="text-blue-300 text-xs leading-relaxed">
                 {isRctCompleted
-                  ? '✦ Enter the ACTUAL participant numbers from the completed trial. They must be internally consistent (randomised = allocated across arms; analysed ≤ allocated − lost) and reconcile with the numbers analysed in your results.'
+                  ? '✦ Enter the ACTUAL participant numbers from the completed trial. They must be internally consistent (randomised = allocated across arms; analysed ≤ allocated − lost − excluded after randomisation) and reconcile with the numbers analysed in your results.'
                   : '✦ The trial hasn\'t been conducted yet, so these are planned/target numbers — reference the sample size from Step 6 and the allocation ratio from Step 7 when filling this in.'}
               </p>
             </div>
@@ -1259,6 +1264,15 @@ VERDICT: NEEDS WORK`
                 hint={`Both arms should sum to ${rctFlow.randomised} (the randomised total)`} />
             </div>
 
+            {isRctCompleted && (
+            <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
+              <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Excluded after randomisation</p>
+              <FlowNumber label={rl.exclPostI} value={rctFlow.excludedPostRandomisationIntervention} onChange={v => updateRctFlow('excludedPostRandomisationIntervention', v)} />
+              <FlowNumber label={rl.exclPostC} value={rctFlow.excludedPostRandomisationComparator} onChange={v => updateRctFlow('excludedPostRandomisationComparator', v)}
+                hint="Randomised but excluded from the analysis (e.g. primary endpoint not measurable, ineligibility found after allocation). Record the per-arm reasons on the Results step." />
+            </div>
+            )}
+
             <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
               <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Follow-Up</p>
               <FlowNumber label={rl.lostI} value={rctFlow.lostFollowUpIntervention} onChange={v => updateRctFlow('lostFollowUpIntervention', v)} />
@@ -1271,13 +1285,13 @@ VERDICT: NEEDS WORK`
                 label={rl.analI}
                 value={rctFlow.analysedIntervention}
                 onChange={v => updateRctFlow('analysedIntervention', v)}
-                hint={`Should be ≤ ${rctFlow.allocatedIntervention - rctFlow.lostFollowUpIntervention} (allocated minus lost to follow-up)`}
+                hint={`Should be ≤ ${rctFlow.allocatedIntervention - rctFlow.lostFollowUpIntervention - rctFlow.excludedPostRandomisationIntervention} (allocated − lost${isRctCompleted ? ' − excluded after randomisation' : ''})`}
               />
               <FlowNumber
                 label={rl.analC}
                 value={rctFlow.analysedComparator}
                 onChange={v => updateRctFlow('analysedComparator', v)}
-                hint={`Should be ≤ ${rctFlow.allocatedComparator - rctFlow.lostFollowUpComparator} (allocated minus lost to follow-up)`}
+                hint={`Should be ≤ ${rctFlow.allocatedComparator - rctFlow.lostFollowUpComparator - rctFlow.excludedPostRandomisationComparator} (allocated − lost${isRctCompleted ? ' − excluded after randomisation' : ''})`}
               />
             </div>
 

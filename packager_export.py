@@ -374,6 +374,12 @@ def flow_dict_from_numbers(flow: dict, is_rct: bool = False, is_cohort: bool = F
                     {"label": "Allocated — comparator arm", "count": n("allocatedComparator")},
                 ]},
                 {"label": "Follow-Up", "boxes": [
+                    # A completed trial (CONSORT Item 22) must show exclusions AFTER
+                    # randomisation per arm with reasons; a protocol has none yet.
+                    *([
+                        {"label": "Excluded after randomisation — intervention arm", "count": n("excludedPostRandomisationIntervention")},
+                        {"label": "Excluded after randomisation — comparator arm", "count": n("excludedPostRandomisationComparator")},
+                    ] if completed else []),
                     {"label": ("Lost to follow-up — intervention arm" if completed else "Anticipated loss — intervention arm"), "count": n("lostFollowUpIntervention")},
                     {"label": ("Lost to follow-up — comparator arm" if completed else "Anticipated loss — comparator arm"), "count": n("lostFollowUpComparator")},
                 ]},
