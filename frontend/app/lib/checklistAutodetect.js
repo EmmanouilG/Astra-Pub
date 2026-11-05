@@ -146,6 +146,42 @@ const AUTODETECT_RULES = {
   },
 }
 
+// ------------------------------------------------------------
+// CONTENT GATES. Some checklist items are backed by a step that can be marked
+// COMPLETE while the SPECIFIC field the item reports is still empty or holds
+// the honest "not reported" marker. For those items, step completion alone is
+// NOT enough to pre-check the box — the recorded data must actually confirm the
+// item. This is applied ON TOP of the step-completion rule above.
+//
+// The main case is the CONSORT 2025 completed-RCT RESULTS items: a researcher
+// can finish the results step (step 11) having entered "not reported" for, say,
+// the baseline-by-arm table or harms. Pre-checking those as "Astra-detected"
+// would overstate compliance (and a peer review rightly flags it). So each is
+// gated on its actual field in research.data.rctResults.
+// ------------------------------------------------------------
+
+// True only when a field holds real, confirming content — not empty, not the
+// "not reported" honesty marker, not a bare placeholder.
+function hasContent(v) {
+  if (typeof v !== 'string') return false
+  const s = v.trim()
+  if (!s) return false
+  if (/not reported/i.test(s)) return false     // the app's explicit "we don't have this" marker
+  if (/^\[[^\]]*\]$/.test(s)) return false       // a bare [bracketed placeholder]
+  if (/^(n\/?a|tbd|unknown|-|–|—)$/i.test(s)) return false
+  return true
+}
+
+const CONTENT_GATES = {
+  RCT_COMPLETED: {
+    22: r => { const d = r?.data?.rctResults || {}; return hasContent(d.lossReasonsIntervention) || hasContent(d.lossReasonsComparator) }, // flow losses/exclusions WITH REASONS
+    23: r => hasContent(r?.data?.rctResults?.recruitmentDates),                                                                            // recruitment & follow-up dates
+    25: r => hasContent(r?.data?.rctResults?.baseline),                                                                                    // baseline table by group
+    26: r => { const o = r?.data?.rctResults?.outcomes; return Array.isArray(o) && o.some(x => hasContent(x?.intervention) && hasContent(x?.comparator) && hasContent(x?.effect)) }, // an outcome reported per group with an effect estimate
+    27: r => hasContent(r?.data?.rctResults?.harms),                                                                                       // harms by group
+  },
+}
+
 // Return { itemNumber: true } for every checklist item that a COMPLETED
 // upstream step backs for this research. Pure, deterministic, side-effect free.
 // Empty object when the type is unknown, has no rules, or no backing step is
@@ -160,13 +196,17 @@ export function autoDetectChecklistItems(researchTypeKey, research) {
     steps.filter(s => completedNumbers.has(s.number)).map(s => s.key)
   )
 
+  const gates = CONTENT_GATES[researchTypeKey] || {}
   const detected = {}
   for (const [itemNum, need] of Object.entries(rules)) {
     const needs = Array.isArray(need) ? need : [need]
     // ALL required steps must be completed for the item to count as backed.
-    if (needs.length > 0 && needs.every(k => doneKeys.has(k))) {
-      detected[Number(itemNum)] = true
-    }
+    if (!(needs.length > 0 && needs.every(k => doneKeys.has(k)))) continue
+    // Content-dependent items also need the recorded data to CONFIRM them — a
+    // completed step whose field is empty or "not reported" must not pre-check.
+    const gate = gates[Number(itemNum)]
+    if (gate && !gate(research)) continue
+    detected[Number(itemNum)] = true
   }
   return detected
 }
