@@ -660,6 +660,7 @@ def build_reporting_checklist(research_type: str, checklist: str) -> List[Dict]:
     Builds a statistical reporting checklist specific to
     the research type and methodology standard.
     """
+    is_completed_rct = research_type == "RCT_COMPLETED"
     if research_type == "RCT_COMPLETED":
         research_type = "RCT"   # trial-level statistical reporting, same as the RCT
     if research_type == "SCOPING_REVIEW":
@@ -689,7 +690,7 @@ def build_reporting_checklist(research_type: str, checklist: str) -> List[Dict]:
             {"item": "Report subgroup analyses if conducted", "mandatory": False},
         ],
         "RCT": [
-            {"item": "Report planned participant flow diagram", "mandatory": True},
+            {"item": f"Report the {'actual' if is_completed_rct else 'planned'} participant flow diagram", "mandatory": True},
             {"item": "Report baseline characteristics (Table 1)", "mandatory": True},
             {"item": "Report primary and secondary outcomes", "mandatory": True},
             {"item": "Report both ITT and per-protocol analyses", "mandatory": True},

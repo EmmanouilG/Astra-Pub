@@ -780,7 +780,7 @@ export default function ReportingPage() {
 
 ABSOLUTE RULES (violating any of these makes the output unusable):
 - Use ONLY facts, numbers, studies and citations that appear in the DATA. The DATA is the single source of truth.
-- NEVER invent or guess a study, author, year, journal, DOI, PMID, sample size, event count, p-value, risk ratio, confidence interval, I2, or any other statistic. If it is not in the DATA, do not write it.
+- NEVER invent or guess a study, author, year, journal, DOI, PMID, registration/registry number or trial ID (e.g. NCT, EudraCT, ISRCTN, NTR), registration date, sample size, event count, p-value, risk ratio, confidence interval, I2, or any other statistic or identifier. If it is not in the DATA, do not write it — even if you recognise the trial or topic, NEVER supply an identifier, number, date or fact from outside knowledge.
 - If a needed detail is absent from the DATA, omit it or write "[not reported]" — never fabricate a plausible value.
 - Report every effect estimate with the SAME point value and uncertainty shown in the DATA; do not strengthen it, round the uncertainty away, or drop a sensitivity analysis that weakens it.
 - Keep all claims consistent with the certainty/GRADE rating in the DATA; do not overstate.
@@ -878,13 +878,13 @@ ${JSON.stringify(grounding, _draftReplacer, 2)}`
       // map back to each item's descriptive text so anything downstream
       // (Step 13's checklist tab, the exported PDF) shows the real
       // checklist wording instead of bare numbers.
-      prismaChecklistItems:  Object.keys(checkedItems)
+      authorChecklistItems:  Object.keys(checkedItems)
         .filter(k => checkedItems[k])
         .map(k => checklistItems.find(i => i.item === Number(k))?.label)
         .filter(Boolean),
       // Full checklist with per-item status, so Step 13's exported PDF can list
       // every item (addressed and not), not only the ticked ones.
-      prismaChecklistFull:  checklistItems.map(i => ({ item: i.item, label: i.label, checked: !!checkedItems[i.item], optional: !!i.optional })),
+      authorChecklistFull:  checklistItems.map(i => ({ item: i.item, label: i.label, checked: !!checkedItems[i.item], optional: !!i.optional })),
       checks,
     }
     saveStepData(id, 'reporting', data)

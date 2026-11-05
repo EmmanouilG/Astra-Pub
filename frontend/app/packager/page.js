@@ -142,8 +142,8 @@ export default function Packager() {
             }
             if (rep.coverLetter)   setCoverLetter(rep.coverLetter)
             if (rep.targetJournal) setTargetJournal(rep.targetJournal)
-            if (rep.prismaChecklistItems?.length) setAuthorChecklist(rep.prismaChecklistItems)
-            if (rep.prismaChecklistFull?.length) setAuthorChecklistFull(rep.prismaChecklistFull)
+            if ((rep.authorChecklistItems || rep.prismaChecklistItems)?.length) setAuthorChecklist((rep.authorChecklistItems || rep.prismaChecklistItems))
+            if ((rep.authorChecklistFull || rep.prismaChecklistFull)?.length) setAuthorChecklistFull((rep.authorChecklistFull || rep.prismaChecklistFull))
             if (rIsRctAny) {
               if (rep.rctFlow) setRctFlowNumbers(prev => ({ ...prev, ...rep.rctFlow }))
             } else if (r.researchTypeKey === 'COHORT_STUDY') {
@@ -233,8 +233,8 @@ export default function Packager() {
         // reporting step is saved under prismaChecklistItems — without this,
         // Step 13 only ever sees the AI draft's (usually empty) checklist,
         // so the real count never carries forward into review/packaging.
-        if (rep.prismaChecklistItems?.length) setAuthorChecklist(rep.prismaChecklistItems)
-        if (rep.prismaChecklistFull?.length) setAuthorChecklistFull(rep.prismaChecklistFull)
+        if ((rep.authorChecklistItems || rep.prismaChecklistItems)?.length) setAuthorChecklist((rep.authorChecklistItems || rep.prismaChecklistItems))
+        if ((rep.authorChecklistFull || rep.prismaChecklistFull)?.length) setAuthorChecklistFull((rep.authorChecklistFull || rep.prismaChecklistFull))
         if (rIsRctAny) {
           if (rep.rctFlow) setRctFlowNumbers(prev => ({ ...prev, ...rep.rctFlow }))
         } else if (rIsCohort) {

@@ -53,12 +53,12 @@ export default function FinalReviewPage() {
       flow_diagram:        isRCTPayload
         ? ((pkg.rct_flow_diagram && Object.keys(pkg.rct_flow_diagram).length) ? pkg.rct_flow_diagram : (rep.rctFlow || {}))
         : ((pkg.flow_diagram && Object.keys(pkg.flow_diagram).length) ? pkg.flow_diagram : (rep.flow || {})),
-      author_checklist:    (pkg.author_checklist?.length ? pkg.author_checklist : rep.prismaChecklistItems) || [],
+      author_checklist:    (pkg.author_checklist?.length ? pkg.author_checklist : (rep.authorChecklistItems || rep.prismaChecklistItems)) || [],
       // Full per-item checklist (with status) so the packaged PDF lists every
       // item AND the "N of M items addressed" count line (markdown_from_full_checklist,
       // api.py), matching the Step-14 submission download. reporting persists
       // prismaChecklistFull; without this the package PDF dropped the count line.
-      author_checklist_full: (pkg.author_checklist_full?.length ? pkg.author_checklist_full : rep.prismaChecklistFull) || [],
+      author_checklist_full: (pkg.author_checklist_full?.length ? pkg.author_checklist_full : (rep.authorChecklistFull || rep.prismaChecklistFull)) || [],
       search:              research?.data?.search  || null,
       rob_data:            research?.data?.quality || null,
     }
