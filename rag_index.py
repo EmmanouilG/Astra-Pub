@@ -42,48 +42,92 @@ from typing import Dict, List, Optional
 import numpy as np
 
 # ------------------------------------------------------------------ embedder --
-# Local, swappable. To move to a hosted embedder later, replace ONLY the body of
-# `embed_texts` (and bump _MODEL_NAME / the manifest's "model") — every caller
-# stays the same.
-#
-# bge-small-en-v1.5: 384-dim, strong retrieval quality for scientific prose,
-# ~130 MB, comfortable on CPU. BGE models want a short instruction prefix on the
-# QUERY side only (documents are embedded as-is).
-_MODEL_NAME = "BAAI/bge-small-en-v1.5"
-_QUERY_PREFIX = "Represent this sentence for searching relevant passages: "
-_EMBED_DIM = 384
+# Provider-aware + swappable, chosen from the environment AT CALL TIME:
+#   VOYAGE_API_KEY  -> Voyage hosted embeddings   (recommended for deployment)
+#   OPENAI_API_KEY  -> OpenAI hosted embeddings
+#   neither         -> local sentence-transformers (no key; local dev / offline)
+# Hosted backends are plain HTTPS calls (no PyTorch), so the deployed backend
+# (Railway) stays small; local keeps full offline/private operation. Vectors are
+# L2-normalised here for EVERY backend, so a dot product is cosine similarity and
+# retrieval code is identical regardless of which embedder produced the index.
+# The index and the queries must use the SAME embedder (same environment), which
+# they do; retrieve() also guards against a dimension mismatch just in case.
+_LOCAL_MODEL_NAME = "BAAI/bge-small-en-v1.5"   # local fallback (needs sentence-transformers)
+_LOCAL_QUERY_PREFIX = "Represent this sentence for searching relevant passages: "
+_VOYAGE_MODEL = os.environ.get("VOYAGE_MODEL", "voyage-3.5")      # override via env if needed
+_OPENAI_MODEL = os.environ.get("OPENAI_MODEL", "text-embedding-3-small")
+_EMBED_DIM = 384   # nominal; only used for the empty-input array shape
 
-_model = None
+_local_model = None
 
 
-def _get_model():
-    """Lazy-load the embedding model once (downloads on first use, then cached
-    by sentence-transformers under the HF cache). Import is deferred so the rest
-    of the module (and its tests) load even before the lib is installed."""
-    global _model
-    if _model is None:
+def _provider() -> str:
+    if os.environ.get("VOYAGE_API_KEY"):
+        return "voyage"
+    if os.environ.get("OPENAI_API_KEY"):
+        return "openai"
+    return "local"
+
+
+def active_model() -> str:
+    """Identifier of the embedder currently in use (recorded in the manifest)."""
+    return {"voyage": f"voyage:{_VOYAGE_MODEL}",
+            "openai": f"openai:{_OPENAI_MODEL}",
+            "local": f"local:{_LOCAL_MODEL_NAME}"}[_provider()]
+
+
+def _l2_normalise(vecs: np.ndarray) -> np.ndarray:
+    norms = np.linalg.norm(vecs, axis=1, keepdims=True)
+    norms[norms == 0] = 1.0
+    return (vecs / norms).astype(np.float32)
+
+
+def _get_local_model():
+    """Lazy-load the local model once (downloads on first use). Deferred import so
+    the module loads even where sentence-transformers isn't installed (e.g. a
+    hosted-embedder deployment) — the hosted path never touches it."""
+    global _local_model
+    if _local_model is None:
         from sentence_transformers import SentenceTransformer
-        _model = SentenceTransformer(_MODEL_NAME)
-    return _model
+        _local_model = SentenceTransformer(_LOCAL_MODEL_NAME)
+    return _local_model
+
+
+def _embed_hosted(texts: List[str], provider: str, is_query: bool) -> np.ndarray:
+    """Call a hosted embeddings API over HTTPS (no PyTorch). Batched; results are
+    L2-normalised. Verified request/response shapes: Voyage and OpenAI both take
+    {model, input:[...]} with a Bearer key and return data[].embedding in input
+    order (we also sort by the returned index defensively)."""
+    import requests
+    if provider == "voyage":
+        url, key = "https://api.voyageai.com/v1/embeddings", os.environ["VOYAGE_API_KEY"]
+        base = {"model": _VOYAGE_MODEL, "input_type": "query" if is_query else "document"}
+    else:  # openai
+        url, key = "https://api.openai.com/v1/embeddings", os.environ["OPENAI_API_KEY"]
+        base = {"model": _OPENAI_MODEL, "encoding_format": "float"}
+    headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
+    out: List[list] = []
+    BATCH = 128
+    for i in range(0, len(texts), BATCH):
+        r = requests.post(url, headers=headers, json={**base, "input": texts[i:i + BATCH]}, timeout=90)
+        r.raise_for_status()
+        data = sorted(r.json().get("data", []), key=lambda d: d.get("index", 0))
+        out.extend(d["embedding"] for d in data)
+    return _l2_normalise(np.asarray(out, dtype=np.float32))
 
 
 def embed_texts(texts: List[str], is_query: bool = False) -> np.ndarray:
-    """Embed a list of strings -> float32 array (N, dim), L2-normalised so a dot
-    product is cosine similarity. `is_query=True` adds the BGE retrieval prefix.
-
-    This is the ONLY place the embedding backend is chosen. Swap its body to go
-    hosted; keep the signature and the normalised-vector contract."""
+    """Embed strings -> float32 (N, dim), L2-normalised (dot product = cosine).
+    Backend chosen by _provider(); hosted for a deployed key, else local."""
     if not texts:
         return np.zeros((0, _EMBED_DIM), dtype=np.float32)
-    model = _get_model()
-    inputs = [(_QUERY_PREFIX + t) if is_query else t for t in texts]
-    vecs = model.encode(
-        inputs,
-        normalize_embeddings=True,
-        convert_to_numpy=True,
-        batch_size=32,
-        show_progress_bar=False,
-    )
+    provider = _provider()
+    if provider in ("voyage", "openai"):
+        return _embed_hosted(list(texts), provider, is_query)
+    model = _get_local_model()
+    inputs = [(_LOCAL_QUERY_PREFIX + t) if is_query else t for t in texts]
+    vecs = model.encode(inputs, normalize_embeddings=True, convert_to_numpy=True,
+                        batch_size=32, show_progress_bar=False)
     return np.asarray(vecs, dtype=np.float32)
 
 
@@ -240,8 +284,8 @@ def build_index(papers: List[Dict], project_id: str) -> Dict:
     with open(os.path.join(d, "chunks.json"), "w", encoding="utf-8") as fh:
         json.dump([{"text": t, "meta": m} for t, m in zip(chunks, metas)], fh, ensure_ascii=False)
     manifest = {
-        "model": _MODEL_NAME,
-        "dim": _EMBED_DIM,
+        "model": active_model(),
+        "dim": int(embs.shape[1]) if embs.shape[0] else _EMBED_DIM,
         "papers_total": len(papers),
         "papers_with_text": papers_with_text,
         "chunks": len(chunks),
@@ -277,6 +321,10 @@ def retrieve(query: str, project_id: str, top_k: int = 8,
     if embs.shape[0] == 0:
         return []
     q = embed_texts([query], is_query=True)[0]
+    if embs.shape[1] != q.shape[0]:
+        # Index was built with a different embedder (dimension mismatch) — refuse
+        # rather than crash; the caller falls back to its non-RAG behaviour.
+        return []
     scores = embs @ q                      # cosine (vectors are normalised)
     order = np.argsort(-scores)
 
