@@ -62,6 +62,50 @@ def _paper_text(paper: Dict, limit: int = _MAX_PER_PAPER) -> str:
     return text[:limit]
 
 
+_PICO_RETRIEVAL_QUERY = ("population or participants, intervention exposure or concept, "
+                         "comparison, outcomes or context, study design, and the overall "
+                         "research question")
+
+
+def _rag_paper_text(paper: Dict, limit: int, project_id: str) -> str:
+    """RAG per-paper source for induction/provenance: the abstract plus the
+    passages most relevant to PICO/PCC retrieved across THIS paper's full text,
+    capped to `limit` so the single induction prompt's TOTAL budget is unchanged
+    (PICO induction is one prompt over every paper — unlike per-study extraction,
+    it can't feed each paper's whole text). The win: within the same budget, the
+    post-abstract slice is the PICO-relevant passage, not a blind prefix. Returns
+    "" when the paper has no chunks in the index, so the caller falls back."""
+    import rag_index
+    pid = rag_index.paper_id(paper)
+    hits = rag_index.retrieve(_PICO_RETRIEVAL_QUERY, project_id, top_k=3, restrict_paper_id=pid)
+    if not hits:
+        return ""  # paper not in index -> fall back to _paper_text
+    parts, seen = [], set()
+    ab = (paper.get("abstract") or "").strip()
+    if ab:
+        parts.append("Abstract: " + ab)
+    for h in hits:
+        if h["text"] not in seen:
+            seen.add(h["text"])
+            parts.append(h["text"])
+    return " ".join(parts).strip()[:limit]
+
+
+def _paper_source(paper: Dict, limit: int, project_id: str = None) -> str:
+    """Per-paper text for induction/provenance. Uses RAG passages when a project
+    index exists (deterministic, so induction and its Step review see IDENTICAL
+    text — reviewer parity), else the budget-trimmed abstract/full-text prefix
+    (today's behaviour). Any RAG failure falls back, so nothing regresses."""
+    if project_id:
+        try:
+            rag = _rag_paper_text(paper, limit, project_id)
+            if rag:
+                return rag
+        except Exception:
+            pass
+    return _paper_text(paper, limit)
+
+
 def _norm_doi(d: str) -> str:
     d = (d or "").strip().lower()
     for pre in ("https://doi.org/", "http://doi.org/", "https://dx.doi.org/", "doi.org/", "doi:"):
@@ -123,24 +167,28 @@ def _prepare(papers: List[Dict]):
     return papers, per_paper, n_text, duplicates_removed
 
 
-def _provenance(papers: List[Dict], per_paper: int) -> List[Dict]:
+def _provenance(papers: List[Dict], per_paper: int, sources: List[str] = None) -> List[Dict]:
     """Per-paper record the step review fact-checks against — built from the SAME
-    per_paper budget the draft/induction read, so reviewer and drafter have
-    parity and both see the full abstract (ONE cap site, here)."""
-    return [
-        {"n": i, "title": p.get("title", ""), "authors": p.get("authors", []),
-         "year": p.get("year", ""), "doi": p.get("doi", ""),
-         "has_text": bool(_paper_text(p)),
-         "excerpt": _paper_text(p, per_paper),
-         # Honest signal: did this paper's abstract exceed the budget and get
-         # cut? If so, details past the cutoff were unavailable to BOTH the
-         # drafter and the reviewer — surfaced to each, never hidden.
-         "truncated": len("Abstract: " + (p.get("abstract") or "")) > per_paper}
-        for i, p in enumerate(papers, 1)
-    ]
+    text the draft/induction read, so reviewer and drafter have parity. When
+    `sources` is given (RAG path), the excerpt IS that retrieved text, so the
+    reviewer checks against exactly what the drafter saw."""
+    out = []
+    for i, p in enumerate(papers, 1):
+        excerpt = sources[i - 1] if sources is not None else _paper_text(p, per_paper)
+        out.append({
+            "n": i, "title": p.get("title", ""), "authors": p.get("authors", []),
+            "year": p.get("year", ""), "doi": p.get("doi", ""),
+            "has_text": bool(excerpt or _paper_text(p)),
+            "excerpt": excerpt,
+            # Honest signal: did this paper's abstract exceed the budget and get
+            # cut? If so, details past the cutoff were unavailable to BOTH the
+            # drafter and the reviewer — surfaced to each, never hidden.
+            "truncated": len("Abstract: " + (p.get("abstract") or "")) > per_paper,
+        })
+    return out
 
 
-def induce_pico_from_papers(papers: List[Dict], research_type: str = "") -> Dict:
+def induce_pico_from_papers(papers: List[Dict], research_type: str = "", project_id: str = None) -> Dict:
     """Induce a grounded framework from a list of papers (reader items).
 
     The framework shape follows the research type: scoping reviews induce a PCC
@@ -154,11 +202,16 @@ def induce_pico_from_papers(papers: List[Dict], research_type: str = "") -> Dict
     if not papers:
         return {"error": "No usable papers in the collection.", "pico": {}, "provenance": []}
 
+    # Per-paper source text, computed ONCE (RAG passages when an index exists,
+    # else the budget-trimmed prefix) and reused for both the induction prompt
+    # and the provenance the Step review checks against — so they stay in parity.
+    sources = [_paper_source(p, per_paper, project_id) for p in papers]
+
     blocks = []
     for i, p in enumerate(papers, 1):
         au = ", ".join(p.get("authors", [])[:3]) + (" et al." if len(p.get("authors", [])) > 3 else "")
         head = f"[#{i}] {au} ({p.get('year','')}). {p.get('title','')}. DOI: {p.get('doi','') or 'n/a'}"
-        blocks.append(head + "\n" + (_paper_text(p, per_paper) or "(no abstract or full text available)"))
+        blocks.append(head + "\n" + (sources[i - 1] or "(no abstract or full text available)"))
     papers_text = "\n\n".join(blocks)
 
     header = f"""THE RESEARCHER'S CURATED PAPERS ({len(papers)} papers; {n_text} with abstract/full text):
@@ -231,7 +284,7 @@ VALUE: [2-3 sentences, grounded ONLY in the papers above, stating the clinical g
             "C": parsed.get("C", ""), "O": parsed.get("O", ""),
             "question": parsed.get("QUESTION", ""), "value": parsed.get("VALUE", ""),
         },
-        "provenance": _provenance(papers, per_paper),
+        "provenance": _provenance(papers, per_paper, sources=sources),
         "papers_with_text": n_text,
         "duplicates_removed": duplicates_removed,
         "raw": raw,
@@ -243,9 +296,19 @@ def induce_pico_from_collection(zdir: str, collection_id: int, research_type: st
 
 
 def induce_pico_from_web(api_key: str, collection_key: str, research_type: str = "") -> Dict:
-    """Induce a framework from a collection in the user's *web* Zotero library."""
+    """Induce a framework from a collection in the user's *web* Zotero library.
+    When a RAG index exists for this collection, each paper's induction text is
+    the PICO-relevant passages retrieved across its full text (else today's
+    abstract/prefix)."""
     from zotero_web import read_collection as read_web_collection
-    return induce_pico_from_papers(read_web_collection(api_key, collection_key), research_type)
+    project_id = None
+    try:
+        import rag_index
+        project_id = rag_index.project_key(api_key, collection_key)
+    except Exception:
+        project_id = None
+    return induce_pico_from_papers(read_web_collection(api_key, collection_key),
+                                   research_type, project_id=project_id)
 
 
 # --- Fetch-only (grounding) path -------------------------------------------
@@ -257,10 +320,11 @@ def induce_pico_from_web(api_key: str, collection_key: str, research_type: str =
 # inducing anything, and the type-specific drafter grounds its background /
 # fact-checks its claims against them. Same reader, same provenance shape as
 # induction — only the LLM induction step is skipped.
-def papers_provenance(papers: List[Dict]) -> Dict:
+def papers_provenance(papers: List[Dict], project_id: str = None) -> Dict:
     papers, per_paper, n_text, duplicates_removed = _prepare(papers)
+    sources = [_paper_source(p, per_paper, project_id) for p in papers]
     return {
-        "provenance": _provenance(papers, per_paper),
+        "provenance": _provenance(papers, per_paper, sources=sources),
         "papers_with_text": n_text,
         "duplicates_removed": duplicates_removed,
     }
@@ -272,4 +336,10 @@ def papers_from_collection(zdir: str, collection_id: int) -> Dict:
 
 def papers_from_web(api_key: str, collection_key: str) -> Dict:
     from zotero_web import read_collection as read_web_collection
-    return papers_provenance(read_web_collection(api_key, collection_key))
+    project_id = None
+    try:
+        import rag_index
+        project_id = rag_index.project_key(api_key, collection_key)
+    except Exception:
+        project_id = None
+    return papers_provenance(read_web_collection(api_key, collection_key), project_id=project_id)

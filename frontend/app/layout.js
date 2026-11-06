@@ -1,6 +1,7 @@
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import NavHeader from "./components/NavHeader";
+import RagStatusBadge from "./components/RagStatusBadge";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -32,6 +33,7 @@ export default function RootLayout({ children }) {
       <body className="min-h-full flex flex-col">
         <NavHeader />
         {children}
+        <RagStatusBadge />
       </body>
     </html>
   );

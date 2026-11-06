@@ -163,10 +163,16 @@ def read_collection(
     user_id: Optional[str] = None,
     include_subcollections: bool = True,
     want_fulltext: bool = True,
+    ft_max_papers: Optional[int] = _FT_MAX_PAPERS,
 ) -> List[Dict]:
     """Papers in a web collection, each with metadata, abstract, and (where the
     user has synced it) full text. Same dict shape as zotero_reader.read_collection,
-    plus a 'fulltext' string the PICO inducer prefers over the abstract."""
+    plus a 'fulltext' string the PICO inducer prefers over the abstract.
+
+    `ft_max_papers` caps how many papers get their full text fetched (1 extra API
+    call each). Default = _FT_MAX_PAPERS (60), which keeps the existing per-prompt
+    callers cheap. Pass None to fetch full text for EVERY paper — used when
+    building the RAG index, where the whole library must be read, not just 60."""
     if user_id is None:
         user_id = resolve_key(api_key)["user_id"]
 
@@ -203,7 +209,8 @@ def read_collection(
             parents.append(it)
 
         papers: List[Dict] = []
-        ft_budget = _FT_MAX_PAPERS if want_fulltext else 0
+        ft_budget = ((ft_max_papers if ft_max_papers is not None else 10**9)
+                     if want_fulltext else 0)
         for it in parents:
             d = it.get("data", {})
             key = it.get("key")
@@ -221,6 +228,7 @@ def read_collection(
                 if fulltext:
                     ft_budget -= 1
             papers.append({
+                "zotero_key": key,                      # stable per-paper id (RAG matching)
                 "title": d.get("title", ""),
                 "authors": _creators(d),
                 "year": (d.get("date", "") or "")[:4],

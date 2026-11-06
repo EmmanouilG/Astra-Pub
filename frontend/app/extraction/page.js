@@ -163,6 +163,10 @@ export default function ExtractionPage() {
   // the researcher then edits/approves. Needs the Zotero source PICO connected.
   const [drafting, setDrafting]   = useState(false)
   const [draftErr, setDraftErr]   = useState('')
+  // Extraction is where the full-text RAG win is real, so before drafting we wait
+  // (bounded) for the library index to finish — with a timeout fallback so it can
+  // never hang: on timeout/unreachable we draft from abstracts anyway.
+  const [indexWait, setIndexWait] = useState(false)
 
   // Extraction integrity (belongs to extraction step)
   const [limitations, setLimitations]             = useState([])
@@ -268,6 +272,32 @@ const [totalSteps, setTotalSteps]     = useState(13)
     ? crypto.randomUUID()
     : `${Date.now()}-${Math.random().toString(36).slice(2)}`
 
+  // Wait (bounded) for the full-library RAG index so extraction reads full text,
+  // not just abstracts. Polls /rag/status up to ~60s; returns early once ready.
+  // On timeout, bad key, or an unreachable API it just returns — draftWithAI then
+  // proceeds and the backend falls back to the abstract/prefix, so it never hangs.
+  const waitForIndex = async (z) => {
+    if (z.source !== 'web' || !z.apiKey || !z.collectionId) return
+    const pid = z.ragIndex?.project_id || ''
+    setIndexWait(true)
+    try {
+      for (let i = 0; i < 20; i++) {
+        try {
+          const r = await fetch(`${API_BASE}/rag/status`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(pid ? { project_id: pid }
+                                     : { api_key: z.apiKey, collection_key: z.collectionId }),
+          })
+          if (r.ok) { if ((await r.json()).ready) return }
+          else if (r.status === 401) return   // bad key — let autofill surface it
+        } catch { return }                     // API unreachable — proceed to fallback
+        await new Promise(res => setTimeout(res, 3000))
+      }
+    } finally {
+      setIndexWait(false)
+    }
+  }
+
   const draftWithAI = async () => {
     setDraftErr('')
     const z = research?.data?.zotero
@@ -279,6 +309,7 @@ const [totalSteps, setTotalSteps]     = useState(13)
       if (!window.confirm('Replace the current rows with AI-drafted rows from your Zotero collection? Your entries will be overwritten.')) return
     }
     setDrafting(true)
+    await waitForIndex(z)   // let full-text indexing finish (bounded) before drafting
     try {
       const body = z.source === 'web'
         ? { source: 'web', api_key: z.apiKey, collection_key: z.collectionId, fields, research_type: research?.researchTypeKey || '' }
@@ -300,7 +331,7 @@ const [totalSteps, setTotalSteps]     = useState(13)
         // was available is marked "Open access", otherwise "Requested" (never
         // "Obtained" — a false claim). It's a draft; the researcher can correct
         // it to "Via library" etc.
-        access_status: s.source === 'full text' ? 'Open access' : 'Requested',
+        access_status: (s.source || '').startsWith('full text') ? 'Open access' : 'Requested',
         values: s.values || {},
         doi: s.doi || '',
         source: s.source || '',   // "full text" | "abstract" | "title only"
@@ -648,9 +679,9 @@ VERDICT: NEEDS WORK`
                   source doesn't state is marked <span className="italic">"Not reported — requires full text"</span>, never invented.
                   You then edit and approve each row.
                 </p>
-                <button onClick={draftWithAI} disabled={drafting}
+                <button onClick={draftWithAI} disabled={drafting || indexWait}
                   className="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-sm font-medium px-5 py-2.5 rounded-xl transition shrink-0">
-                  {drafting ? 'Drafting…' : studies.length === 0 ? '✦ Draft with AI' : '✦ Re-draft with AI'}
+                  {indexWait ? 'Finishing full-text indexing…' : drafting ? 'Drafting…' : studies.length === 0 ? '✦ Draft with AI' : '✦ Re-draft with AI'}
                 </button>
               </div>
             )}
@@ -677,10 +708,10 @@ VERDICT: NEEDS WORK`
                     {isCohort ? `Data Source ${idx + 1}` : `Study ${idx + 1}`}
                     {study.source && (
                       <span className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${
-                        study.source === 'full text' ? 'bg-emerald-900 text-emerald-300'
-                        : study.source === 'abstract' ? 'bg-amber-900 text-amber-300'
+                        (study.source || '').startsWith('full text') ? 'bg-emerald-900 text-emerald-300'
+                        : (study.source || '').startsWith('abstract') ? 'bg-amber-900 text-amber-300'
                         : 'bg-red-900 text-red-300'}`}
-                        title="What the AI draft was based on. Abstract-only and title-only rows must be confirmed against the full text.">
+                        title="What the AI draft was based on. '(RAG)' means retrieved across the paper's full text. Abstract-only and title-only rows must be confirmed against the full text.">
                         AI draft · {study.source}
                       </span>
                     )}

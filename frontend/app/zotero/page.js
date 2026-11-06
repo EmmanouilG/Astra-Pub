@@ -27,6 +27,8 @@ export default function ZoteroImportPage() {
   const [inducing, setInducing]       = useState(false)
   const [error, setError]             = useState('')
   const [result, setResult]           = useState(null)   // {pico, provenance, papers_with_text}
+  const [indexing, setIndexing]       = useState('idle') // idle | running | done | error (web RAG index)
+  const [indexStats, setIndexStats]   = useState(null)
 
   // Persist the Zotero connection on the research project, so the link is
   // remembered (and future "new paper added -> re-induce" can compare against it).
@@ -93,9 +95,33 @@ export default function ZoteroImportPage() {
     setLoadingCols(false)
   }
 
+  // Build the full-library RAG index when the user proceeds with a WEB collection.
+  // Fired in parallel with PICO induction and NOT awaited, so reviewing the PICO
+  // covers the indexing time; by the time the user reaches extraction it is ready.
+  // This is an ENHANCEMENT — on failure, later steps still work from abstracts, so
+  // indexing errors are shown softly, never as a hard error that blocks the review.
+  const buildRagIndex = async (key, collKey) => {
+    if (!key || !collKey) return
+    setIndexing('running'); setIndexStats(null)
+    try {
+      const res = await fetch(`${API_BASE}/rag/index`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ api_key: key, collection_key: collKey }),
+      })
+      if (!res.ok) { setIndexing('error'); return }
+      const data = await res.json()
+      setIndexStats(data); setIndexing('done')
+      saveConn({ ragIndex: {
+        project_id: data.project_id, chunks: data.chunks,
+        papers_with_text: data.papers_with_text, papers_total: data.papers_total,
+      } })
+    } catch { setIndexing('error') }
+  }
+
   const induce = async () => {
     if (selected == null) return
     setInducing(true); setError(''); setResult(null)
+    if (source === 'web') buildRagIndex(apiKey, selected)  // parallel, non-blocking
     try {
       const url  = source === 'web' ? `${API_BASE}/zotero/web/induce_pico` : `${API_BASE}/zotero/induce_pico`
       const body = source === 'web' ? { api_key: apiKey, collection_key: selected } : { collection_id: selected }
@@ -253,6 +279,17 @@ export default function ZoteroImportPage() {
 
         {result && (
           <div className="space-y-5">
+            {source === 'web' && indexing !== 'idle' && (
+              <div className={`rounded-xl px-4 py-3 text-xs border ${
+                indexing === 'done' ? 'bg-green-950/60 border-green-800 text-green-400'
+                : indexing === 'error' ? 'bg-gray-900 border-gray-700 text-gray-400'
+                : 'bg-blue-950/50 border-blue-800 text-blue-300'}`}>
+                {indexing === 'running' && '⏳ Indexing your library’s full text for deeper grounding in later steps (extraction reads across whole papers, not just abstracts)…'}
+                {indexing === 'done' && indexStats &&
+                  `✓ Full-text index ready — ${indexStats.papers_with_text}/${indexStats.papers_total} papers, ${indexStats.chunks} passages. Extraction will draft from the relevant passages across each paper, not a truncated prefix.`}
+                {indexing === 'error' && 'Full-text indexing didn’t complete — later steps still work from abstracts and will say “not reported” rather than guess.'}
+              </div>
+            )}
             <div className="bg-green-950 border border-green-800 rounded-2xl p-5 space-y-3">
               <p className="text-green-400 font-medium text-sm">
                 ✓ PICO induced from {total} papers — {withText}/{total} had an abstract or full text

@@ -409,6 +409,57 @@ async def zotero_web_papers(req: ZoteroWebPapersRequest):
         raise HTTPException(status_code=504, detail="Reading Zotero papers timed out")
 
 
+# ---- RAG index: build a per-project full-library index when the user connects
+# Zotero, so downstream steps retrieve relevant passages across the WHOLE library
+# (lifting the 60-paper / 3000-char read limits) instead of a truncated blob.
+class RagIndexRequest(BaseModel):
+    api_key: str
+    collection_key: str
+
+
+class RagStatusRequest(BaseModel):
+    project_id: str = ""          # preferred (from a prior /rag/index response) — no Zotero call
+    api_key: str = ""             # else resolve the project id from these
+    collection_key: str = ""
+
+
+@app.post("/rag/status")
+async def rag_index_status(req: RagStatusRequest):
+    """Is the full-library index ready for this project? Drives the indexing badge
+    and the extraction-page ready gate. Prefers `project_id` (no Zotero call);
+    otherwise resolves it from api_key+collection_key. Returns {ready, ..stats, project_id}."""
+    import rag_index
+    from zotero_web import ZoteroAuthError
+    pid = (req.project_id or "").strip()
+    if not pid:
+        if not (req.api_key and req.collection_key):
+            raise HTTPException(status_code=400, detail="Need project_id or api_key+collection_key.")
+        loop = asyncio.get_event_loop()
+        try:
+            pid = await loop.run_in_executor(executor, rag_index.project_key, req.api_key, req.collection_key)
+        except ZoteroAuthError as e:
+            raise HTTPException(status_code=401, detail=str(e))
+    return {**rag_index.index_status(pid), "project_id": pid}
+
+
+@app.post("/rag/index")
+async def rag_index_build(req: RagIndexRequest):
+    from zotero_web import ZoteroAuthError
+    import rag_index
+    if not req.api_key or not req.collection_key:
+        raise HTTPException(status_code=400, detail="Indexing needs api_key and collection_key.")
+    loop = asyncio.get_event_loop()
+    try:
+        return await asyncio.wait_for(
+            loop.run_in_executor(executor, rag_index.index_web_collection, req.api_key, req.collection_key),
+            timeout=600.0,
+        )
+    except ZoteroAuthError as e:
+        raise HTTPException(status_code=401, detail=str(e))
+    except asyncio.TimeoutError:
+        raise HTTPException(status_code=504, detail="Indexing the Zotero library timed out")
+
+
 # ---- Data-extraction auto-draft (Step 8): draft each cell from the paper's own
 # text, grounded. The researcher edits/approves; the Step-8 review checks it.
 class ExtractionAutofillRequest(BaseModel):

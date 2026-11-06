@@ -15,7 +15,11 @@ from llm_client import call_llm
 from zotero_pico import _paper_text  # abstract (+ full text), budget-trimmed
 
 _NOT_REPORTED = "Not reported in abstract — requires full text"
-_SOURCE_BUDGET = 3000  # chars of each paper's text given to the extractor
+_SOURCE_BUDGET = 3000   # chars of each paper's text given to the extractor (no-RAG blind prefix)
+_RAG_SOURCE_BUDGET = 16000  # chars when the source is RAG-retrieved passages: we can
+                            # afford more because it is RELEVANT content (retrieved for
+                            # the fields), not a blind prefix — this is how RAG reads
+                            # past the 3000-char cutoff that hides deep facts today.
 
 
 def _cite(paper: Dict) -> str:
@@ -76,8 +80,13 @@ def _full_citation(paper: Dict) -> str:
     return cite
 
 
-def _draft_one(paper: Dict, fields: List[str], research_type: str = "") -> Dict[str, str]:
-    text = _paper_text(paper, _SOURCE_BUDGET) or "(no abstract or full text available)"
+def _draft_one(paper: Dict, fields: List[str], research_type: str = "",
+               source_text: str = None) -> Dict[str, str]:
+    # source_text is supplied by the RAG path (relevant passages retrieved across
+    # the paper's FULL text). When absent, fall back to the budget-trimmed prefix
+    # (today's behaviour), so nothing regresses when no index exists.
+    text = (source_text if source_text is not None
+            else _paper_text(paper, _SOURCE_BUDGET)) or "(no abstract or full text available)"
     head = f"{_cite(paper)}. {paper.get('title','')}. DOI: {paper.get('doi','') or 'n/a'}"
     field_lines = "\n".join(f"- {f}" for f in fields)
     # Scoping reviews CHART evidence and conduct NO risk-of-bias / critical
@@ -129,9 +138,41 @@ def draft_from_local(zdir: str, collection_id: int, fields: List[str], research_
 
 
 def draft_from_web(api_key: str, collection_key: str, fields: List[str], research_type: str = "") -> List[Dict]:
-    """Read a web Zotero collection and draft its extraction rows."""
+    """Read a web Zotero collection and draft its extraction rows. If a RAG index
+    exists for this collection (built at Zotero-connect), extraction retrieves the
+    relevant passages across each paper's FULL text instead of a blind 3000-char
+    prefix — so facts buried deep in a paper are no longer missed."""
     from zotero_web import read_collection as read_web_collection
-    return draft_extraction(read_web_collection(api_key, collection_key), fields, research_type)
+    project_id = None
+    try:
+        import rag_index
+        project_id = rag_index.project_key(api_key, collection_key)
+    except Exception:
+        project_id = None  # RAG unavailable -> current behaviour, no regression
+    return draft_extraction(read_web_collection(api_key, collection_key), fields,
+                            research_type, project_id=project_id)
+
+
+def _rag_source(paper: Dict, fields: List[str], project_id: str) -> str:
+    """Assemble the extractor's source text from RAG: the abstract, plus the
+    passages retrieved (across the paper's full text) for each field being
+    extracted. Returns "" when the paper has no chunks in the index (e.g. no
+    synced full text) so the caller falls back to today's behaviour."""
+    import rag_index
+    pid = rag_index.paper_id(paper)
+    parts, seen = [], set()
+    if paper.get("abstract"):
+        parts.append("Abstract: " + paper["abstract"])
+    got_passage = False
+    for f in fields:
+        for h in rag_index.retrieve(f, project_id, top_k=2, restrict_paper_id=pid):
+            if h["text"] not in seen:
+                seen.add(h["text"])
+                parts.append(h["text"])
+                got_passage = True
+    if not got_passage:
+        return ""  # nothing retrieved for this paper -> let caller fall back
+    return " ".join(parts).strip()[:_RAG_SOURCE_BUDGET]
 
 
 def _enrich_biblio(paper: Dict) -> Dict:
@@ -160,23 +201,49 @@ def _enrich_biblio(paper: Dict) -> Dict:
     return paper
 
 
-def draft_extraction(papers: List[Dict], fields: List[str], research_type: str = "") -> List[Dict]:
+def draft_extraction(papers: List[Dict], fields: List[str], research_type: str = "",
+                     project_id: str = None) -> List[Dict]:
     """Draft one extraction row per paper. Each row = {citation, doi, values, source}.
 
     `source` records what the draft was based on so the researcher (and the Step-8
     review) can see that abstract-only rows still need full-text confirmation.
+    When `project_id` names an existing RAG index, each paper's source text is the
+    relevant passages retrieved across its FULL text (no 3000-char cutoff); falls
+    back per-paper to the trimmed prefix when the paper isn't in the index.
     """
     fields = [f for f in (fields or []) if str(f).strip()]
+    use_rag = False
+    if project_id:
+        try:
+            import rag_index
+            use_rag = rag_index.index_exists(project_id)
+        except Exception:
+            use_rag = False
     out: List[Dict] = []
     for p in papers or []:
         if not p.get("title"):
             continue
         has_ft = bool((p.get("fulltext") or "").strip())
         has_abs = bool((p.get("abstract") or "").strip())
+        rag_source = ""
+        if use_rag:
+            try:
+                rag_source = _rag_source(p, fields, project_id)
+            except Exception:
+                rag_source = ""
+        # Source label keeps the full-text-vs-abstract signal the Step-8 review
+        # relies on, even on the RAG path: RAG retrieved from whatever was indexed,
+        # so an abstract-only paper is "abstract (RAG)", NOT "full text (RAG)" —
+        # its row still needs full-text confirmation.
+        if rag_source:
+            src_label = "full text (RAG)" if has_ft else "abstract (RAG)"
+        else:
+            src_label = "full text" if has_ft else "abstract" if has_abs else "title only"
         out.append({
             "citation": _full_citation(_enrich_biblio(p)),
             "doi": p.get("doi", ""),
-            "values": _draft_one(p, fields, research_type),
-            "source": "full text" if has_ft else ("abstract" if has_abs else "title only"),
+            "values": _draft_one(p, fields, research_type,
+                                 source_text=rag_source or None),
+            "source": src_label,
         })
     return out

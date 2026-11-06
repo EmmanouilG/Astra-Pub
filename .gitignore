@@ -21,3 +21,9 @@ crossref_cache.json
 
 # Claude Code session/harness dir (local config + auto-memory)
 .claude/
+
+# Editor
+.vscode/
+
+# Zotero full-text RAG index — per-project vectors built at runtime; never commit
+rag_store/
