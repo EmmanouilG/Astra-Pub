@@ -37,6 +37,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 from typing import Dict, List, Optional
 
 import numpy as np
@@ -109,10 +110,27 @@ def _embed_hosted(texts: List[str], provider: str, is_query: bool) -> np.ndarray
     out: List[list] = []
     BATCH = 128
     for i in range(0, len(texts), BATCH):
-        r = requests.post(url, headers=headers, json={**base, "input": texts[i:i + BATCH]}, timeout=90)
-        r.raise_for_status()
-        data = sorted(r.json().get("data", []), key=lambda d: d.get("index", 0))
-        out.extend(d["embedding"] for d in data)
+        batch = texts[i:i + BATCH]
+        last_exc = None
+        for attempt in range(6):   # retry transient errors, incl. the free-tier 429
+            try:
+                r = requests.post(url, headers=headers, json={**base, "input": batch}, timeout=90)
+            except requests.exceptions.RequestException as e:
+                last_exc = e
+                time.sleep(min(2 ** attempt, 30))
+                continue
+            if r.status_code in (429, 500, 502, 503, 529):
+                wait = r.headers.get("Retry-After")
+                time.sleep(min(float(wait) if wait else 2 ** attempt, 30))
+                continue
+            r.raise_for_status()
+            data = sorted(r.json().get("data", []), key=lambda d: d.get("index", 0))
+            out.extend(d["embedding"] for d in data)
+            break
+        else:
+            if last_exc:
+                raise last_exc
+            raise RuntimeError("Embedding API kept returning rate-limit/server errors after retries.")
     return _l2_normalise(np.asarray(out, dtype=np.float32))
 
 
