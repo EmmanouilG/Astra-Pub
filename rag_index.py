@@ -54,7 +54,7 @@ import numpy as np
 # they do; retrieve() also guards against a dimension mismatch just in case.
 _LOCAL_MODEL_NAME = "BAAI/bge-small-en-v1.5"   # local fallback (needs sentence-transformers)
 _LOCAL_QUERY_PREFIX = "Represent this sentence for searching relevant passages: "
-_VOYAGE_MODEL = os.environ.get("VOYAGE_MODEL", "voyage-3.5")      # override via env if needed
+_VOYAGE_MODEL = os.environ.get("VOYAGE_MODEL", "voyage-4-lite")   # free-tier eligible; override via env
 _OPENAI_MODEL = os.environ.get("OPENAI_MODEL", "text-embedding-3-small")
 _EMBED_DIM = 384   # nominal; only used for the empty-input array shape
 
