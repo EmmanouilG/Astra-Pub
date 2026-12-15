@@ -11,6 +11,8 @@ import {
   clearStale,
 } from '../lib/researchStore'
 import { STEP_LABELS } from '../lib/stepDependencies'
+import { getDeclarations, declarationsReviewText, missingDeclarations } from '../lib/declarations'
+import DeclarationsForm from '../components/DeclarationsForm'
 import { autoDetectChecklistItems } from '../lib/checklistAutodetect'
 import { API_BASE } from '../lib/apiBase'
 import { PRISMA_2020_CHECKLIST_VERSION, migratePrismaChecks } from '../lib/prismaChecklistMigration'
@@ -585,7 +587,7 @@ export default function ReportingPage() {
   // Other fields
   const [targetJournal, setTargetJournal]   = useState('')
   const [coverLetter, setCoverLetter]       = useState('')
-  const [fundingStatement, setFundingStatement] = useState('This research received no specific grant from any funding agency.')
+  const [declarations, setDeclarations]     = useState(null)
 
   const [checks, setChecks] = useState({
     flowAccurate:      false,
@@ -616,6 +618,8 @@ export default function ReportingPage() {
     const r = getResearch(id)
     if (!r) { router.push('/'); return }
     setResearch(r)
+    setDeclarations(r.data?.declarations || null)
+    if (new URLSearchParams(window.location.search).get('tab') === 'declarations') setActiveTab('declarations')
     // Pre-check checklist items that completed upstream steps already back
     // (Methods/process/objectives/registration). Default-seed here; the saved
     // branch below overrides it for a researcher who has their own checklist state.
@@ -654,7 +658,6 @@ export default function ReportingPage() {
       setCheckedItems(hasChecks || d.checklistSeeded ? saved : { ...saved, ...auto })
       setTargetJournal(d.targetJournal || '')
       setCoverLetter(d.coverLetter || '')
-      setFundingStatement(d.fundingStatement || 'This research received no specific grant from any funding agency.')
       if (d.checks) setChecks(d.checks)
       if (r.reviews?.[reportSteps[0]]) setReviewResult(r.reviews[reportSteps[0]])
       return
@@ -696,6 +699,12 @@ export default function ReportingPage() {
       }))
     }
   }, [])
+
+  // This research with the declarations as they stand now (edited on their own tab).
+  const currentResearch  = declarations ? { ...research, data: { ...research?.data, declarations } } : research
+  const declared         = getDeclarations(currentResearch)
+  const fundingStatement = declared.funding
+  const notDeclared      = missingDeclarations(currentResearch)
 
   // ── Flow consistency (Systematic Review — PRISMA) ───────────────
   // Each stage must CONSERVE exactly: a record is either carried forward or
@@ -790,7 +799,11 @@ export default function ReportingPage() {
       review_type:       research?.researchTypeKey || 'SYSTEMATIC_REVIEW',
       pico:              d.pico || null,
       registration:      d.registration || null,
-      funding_statement: fundingStatement,
+      funding_statement: fundingStatement || null,
+      conflict_statement: declared.conflicts || null,
+      ethics_approval:   declared.ethics || null,
+      informed_consent:  declared.consent || null,
+      data_availability: declared.dataAvailability || null,
       target_journal:    targetJournal,
       already_written_sections: sections,
       ...(isReviewType ? {
@@ -800,7 +813,6 @@ export default function ReportingPage() {
         screening:          d.screening || null,            // Step 5: single-reviewer flag, exclusion reasons, two-stage counts
         included_studies:   d.extraction?.studies || null,
         extraction_fields:  d.extraction?.fields || null,
-        conflict_statement: d.extraction?.conflictStatement || null,  // Step 8: competing-interests statement
         risk_of_bias:       d.quality || null,
         synthesis:          d.synthesizer || null,
         // Step-3 audit's existing-review records (authors/journal/year/DOI,
@@ -1040,7 +1052,7 @@ ${reviewSections.map(s => { const t = (sections[s.key] || '').trim(); return `\n
 CONSORT 2025 checklist — ${checkedApplicable}/${applicableTotal} items marked addressed. Per-item status below ([x] = addressed, [ ] = not yet); do NOT guess which are missing:
 ${checklistStatus}
 Cover letter: ${coverLetter.length > 50 ? 'Written' : 'Missing or too short'}
-Funding statement: ${fundingStatement}
+${declarationsReviewText(currentResearch)}
 
 Check per CONSORT 2025:
 1. Is the participant flow arithmetically consistent (randomised = allocated intervention + allocated comparator; analysed ≤ allocated − lost to follow-up per arm) and do the numbers analysed reconcile with the outcome results?
@@ -1086,7 +1098,7 @@ ${reviewSections.map(s => { const t = (sections[s.key] || '').trim(); return `\n
 SPIRIT 2025 checklist — ${checkedPrismaCount}/34 items marked addressed. Per-item status below ([x] = addressed, [ ] = not yet); treat the [ ] items as the ones not yet addressed and do NOT guess which are missing:
 ${checklistStatus}
 Cover letter: ${coverLetter.length > 50 ? 'Written' : 'Missing or too short'}
-Funding statement: ${fundingStatement}
+${declarationsReviewText(currentResearch)}
 
 Check per SPIRIT 2025:
 1. Is the planned participant flow arithmetically consistent (randomised = allocated intervention + allocated comparator; analysed ≤ allocated − lost to follow-up per arm)?
@@ -1128,7 +1140,7 @@ ${reviewSections.map(s => { const t = (sections[s.key] || '').trim(); return `\n
 STROBE 2007 checklist — ${checkedPrismaCount}/${checklistTotal} items marked addressed. Per-item status below ([x] = addressed, [ ] = not yet); treat the [ ] items as the ones not yet addressed and do NOT guess which are missing:
 ${checklistStatus}
 Cover letter: ${coverLetter.length > 50 ? 'Written' : 'Missing or too short'}
-Funding statement: ${fundingStatement}
+${declarationsReviewText(currentResearch)}
 
 Check per STROBE 2007:
 1. Is the participant flow (eligible → excluded → enrolled exposed/unexposed → lost to follow-up → analysed) arithmetically consistent? (Item 13)
@@ -1166,7 +1178,7 @@ ${reviewSections.map(s => { const t = (sections[s.key] || '').trim(); return `\n
 ${checklistName} checklist — ${checkedApplicable}/${applicableTotal}${optionalCount > 0 ? ' applicable' : ''} items marked addressed${optionalCount > 0 ? ` (${optionalCount} optional item${optionalCount > 1 ? 's' : ''} marked [N/A] below are NOT required and must NOT be counted as missing)` : ''}. Per-item status below ([x] = addressed, [ ] = not yet${optionalCount > 0 ? ', [N/A] = optional/not required' : ''}); treat the [ ] items as the ones not yet addressed and do NOT guess which are missing:
 ${checklistStatus}
 Cover letter: ${coverLetter.length > 50 ? 'Written' : 'Missing or too short'}
-Funding statement: ${fundingStatement}
+${declarationsReviewText(currentResearch)}
 
 Check per ${checklistName}:
 1. Is the ${checklistShortLabel} flow diagram complete and mathematically consistent? (Step ${reportSteps[0]})
@@ -1277,12 +1289,12 @@ VERDICT: NEEDS WORK`
 
         {/* Tabs */}
         <div className="flex gap-2 flex-wrap">
-          {['flow', 'manuscript', 'checklist', 'submission'].map(tab => (
+          {['flow', 'manuscript', 'checklist', 'submission', 'declarations'].map(tab => (
             <button key={tab} onClick={() => setActiveTab(tab)}
               className={`px-4 py-2 rounded-xl text-sm font-medium transition capitalize ${
                 activeTab === tab ? 'bg-blue-600 text-white' : 'bg-gray-900 text-gray-400 hover:text-white border border-gray-800'
               }`}>
-              {tab}
+              {tab}{tab === 'declarations' && notDeclared.length > 0 ? ` (${notDeclared.length} to complete)` : ''}
             </button>
           ))}
         </div>
@@ -1673,17 +1685,18 @@ Yours sincerely,
                   className="w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 resize-none"
                 />
               </div>
-
-              <div>
-                <label className="block text-xs font-medium text-gray-400 mb-1">Funding Statement</label>
-                <textarea value={fundingStatement}
-                  onChange={e => setFundingStatement(e.target.value)}
-                  rows={2}
-                  className="w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500 resize-none"
-                />
-              </div>
             </div>
           </div>
+        )}
+
+        {/* ── Declarations tab ── */}
+        {activeTab === 'declarations' && research && (
+          <DeclarationsForm
+            researchId={research.id}
+            coverLetter={coverLetter}
+            onCoverLetterChange={v => { setCoverLetter(v); setReviewResult(null) }}
+            onChange={d => { setDeclarations(d); setReviewResult(null) }}
+          />
         )}
 
         {/* Checklist */}

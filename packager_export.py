@@ -32,6 +32,11 @@ from docx.shared import Pt, RGBColor
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 
 
+# Resolution of the exported figures. Journals commonly ask for at least 300 dpi
+# (PLOS ONE: 300-600).
+FIGURE_DPI = 300
+
+
 # ============================================================
 # INLINE FORMATTING (**bold**)
 # ============================================================
@@ -220,17 +225,60 @@ MANUSCRIPT_SECTION_ORDER = [
 ]
 
 
-def markdown_from_manuscript_sections(sections: dict) -> str:
+def _to_complete(what: str) -> str:
+    return f"[To be completed by the authors: {what}]"
+
+
+def _author_block(authors: list) -> str:
+    """Title-page details under the manuscript title (ICMJE: authors, degrees,
+    affiliations, corresponding author with contact details)."""
+    lines = []
+    for a in authors:
+        name = ", ".join(x for x in ((a.get("name") or "").strip(), (a.get("degrees") or "").strip()) if x)
+        details = [(a.get("affiliation") or "").strip() or _to_complete("affiliation")]
+        if (a.get("orcid") or "").strip():
+            details.append("ORCID " + a["orcid"].strip())
+        lines.append(f"**{name}** – " + "; ".join(details))
+    if not lines:
+        lines.append(_to_complete("author names, degrees and affiliations"))
+    corresponding = next((a for a in authors if a.get("corresponding")), None)
+    contact = ((corresponding or {}).get("contact") or "").strip()
+    lines.append("**Corresponding author:** " + (
+        f"{(corresponding.get('name') or '').strip()}, {contact}" if contact
+        else _to_complete("corresponding author and contact details")))
+    return "\n\n".join(lines)
+
+
+def markdown_from_declarations(statements: list) -> str:
+    """The Declarations section. A required statement the researcher has not
+    written stays visible as a marker; it is never filled in for them."""
+    parts = ["## Declarations"]
+    for s in statements:
+        heading = (s.get("heading") or "").strip()
+        text = (s.get("text") or "").strip() or _to_complete(heading.lower() if heading != "Use of AI tools" else "use of AI tools")
+        parts.append(f"### {heading}\n\n{text}")
+    return "\n\n".join(parts)
+
+
+def markdown_from_manuscript_sections(sections: dict, declarations: dict = None) -> str:
     """Builds a single markdown document from the researcher's section texts,
-    in standard manuscript order. Missing/empty sections are skipped."""
+    in standard manuscript order. Missing/empty sections are skipped.
+    `declarations` ({"authors": [...], "statements": [{"heading","text"}]})
+    adds the author details under the title and a Declarations section before
+    the references; without it the output is the sections alone."""
     sections = sections or {}
     parts = []
     title = (sections.get("title") or "").strip()
     if title:
         parts.append(f"# {title}")
+    statements = (declarations or {}).get("statements") or []
+    if declarations is not None:
+        parts.append(_author_block((declarations or {}).get("authors") or []))
     for key, heading in MANUSCRIPT_SECTION_ORDER:
         if key == "title":
             continue
+        if key == "references" and statements:
+            parts.append(markdown_from_declarations(statements))
         text = (sections.get(key) or "").strip()
         if text:
             parts.append(f"## {heading}\n\n{text}")
@@ -662,7 +710,7 @@ def flow_diagram_png_bytes(flow: dict) -> bytes:
                         arrowprops=dict(arrowstyle="-|>", color="#888888", lw=1.1))
 
     buffer = io.BytesIO()
-    fig.savefig(buffer, format="png", dpi=150, bbox_inches="tight")
+    fig.savefig(buffer, format="png", dpi=FIGURE_DPI, bbox_inches="tight")
     plt.close(fig)
     buffer.seek(0)
     return buffer.read()
@@ -727,6 +775,44 @@ def search_strategy_docx_bytes(search: dict) -> bytes:
 
 def save_search_strategy_docx(search: dict, path: str) -> str:
     return save_docx(markdown_from_search_strategy(search), path, title="Search Strategy")
+
+
+# ============================================================
+# OSF PROJECT DETAILS -> MARKDOWN -> DOCX
+# ============================================================
+
+def osf_details_docx_bytes(osf: dict) -> bytes:
+    """The project's details, laid out to copy into the OSF web form. OSF takes
+    this information through its website, so this is a document to copy from,
+    not a file to upload, and it does not register anything by itself."""
+    osf = osf or {}
+    blank = "[not entered in Astra-Pub]"
+    parts = [
+        "# OSF Project Details",
+        "Copy these details into the form on osf.io when you create your project or registration. "
+        "This file does not register your study.",
+        f"## Title\n\n{(osf.get('title') or '').strip() or blank}",
+        f"## Type of research\n\n{(osf.get('research_type') or '').strip() or blank}",
+        f"## Reporting standard\n\n{(osf.get('standard') or '').strip() or blank}",
+        f"## Research question\n\n{(osf.get('question') or '').strip() or blank}",
+    ]
+    if (osf.get("description") or "").strip():
+        parts.append(f"## Description\n\n{osf['description'].strip()}")
+    framework = [f for f in (osf.get("framework") or []) if (f.get("value") or "").strip()]
+    if framework:
+        parts.append("## Question framework")
+        parts += [f"**{f.get('label', '')}:** {f['value'].strip()}" for f in framework]
+    if osf.get("tags"):
+        parts.append("## Tags\n\n" + ", ".join(str(t) for t in osf["tags"]))
+    registration = (osf.get("registration") or "").strip()
+    reason = (osf.get("not_registered_reason") or "").strip()
+    parts.append("## Existing registration\n\n" + (
+        registration or ("No registration number recorded. " + (reason or "")).strip()))
+    parts.append("## Licence\n\n[Choose a licence on OSF]")
+    if osf.get("files"):
+        parts.append("## Files you can add to the project")
+        parts.append("\n".join(f"- {f}" for f in osf["files"]))
+    return docx_bytes_from_markdown("\n\n".join(parts), title="OSF Project Details")
 
 
 # ============================================================
@@ -818,12 +904,16 @@ def rob_summary_png_bytes(quality: dict) -> bytes:
     ax.set_ylim(0, n_rows + 2.6)
     ax.axis("off")
 
-    ax.text(plot_w / 2, n_rows + 2.25, f"Risk of Bias Summary ({tool_label})",
-            ha="center", va="center", fontsize=13, fontweight="bold", color="#1F3864")
+    headers = [ax.text(c + 1.5, n_rows + 0.55, col, ha="left", va="bottom", fontsize=8,
+                       fontweight="bold", color="#2E5496", rotation=30)
+               for c, col in enumerate(columns)]
 
-    for c, col in enumerate(columns):
-        ax.text(c + 1.5, n_rows + 0.55, col, ha="left", va="bottom", fontsize=8,
-                fontweight="bold", color="#2E5496", rotation=30)
+    # The title sits above the tallest rotated column label, measured rather
+    # than guessed: domain names differ in length between tools.
+    renderer = fig.canvas.get_renderer()
+    top = max(ax.transData.inverted().transform((0, h.get_window_extent(renderer).y1))[1] for h in headers)
+    ax.text(plot_w / 2, top + 0.2, f"Risk of Bias Summary ({tool_label})",
+            ha="center", va="bottom", fontsize=13, fontweight="bold", color="#1F3864")
 
     if not studies:
         ax.text(plot_w / 2, n_rows / 2 + 1, "No studies assessed yet.",
@@ -856,7 +946,7 @@ def rob_summary_png_bytes(quality: dict) -> bytes:
         lx += len(label) * 0.09 + 1.1
 
     buffer = io.BytesIO()
-    fig.savefig(buffer, format="png", dpi=150, bbox_inches="tight")
+    fig.savefig(buffer, format="png", dpi=FIGURE_DPI, bbox_inches="tight")
     plt.close(fig)
     buffer.seek(0)
     return buffer.read()

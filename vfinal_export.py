@@ -125,7 +125,7 @@ SCREENING_COLUMNS = [
 
 
 def _build_screening_sheet(ws, research_title: str, screening: List[Dict], generated: str,
-                           standard: str = "PRISMA 2020"):
+                           standard: str = "PRISMA 2020", counts: Optional[Dict] = None):
     n = len(screening)
     included = sum(
         1 for r in screening
@@ -138,6 +138,15 @@ def _build_screening_sheet(ws, research_title: str, screening: List[Dict], gener
         f"Generated: {generated}    |    Records: {n}    |    Included after full-text: {included}",
         f"Title/abstract then full-text screening decisions per {standard}. Rows shaded by full-text decision.",
     )
+    # Say what this log does not contain, so it is never read as complete.
+    if counts:
+        total, listed = counts.get("excluded_full_text", 0), counts.get("listed_full_text", 0)
+        ws["A5"] = (
+            f"Full-text exclusions listed: {listed} of {total}"
+            + (" (INCOMPLETE: add the rest on the screening step)" if listed < total else "")
+            + f". Records excluded at title/abstract ({counts.get('excluded_title_abstract', 0)}) are counted, not listed."
+        )
+        ws["A5"].font = META_FONT
 
     header_row = 6
     _write_table_header(ws, SCREENING_COLUMNS, header_row)
@@ -316,7 +325,7 @@ def build_vfinal_workbook(payload: Dict) -> Workbook:
     # First sheet (reuse the default active sheet) = Screening
     ws_screen = wb.active
     ws_screen.title = "Screening"
-    _build_screening_sheet(ws_screen, research_title, screening, generated, standard)
+    _build_screening_sheet(ws_screen, research_title, screening, generated, standard, research.get("screening_counts"))
 
     # Second sheet = Access
     ws_access = wb.create_sheet(title="Access")

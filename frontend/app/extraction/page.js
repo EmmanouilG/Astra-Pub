@@ -5,12 +5,15 @@ import { useRouter } from 'next/navigation'
 import {
   getResearch,
   saveStepData,
+  saveDeclarations,
   markStepComplete,
   saveStepReview,
   markDependentsStale,
   clearStale,
 } from '../lib/researchStore'
 import { STEP_LABELS } from '../lib/stepDependencies'
+import { getDeclarations } from '../lib/declarations'
+import { buildVFinalPayload } from '../lib/exportPayloads'
 import { API_BASE } from '../lib/apiBase'
 
 // Which step number this page (/extraction) is, per research type.
@@ -170,7 +173,7 @@ export default function ExtractionPage() {
 
   // Extraction integrity (belongs to extraction step)
   const [limitations, setLimitations]             = useState([])
-  const [conflictStatement, setConflictStatement] = useState('The authors declare no conflicts of interest.')
+  const [conflictStatement, setConflictStatement] = useState('')
   const [osfLink, setOsfLink]                     = useState('')
   const [notes, setNotes]                         = useState('')
 
@@ -202,6 +205,7 @@ const [totalSteps, setTotalSteps]     = useState(13)
     const r = getResearch(id)
     if (!r) { router.push('/'); return }
     setResearch(r)
+    setConflictStatement(getDeclarations(r).conflicts)
     if (r.staleSteps?.extraction) setStaleWarning(r.staleSteps.extraction)
     setTotalSteps(getStepCount(r.researchTypeKey || 'SYSTEMATIC_REVIEW'))
     const defaultFields = r.researchTypeKey === 'SCOPING_REVIEW' ? DEFAULT_CHARTING_FIELDS
@@ -214,7 +218,6 @@ const [totalSteps, setTotalSteps]     = useState(13)
       setFields(d.fields || defaultFields)
       setStudies(d.studies || [])
       setLimitations(d.limitations || [])
-      setConflictStatement(d.conflictStatement || 'The authors declare no conflicts of interest.')
       setOsfLink(d.osfLink || '')
       setNotes(d.notes || '')
       if (d.checks) setChecks(d.checks)
@@ -356,60 +359,6 @@ const [totalSteps, setTotalSteps]     = useState(13)
     ['open access', 'via library'].includes((s.access_status || '').trim().toLowerCase())
   ).length
 
-  // ── Build the payload the backend /extraction/vfinal.xlsx route expects ──
-  const buildVFinalPayload = (r) => {
-    // Screening rows: reuse any per-record screening data if present, else
-    // derive a minimal screening row per extracted study (they passed screening).
-    const screeningData = r?.data?.screening || {}
-    let screeningRows = []
-    if (Array.isArray(screeningData.records) && screeningData.records.length > 0) {
-      screeningRows = screeningData.records
-    } else {
-      // Derive from the included studies — they are, by definition, included.
-      // NOTE: do NOT use s.source here — that is the AI-draft provenance
-      // ("full text" | "abstract" | "title only"), not the bibliographic
-      // Source Database (PubMed/Scopus/…). Without a per-record screening log
-      // the source database is not tracked at this level, so record 'N/A'
-      // rather than mislabelling the draft provenance as the database.
-      screeningRows = studies.map((s, i) => ({
-        id: i + 1,
-        citation: s.citation || `Study ${i + 1}`,
-        source: 'N/A',
-        ta_decision: 'Include',
-        ft_decision: 'Include',
-        exclusion_reason: '',
-      }))
-    }
-
-    const accessRows = studies.map((s, i) => ({
-      id: i + 1,
-      citation: s.citation || `Study ${i + 1}`,
-      access_status: s.access_status || '',
-      source_url: s.source_url || '',
-      date_obtained: s.date_obtained || '',
-    }))
-
-    return {
-      research: {
-        title: r?.title || 'Untitled research',
-        review_type: getTypeMeta(r?.researchTypeKey)?.label || r?.researchTypeKey || 'Systematic Review',
-        // Reporting standard for this type (e.g. "PRISMA-ScR 2018") so the vFINAL
-        // Screening sheet names the correct standard instead of a hardcoded one.
-        standard: getTypeMeta(r?.researchTypeKey)?.checklist || 'PRISMA 2020',
-      },
-      screening: screeningRows,
-      access: accessRows,
-      extraction: {
-        fields,
-        studies: studies.map((s, i) => ({
-          id: i + 1,
-          citation: s.citation || `Study ${i + 1}`,
-          values: s.values || {},
-        })),
-      },
-    }
-  }
-
   const saveData = () => {
     const id = sessionStorage.getItem('active_research_id')
     if (!id) return
@@ -424,6 +373,7 @@ const [totalSteps, setTotalSteps]     = useState(13)
       checks,
     }
     saveStepData(id, 'extraction', data)
+    saveDeclarations(id, { conflicts: conflictStatement })
     markDependentsStale(id, 'extraction')
     sessionStorage.setItem('extraction', JSON.stringify(data))
   }
@@ -443,7 +393,7 @@ const [totalSteps, setTotalSteps]     = useState(13)
       const res = await fetch(`${API_BASE}/extraction/vfinal.xlsx`, {
         method:  'POST',
         headers: { 'Content-Type': 'application/json' },
-        body:    JSON.stringify(buildVFinalPayload(r)),
+        body:    JSON.stringify(buildVFinalPayload(r, { fields, studies })),
       })
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const blob = await res.blob()
@@ -528,7 +478,7 @@ ${tablePreview || '  None entered'}
 Limitations acknowledged (${limitations.length}):
 ${limitations.map((l, i) => `${i + 1}. ${l}`).join('\n') || 'None listed'}
 
-Conflict of interest: ${conflictStatement}
+Conflict of interest: ${conflictStatement || 'Not declared yet (it can also be completed later, on the Declarations tab of the reporting step)'}
 
 Check per STROBE 2007 Item 8:
 1. Are all data sources and measurement instruments used in the study listed?
@@ -557,7 +507,7 @@ Access status known for ${accessKnown}/${studyCount} ${isScopingReview ? 'source
 Limitations acknowledged (${limitations.length}):
 ${limitations.map((l, i) => `${i + 1}. ${l}`).join('\n') || 'None listed'}
 
-Conflict of interest: ${conflictStatement}
+Conflict of interest: ${conflictStatement || 'Not declared yet (it can also be completed later, on the Declarations tab of the reporting step)'}
 OSF link: ${osfLink || 'Not provided'}
 
 Check per ${checklistName}:
@@ -819,7 +769,8 @@ VERDICT: NEEDS WORK`
                 <textarea value={conflictStatement}
                   onChange={e => { setConflictStatement(e.target.value); setReviewResult(null) }}
                   rows={2}
-                  className="w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500 resize-none"
+                  placeholder="What the authors declare. If there are none, say so for all authors."
+                  className="w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 resize-none"
                 />
               </div>
 

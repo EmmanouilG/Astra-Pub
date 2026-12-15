@@ -31,7 +31,7 @@ from vfinal_export import vfinal_excel_bytes
 from packager_export import (
     docx_bytes_from_markdown, checklist_pdf_bytes, flow_diagram_png_bytes,
     markdown_from_manuscript_sections, markdown_from_checklist, markdown_from_full_checklist, flow_dict_from_numbers,
-    search_strategy_docx_bytes, rob_summary_png_bytes,
+    search_strategy_docx_bytes, rob_summary_png_bytes, osf_details_docx_bytes,
 )
 from database_search import search_databases, enrich_abstracts
 from paper_export import papers_excel_bytes, ris_bytes
@@ -152,6 +152,11 @@ class PackagerRequest(BaseModel):
     # PROTOCOL standard) for the checklist/flow-diagram downloads below; anything
     # else (or omitted) keeps the original PRISMA 2020 rendering.
     research_type: Optional[str] = None
+    # Author details and declarations ({authors, statements}) for the manuscript,
+    # and the project details for the OSF document. Both come from what the
+    # researcher entered (frontend lib/declarations.js and lib/exportPayloads.js).
+    declarations: Optional[dict] = None
+    osf:          Optional[dict] = None
 
 class VFinalRequest(BaseModel):
     research:   Optional[dict] = None
@@ -697,7 +702,7 @@ def _run_packager_fallback(req: PackagerRequest):
 
 async def _manuscript_docx_bytes(req: PackagerRequest) -> bytes:
     if req.manuscript_sections and any((v or "").strip() for v in req.manuscript_sections.values()):
-        manuscript_md = markdown_from_manuscript_sections(req.manuscript_sections)
+        manuscript_md = markdown_from_manuscript_sections(req.manuscript_sections, req.declarations)
     else:
         loop = asyncio.get_event_loop()
         try:
@@ -809,9 +814,17 @@ async def packager_rob_summary(req: PackagerRequest):
     return Response(content=png_bytes, media_type="image/png", headers=headers)
 
 
+@app.post("/packager/osf_details")
+async def packager_osf_details(req: PackagerRequest):
+    if not req.osf:
+        raise HTTPException(status_code=422, detail="No project details provided.")
+    headers = {"Content-Disposition": 'attachment; filename="OSF_Project_Details.docx"'}
+    return Response(content=osf_details_docx_bytes(req.osf), media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document", headers=headers)
+
+
 class SubmissionZipRequest(PackagerRequest):
     # Which files to include, by key: "manuscript", "cover_letter",
-    # "checklist", "flow_diagram", "search_strategy", "rob_summary", "vfinal".
+    # "checklist", "flow_diagram", "search_strategy", "rob_summary", "vfinal", "osf".
     files:  List[str]      = []
     vfinal: Optional[dict] = None  # {research, screening, access, extraction} — only needed if "vfinal" is selected
 
@@ -848,6 +861,9 @@ async def packager_submission_zip(req: SubmissionZipRequest):
             included += 1
         if "vfinal" in req.files and req.vfinal:
             zf.writestr("vFINAL_Extraction.xlsx", vfinal_excel_bytes(req.vfinal))
+            included += 1
+        if "osf" in req.files and req.osf:
+            zf.writestr("OSF_Project_Details.docx", osf_details_docx_bytes(req.osf))
             included += 1
 
     if included == 0:

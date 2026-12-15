@@ -5,6 +5,7 @@
 
 import { STEP_DEPENDENTS_BY_TYPE } from './stepDependencies'
 import { getStepsForType } from './stepRegistry'
+import { dataForReview } from './declarations'
 
 const INDEX_KEY = 'astrapub_index'
 
@@ -253,6 +254,33 @@ export function saveStepData(id, stepKey, data) {
   return updated
 }
 
+// Author details and declarations (lib/declarations.js). Funding and competing
+// interests also live in the reporting and extraction steps, whose review
+// prompts read them there, so a change is written to both places at once.
+export function saveDeclarations(id, patch) {
+  const research = getResearch(id)
+  if (!research) return null
+  const data = { ...research.data, declarations: { ...research.data?.declarations, ...patch } }
+  if ('funding'   in patch && data.reporting)  data.reporting  = { ...data.reporting,  fundingStatement:  patch.funding }
+  if ('conflicts' in patch && data.extraction) data.extraction = { ...data.extraction, conflictStatement: patch.conflicts }
+  const updated = { ...research, lastUpdated: Date.now(), data }
+  safeSetItem(researchKey(id), JSON.stringify(updated))
+  return updated
+}
+
+// The cover letter is kept in the reporting step and, once the packager has run,
+// in the packager step too (which the package is built from). Update whichever exist.
+export function saveCoverLetter(id, coverLetter) {
+  const research = getResearch(id)
+  if (!research) return null
+  const data = { ...research.data }
+  if (data.reporting) data.reporting = { ...data.reporting, coverLetter }
+  if (data.packager)  data.packager  = { ...data.packager,  cover_letter: coverLetter }
+  const updated = { ...research, lastUpdated: Date.now(), data }
+  safeSetItem(researchKey(id), JSON.stringify(updated))
+  return updated
+}
+
 export function saveStepReview(id, stepNumber, reviewResult) {
   const research = getResearch(id)
   if (!research) return null
@@ -393,7 +421,7 @@ Review Type: ${research.researchTypeKey}
 Domain: ${research.domainKey}
 
 All step data:
-${JSON.stringify(research.data, _finalReviewReplacer, 2)}
+${JSON.stringify(dataForReview(research), _finalReviewReplacer, 2)}
 
 IMPORTANT CONTEXT: This trial HAS been conducted — the report presents ACTUAL
 results (participant flow with real numbers, baseline data, outcome results with
@@ -431,7 +459,7 @@ Review Type: ${research.researchTypeKey}
 Domain: ${research.domainKey}
 
 All step data:
-${JSON.stringify(research.data, _finalReviewReplacer, 2)}
+${JSON.stringify(dataForReview(research), _finalReviewReplacer, 2)}
 
 IMPORTANT CONTEXT: This trial has not been conducted yet — steps 1-10 are
 protocol design (PICO, eligibility, interventions, outcomes, sample size,
@@ -468,7 +496,7 @@ Domain: ${research.domainKey}
 Framework: ${research.data?.select?.framework_label}
 
 All step data:
-${JSON.stringify(research.data, _finalReviewReplacer, 2)}
+${JSON.stringify(dataForReview(research), _finalReviewReplacer, 2)}
 
 Your task:
 1. Check consistency across ALL steps — do they tell a coherent research story?
@@ -500,7 +528,7 @@ Domain: ${research.domainKey}
 Framework: ${research.data?.select?.framework_label}
 
 All step data:
-${JSON.stringify(research.data, _finalReviewReplacer, 2)}
+${JSON.stringify(dataForReview(research), _finalReviewReplacer, 2)}
 
 IMPORTANT CONTEXT: A scoping review maps the breadth of evidence on a topic —
 it does NOT include a quality/risk-of-bias assessment step, and this is
@@ -537,7 +565,7 @@ Domain: ${research.domainKey}
 Framework: ${research.data?.select?.framework_label}
 
 All step data:
-${JSON.stringify(research.data, _finalReviewReplacer, 2)}
+${JSON.stringify(dataForReview(research), _finalReviewReplacer, 2)}
 
 IMPORTANT CONTEXT: An umbrella review synthesises existing systematic reviews
 and meta-analyses, not primary studies — eligibility, extraction, and quality
@@ -573,7 +601,7 @@ Domain: ${research.domainKey}
 Framework: ${research.data?.select?.framework_label}
 
 All step data:
-${JSON.stringify(research.data, _finalReviewReplacer, 2)}
+${JSON.stringify(dataForReview(research), _finalReviewReplacer, 2)}
 
 IMPORTANT CONTEXT: A cohort study is an observational design — exposure is
 observed, not assigned, and there is no randomisation or database search/
@@ -608,7 +636,7 @@ Domain: ${research.domainKey}
 Framework: ${research.data?.select?.framework_label}
 
 All step data:
-${JSON.stringify(research.data, _finalReviewReplacer, 2)}
+${JSON.stringify(dataForReview(research), _finalReviewReplacer, 2)}
 
 Your task:
 1. Check consistency across ALL steps — do they tell a coherent research story?

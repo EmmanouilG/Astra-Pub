@@ -696,8 +696,9 @@ for consideration for publication in *[Journal Name]*.
 We confirm that:
 - This manuscript has not been published elsewhere
 - It is not under consideration by another journal
-- All authors have approved the manuscript
-- We have no conflicts of interest to declare
+- *[Confirm that all authors have approved the manuscript]*
+- *[State the competing interests of every author, or that there are none]*
+- *[State which AI tools were used in preparing the manuscript, and for what]*
 - [Any additional confirmations required by the journal]
 
 We look forward to your response.

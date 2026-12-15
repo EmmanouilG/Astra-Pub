@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { saveStepData, markStepComplete, saveStepReview, getResearch, clearStale } from '../lib/researchStore'
 import { STEP_LABELS } from '../lib/stepDependencies'
+import { declarationsForExport, declarationsReviewText } from '../lib/declarations'
 import { API_BASE } from '../lib/apiBase'
 
 // Map the reporting step's camelCase PRISMA flow onto the packager's flow keys.
@@ -246,7 +247,10 @@ export default function Packager() {
       loadData(data)
 
       // Merge user-written sections from reporting step on top of AI-generated ones
-      const rep = reporting ? JSON.parse(reporting) : null
+      const activeId = sessionStorage.getItem('active_research_id')
+      const r        = activeId ? getResearch(activeId) : null
+      // The saved project is the source of truth; the session copy can be older.
+      const rep = r?.data?.reporting || (reporting ? JSON.parse(reporting) : null)
       if (rep) {
         if (rep.sections && Object.keys(rep.sections).some(k => rep.sections[k]?.trim())) {
           setSections(prev => ({ ...prev, ...rep.sections }))
@@ -378,7 +382,8 @@ export default function Packager() {
       // says to render (RCT participant-flow for RCT, PRISMA otherwise) — buildCurrentData()
       // keeps flow_diagram/rct_flow_diagram as fixed-meaning cache keys, so
       // override just for this request.
-      const payload = { ...buildCurrentData(), flow_diagram: isRctAny ? rctFlowNumbers : isCohort ? cohortFlowNumbers : flowNumbers }
+      const activeId = sessionStorage.getItem('active_research_id')
+      const payload = { ...buildCurrentData(), declarations: declarationsForExport(activeId ? getResearch(activeId) : null), flow_diagram: isRctAny ? rctFlowNumbers : isCohort ? cohortFlowNumbers : flowNumbers }
       const res = await fetch(`${API_BASE}/packager/${endpoint}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const blob = await res.blob(); const url = URL.createObjectURL(blob)
@@ -415,7 +420,7 @@ Actual participant flow:
 NOTE: a publication-quality CONSORT participant-flow FIGURE (.png) is generated from these numbers and IS included in the submission package. Assess whether the NUMBERS are complete, arithmetically consistent, and reconcile with the numbers analysed; do NOT report the figure itself as missing.
 
 Cover Letter: ${coverLetter}
-Funding statement: ${r?.data?.reporting?.fundingStatement || 'Not provided'}
+${declarationsReviewText(r)}
 Author Checklist Items: ${authorChecklist.length} (CONSORT 2025 requires 30)
 User Edits: ${userEdits.length}
 
@@ -448,7 +453,7 @@ Planned participant flow:
 NOTE: a publication-quality planned participant-flow FIGURE (.png) is generated from these numbers and IS included in the submission package. Assess whether the NUMBERS above are complete and arithmetically consistent; do NOT report the figure/diagram itself as missing.
 
 Cover Letter: ${coverLetter}
-Funding statement: ${r?.data?.reporting?.fundingStatement || 'Not provided'}
+${declarationsReviewText(r)}
 Author Checklist Items: ${authorChecklist.length} (SPIRIT 2025 requires 34)
 User Edits: ${userEdits.length}
 
@@ -480,7 +485,7 @@ STROBE Participant Flow:
 NOTE: a publication-quality STROBE participant-flow FIGURE (.png) is generated from these numbers and IS included in the submission package. Assess whether the NUMBERS above are complete and arithmetically consistent; do NOT report the figure/diagram itself as missing.
 
 Cover Letter: ${coverLetter}
-Funding statement: ${r?.data?.reporting?.fundingStatement || 'Not provided'}
+${declarationsReviewText(r)}
 Author Checklist Items: ${authorChecklist.length} (STROBE 2007 requires 22)
 User Edits: ${userEdits.length}
 
@@ -511,7 +516,7 @@ ${checklistShortLabel} Flow Diagram numbers:
 NOTE: a publication-quality ${checklistShortLabel} flow-diagram FIGURE (.png) is generated from these numbers and IS included in the submission package. It renders the full flow — identification, duplicates, screening, a "reports not retrieved" box when any were not retrieved, full-text eligibility and exclusions, and a second "other methods" identification arm feeding a combined total when other-methods records exist. Assess whether the NUMBERS above are complete and arithmetically consistent; do NOT report the figure/diagram itself as missing, and do NOT claim the diagram omits a box that these numbers populate (e.g. the other-methods arm or the not-retrieved box).
 
 Cover Letter: ${coverLetter}
-Funding statement: ${r?.data?.reporting?.fundingStatement || 'Not provided'}
+${declarationsReviewText(r)}
 Author Checklist Items: ${authorChecklist.length} (${checklistName} requires ${checklistTotal})
 User Edits: ${userEdits.length}
 
@@ -698,7 +703,7 @@ VERDICT: NEEDS WORK`
 
         {activeTab === 'downloads' && (
           <div className="space-y-3">
-            <div className="bg-gray-800 border border-gray-700 rounded-xl px-4 py-3"><p className="text-gray-400 text-xs">Save all edits before downloading. Note: the packager download routes are a backend feature still being built — if a download fails, that route is not yet available.</p></div>
+            <div className="bg-gray-800 border border-gray-700 rounded-xl px-4 py-3"><p className="text-gray-400 text-xs">Save all edits before downloading. The complete package, with author details and declarations, is on the Final Peer Review page.</p></div>
             {[
               { label: 'Manuscript (.docx)',         endpoint: 'manuscript',   filename: 'Manuscript.docx',         icon: '📄' },
               { label: `${checklistShortLabel} Flow Diagram (.png)`,  endpoint: 'flow_diagram', filename: `${checklistShortLabel}_Flow_Diagram.png`, icon: '📊' },

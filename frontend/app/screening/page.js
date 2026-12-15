@@ -98,6 +98,34 @@ function EditableList({ label, items, onSave, addLabel, hint }) {
   )
 }
 
+// The reports excluded at full text, one by one (PRISMA 2020 Item 16b asks to
+// cite them and explain why). Exported in the vFINAL Screening sheet.
+function ExcludedStudies({ items, onChange, reasons, total }) {
+  const update = (i, patch) => onChange(items.map((x, n) => n === i ? { ...x, ...patch } : x))
+  const input = 'bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-blue-500'
+  const listed = items.filter(x => (x.citation || '').trim()).length
+  return (
+    <div className="space-y-2">
+      <p className="text-xs font-medium text-gray-400">Reports excluded at full text ({listed} of {total} listed)</p>
+      <p className="text-gray-500 text-xs">List each one with its reason. They are added to the Screening sheet of your vFINAL file.</p>
+      <datalist id="exclusion-reasons">{reasons.map((r, i) => <option key={i} value={r} />)}</datalist>
+      {items.map((x, i) => (
+        <div key={i} className="flex flex-wrap gap-2 items-center">
+          <input value={x.citation || ''} onChange={e => update(i, { citation: e.target.value })}
+            placeholder="Citation (author, year, title)" aria-label={`Excluded report ${i + 1}: citation`} className={`${input} flex-1 min-w-[12rem]`} />
+          <input value={x.reason || ''} onChange={e => update(i, { reason: e.target.value })} list="exclusion-reasons"
+            placeholder="Reason for exclusion" aria-label={`Excluded report ${i + 1}: reason`} className={`${input} flex-1 min-w-[12rem]`} />
+          <button onClick={() => onChange(items.filter((_, n) => n !== i))} aria-label={`Remove excluded report ${i + 1}`}
+            className="text-red-500 hover:text-red-300 text-xs shrink-0">✕</button>
+        </div>
+      ))}
+      <button onClick={() => onChange([...items, { citation: '', reason: '' }])}
+        className="text-xs text-blue-500 hover:text-blue-300 transition">+ Add excluded report</button>
+      {listed > total && <p className="text-yellow-400 text-xs">⚠ More reports are listed than the {total} counted as excluded at full text.</p>}
+    </div>
+  )
+}
+
 function CountField({ label, value, onChange, hint, warning }) {
   return (
     <div className="space-y-1">
@@ -132,6 +160,7 @@ export default function ScreeningPage() {
 
   // Exclusion reasons
   const [exclusionReasons, setExclusionReasons] = useState([])
+  const [excludedStudies, setExcludedStudies]   = useState([])
 
   // Screening tool
   const [screeningTool, setScreeningTool] = useState('')
@@ -182,6 +211,7 @@ export default function ScreeningPage() {
       setReportsNotRetrieved(d.reportsNotRetrieved || 0)
       setFinalIncluded(d.finalIncluded || 0)
       setExclusionReasons(d.exclusionReasons || [])
+      setExcludedStudies(d.excludedStudies || [])
       setScreeningTool(d.screeningTool || '')
       setSingleReviewer(d.singleReviewer ?? true)
       setNotes(d.notes || '')
@@ -267,6 +297,7 @@ export default function ScreeningPage() {
       afterFullText,
       finalIncluded,
       exclusionReasons,
+      excludedStudies: excludedStudies.filter(x => (x.citation || '').trim() || (x.reason || '').trim()),
       screeningTool,
       singleReviewer,
       notes,
@@ -362,6 +393,7 @@ Screening Flow:
 - Final studies included: ${finalIncluded}
 
 Exclusion reasons recorded: ${exclusionReasons.length > 0 ? exclusionReasons.join('; ') : 'Not recorded'}
+Reports excluded at full text, listed one by one: ${excludedStudies.filter(x => (x.citation || '').trim()).map(x => `${x.citation} (${x.reason || 'no reason given'})`).join('; ') || 'None listed yet'}
 Screening tool used: ${screeningTool || 'Not specified'}
 Single reviewer: ${singleReviewer ? 'Yes (limitation must be disclosed)' : 'No (dual screening)'}
 
@@ -653,6 +685,10 @@ VERDICT: NEEDS WORK`
                 addLabel="Add exclusion reason..."
                 hint="e.g. 'Does not report the outcome of interest', 'Conference abstract only', 'Duplicate publication'"
               />
+            </div>
+            <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6">
+              <ExcludedStudies items={excludedStudies} reasons={exclusionReasons} total={fullTextExcluded}
+                onChange={v => { setExcludedStudies(v); setReviewResult(null) }} />
             </div>
             <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6">
               <label className="block text-xs text-gray-400 mb-2">Additional Notes</label>

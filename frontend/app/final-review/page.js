@@ -4,6 +4,8 @@ import { useRouter } from 'next/navigation'
 import { getResearch, saveStepReview, buildFinalReviewPrompt } from '../lib/researchStore'
 import { getTypeMeta } from '../lib/stepRegistry'
 import { API_BASE } from '../lib/apiBase'
+import { declarationsForExport, missingDeclarations } from '../lib/declarations'
+import { buildOsfPayload, buildVFinalPayload } from '../lib/exportPayloads'
 
 export default function FinalReviewPage() {
   const [research, setResearch]     = useState(null)
@@ -61,38 +63,8 @@ export default function FinalReviewPage() {
       author_checklist_full: (pkg.author_checklist_full?.length ? pkg.author_checklist_full : (rep.authorChecklistFull || rep.prismaChecklistFull)) || [],
       search:              research?.data?.search  || null,
       rob_data:            research?.data?.quality || null,
-    }
-  }
-
-  // vFINAL Excel uses a different payload shape (research/screening/access/
-  // extraction), matching extraction/page.js's buildVFinalPayload().
-  const buildVFinalPayload = () => {
-    const ext = research?.data?.extraction || {}
-    const studies = ext.studies || []
-    return {
-      research: {
-        title: research?.title || 'Untitled research',
-        review_type: typeMeta?.label || research?.researchTypeKey || 'Systematic Review',
-        // Reporting standard for this type (e.g. "PRISMA-ScR 2018") so the vFINAL
-        // Screening sheet names the correct standard instead of a hardcoded one.
-        standard: typeMeta?.checklist || 'PRISMA 2020',
-      },
-      // `source` is the Source DATABASE column; s.source is the AI-draft
-      // provenance (abstract / full text / title only), NOT a database, so
-      // record 'N/A' — same fix as extraction/page.js (commit 190b7de) rather
-      // than mislabelling the provenance as a database in the vFINAL sheet.
-      screening: studies.map((s, i) => ({
-        id: i + 1, citation: s.citation || `Study ${i + 1}`, source: 'N/A',
-        ta_decision: 'Include', ft_decision: 'Include', exclusion_reason: '',
-      })),
-      access: studies.map((s, i) => ({
-        id: i + 1, citation: s.citation || `Study ${i + 1}`,
-        access_status: s.access_status || '', source_url: s.source_url || '', date_obtained: s.date_obtained || '',
-      })),
-      extraction: {
-        fields: ext.fields || [],
-        studies: studies.map((s, i) => ({ id: i + 1, citation: s.citation || `Study ${i + 1}`, values: s.values || {} })),
-      },
+      declarations:        declarationsForExport(research),
+      osf:                 buildOsfPayload(research, submissionFiles.filter(f => f.key !== 'osf').map(f => f.label)),
     }
   }
 
@@ -119,7 +91,8 @@ export default function FinalReviewPage() {
   const isMeta = research?.researchTypeKey === 'META_ANALYSIS'
   const checklistShortLabel = isUmbrella ? 'PRIOR' : isScoping ? 'PRISMA-ScR' : isCohort ? 'STROBE' : 'PRISMA'
   const checklistFullLabel  = isUmbrella ? 'PRIOR 2022' : isScoping ? 'PRISMA-ScR 2018' : isCohort ? 'STROBE 2007' : isMeta ? 'PRISMA 2020 + MOOSE' : 'PRISMA 2020'
-  const submissionFiles = isRctCompleted ? [
+  const osfFile = { key: 'osf', label: 'OSF Project Details', ext: '.docx', icon: '🗂️', url: `${API_BASE}/packager/osf_details`, filename: 'OSF_Project_Details.docx', build: buildPackagePayload }
+  const submissionFiles = [...(isRctCompleted ? [
     { key: 'manuscript',      label: 'Manuscript',               ext: '.docx', icon: '📄', url: `${API_BASE}/packager/manuscript`,      filename: 'Manuscript.docx',          build: buildPackagePayload },
     { key: 'cover_letter',    label: 'Cover Letter',              ext: '.docx', icon: '✉️', url: `${API_BASE}/packager/cover_letter`,    filename: 'Cover_Letter.docx',        build: buildPackagePayload },
     { key: 'checklist',       label: 'CONSORT 2025 Checklist',    ext: '.pdf',  icon: '✅', url: `${API_BASE}/packager/checklist`,       filename: 'CONSORT_Checklist.pdf',    build: buildPackagePayload },
@@ -135,13 +108,13 @@ export default function FinalReviewPage() {
     { key: 'checklist',       label: `${checklistFullLabel} Checklist`,     ext: '.pdf',  icon: '✅', url: `${API_BASE}/packager/checklist`,       filename: `${checklistShortLabel}_Checklist.pdf`,     build: buildPackagePayload },
     { key: 'flow_diagram',    label: `${checklistShortLabel} Flow Diagram`,       ext: '.png',  icon: '📊', url: `${API_BASE}/packager/flow_diagram`,    filename: `${checklistShortLabel}_Flow_Diagram.png`,  build: buildPackagePayload },
     { key: 'search_strategy', label: 'Search Strategy',           ext: '.docx', icon: '🔍', url: `${API_BASE}/packager/search_strategy`, filename: 'Search_Strategy.docx',     build: buildPackagePayload },
-    { key: 'vfinal',          label: 'Charting Data (vFINAL)',    ext: '.xlsx', icon: '📈', url: `${API_BASE}/extraction/vfinal.xlsx`,   filename: 'vFINAL_Charting.xlsx',     build: buildVFinalPayload },
+    { key: 'vfinal',          label: 'Charting Data (vFINAL)',    ext: '.xlsx', icon: '📈', url: `${API_BASE}/extraction/vfinal.xlsx`,   filename: 'vFINAL_Charting.xlsx',     build: () => buildVFinalPayload(research, research?.data?.extraction) },
   ] : isCohort ? [
     { key: 'manuscript',      label: 'Manuscript',               ext: '.docx', icon: '📄', url: `${API_BASE}/packager/manuscript`,      filename: 'Manuscript.docx',          build: buildPackagePayload },
     { key: 'cover_letter',    label: 'Cover Letter',              ext: '.docx', icon: '✉️', url: `${API_BASE}/packager/cover_letter`,    filename: 'Cover_Letter.docx',        build: buildPackagePayload },
     { key: 'checklist',       label: `${checklistFullLabel} Checklist`,     ext: '.pdf',  icon: '✅', url: `${API_BASE}/packager/checklist`,       filename: `${checklistShortLabel}_Checklist.pdf`,     build: buildPackagePayload },
     { key: 'flow_diagram',    label: `${checklistShortLabel} Flow Diagram`,       ext: '.png',  icon: '📊', url: `${API_BASE}/packager/flow_diagram`,    filename: `${checklistShortLabel}_Flow_Diagram.png`,  build: buildPackagePayload },
-    { key: 'vfinal',          label: 'Data Sources (vFINAL)',     ext: '.xlsx', icon: '📈', url: `${API_BASE}/extraction/vfinal.xlsx`,   filename: 'vFINAL_DataSources.xlsx',  build: buildVFinalPayload },
+    { key: 'vfinal',          label: 'Data Sources (vFINAL)',     ext: '.xlsx', icon: '📈', url: `${API_BASE}/extraction/vfinal.xlsx`,   filename: 'vFINAL_DataSources.xlsx',  build: () => buildVFinalPayload(research, research?.data?.extraction) },
   ] : [
     { key: 'manuscript',      label: 'Manuscript',               ext: '.docx', icon: '📄', url: `${API_BASE}/packager/manuscript`,      filename: 'Manuscript.docx',          build: buildPackagePayload },
     { key: 'cover_letter',    label: 'Cover Letter',              ext: '.docx', icon: '✉️', url: `${API_BASE}/packager/cover_letter`,    filename: 'Cover_Letter.docx',        build: buildPackagePayload },
@@ -149,8 +122,9 @@ export default function FinalReviewPage() {
     { key: 'flow_diagram',    label: `${checklistShortLabel} Flow Diagram`,       ext: '.png',  icon: '📊', url: `${API_BASE}/packager/flow_diagram`,    filename: `${checklistShortLabel}_Flow_Diagram.png`,  build: buildPackagePayload },
     { key: 'search_strategy', label: 'Search Strategy',           ext: '.docx', icon: '🔍', url: `${API_BASE}/packager/search_strategy`, filename: 'Search_Strategy.docx',     build: buildPackagePayload },
     { key: 'rob_summary',     label: 'Risk-of-Bias Summary',      ext: '.png',  icon: '🚦', url: `${API_BASE}/packager/rob_summary`,     filename: 'Risk_of_Bias_Summary.png', build: buildPackagePayload },
-    { key: 'vfinal',          label: 'Extraction Data (vFINAL)',  ext: '.xlsx', icon: '📈', url: `${API_BASE}/extraction/vfinal.xlsx`,   filename: 'vFINAL_Extraction.xlsx',   build: buildVFinalPayload },
-  ]
+    { key: 'vfinal',          label: 'Extraction Data (vFINAL)',  ext: '.xlsx', icon: '📈', url: `${API_BASE}/extraction/vfinal.xlsx`,   filename: 'vFINAL_Extraction.xlsx',   build: () => buildVFinalPayload(research, research?.data?.extraction) },
+  ]), osfFile]
+  const notDeclared = missingDeclarations(research)
 
   // ── Multi-select bulk download (ZIP) ────────────────────────
   const isSelected     = (key) => selectedFiles[key] !== false  // undefined = selected by default
@@ -167,7 +141,7 @@ export default function FinalReviewPage() {
     if (chosen.length === 0) return
     setBulkDownloading(true)
     const payload = { ...buildPackagePayload(), files: chosen.map(f => f.key) }
-    if (chosen.some(f => f.key === 'vfinal')) payload.vfinal = buildVFinalPayload()
+    if (chosen.some(f => f.key === 'vfinal')) payload.vfinal = buildVFinalPayload(research, research?.data?.extraction)
     try {
       const res = await fetch(`${API_BASE}/packager/submission_zip`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
@@ -395,6 +369,13 @@ export default function FinalReviewPage() {
                   : 'Available now for your records, but Claude has not yet marked this research ready — check the feedback above before submitting anywhere.'}
               </p>
             </div>
+
+            {notDeclared.length > 0 && (
+              <div className="border border-yellow-700 bg-yellow-950/40 rounded-xl px-4 py-3 text-xs text-yellow-200 leading-relaxed">
+                <p>Still to be completed by the authors: {notDeclared.join(', ')}. These are marked in the manuscript as &ldquo;[To be completed by the authors]&rdquo;.</p>
+                <button onClick={() => router.push('/reporting?tab=declarations')} className="mt-1 text-blue-400 hover:text-blue-300">Open the Declarations tab of the reporting step →</button>
+              </div>
+            )}
 
             <button
               onClick={toggleSelectAll}
