@@ -33,9 +33,10 @@ export const NO_REGISTRY_TYPES = [
 
 // ── Research types that use a CLINICAL TRIAL registry ─────────
 // These are primary studies, not evidence syntheses — PROSPERO/OSF/
-// INPLASY do not apply. SPIRIT 2025 Item 4 (and CONSORT Item 23) require prospective
-// registration in a WHO-recognised trial registry (ClinicalTrials.gov,
-// WHO ICTRP, ISRCTN, EU-CTR, etc.) before enrolment begins.
+// INPLASY do not apply. SPIRIT 2025 Item 4 and CONSORT 2025 Item 2 require the
+// trial registry, number and date to be reported; ICMJE requires registration at
+// or before first enrolment in ClinicalTrials.gov or a WHO ICTRP primary
+// registry (e.g. ISRCTN, EU-CTR). The ICTRP itself is a search portal.
 export const CLINICAL_TRIAL_REGISTRY_TYPES = [
   'RCT',
   'RCT_COMPLETED',   // a completed trial was likewise registered in a trial registry

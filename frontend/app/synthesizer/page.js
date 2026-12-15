@@ -261,6 +261,11 @@ export default function Synthesizer() {
           : reg.skipped
             ? 'Not registered (registration step skipped; no justification recorded).'
             : 'Registration status not recorded in the pipeline.'
+    // The risk-of-bias step's REAL number for this type (SR 9, Meta 8, Umbrella
+    // 7, ...). A scoping review has no appraisal step at all — PRISMA-ScR makes
+    // critical appraisal optional (Items 12 and 16, "if done").
+    const qualityStep = (getStepsForType(r?.researchTypeKey || 'SYSTEMATIC_REVIEW').find(s => s.page === '/quality') || {}).number
+    const isScopingS = r?.researchTypeKey === 'SCOPING_REVIEW'
     const q = r?.data?.quality || {}
     const robSummary = (q.studies && q.studies.length)
       ? `Assessed with ${q.toolLabel || q.tool || 'a risk-of-bias tool'} — ${q.studies.length} ${q.studies.length === 1 ? 'study' : 'studies'}; overall across the body: ${q.overallJudgement || 'not stated'}. Per study: ${q.studies.map(s => `${s.citation || 'study'}: ${s.overallJudgement || 'not assessed'}`).join('; ')}.`
@@ -285,7 +290,7 @@ Study design (Step 2): ${cohortDesignSummary}
 Confounders to control for (Step 6): ${cohortConfSummary}`
       : `Upstream context — already completed in earlier steps. Do NOT flag these as "not provided" or "missing"; use them only to judge whether the synthesis plan is consistent with them:
 Registration / protocol (Step 2): ${regSummary}
-Risk of bias (Step 9): ${robSummary}`
+${isScopingS ? 'Critical appraisal: not conducted — no appraisal step in this scoping review (optional under PRISMA-ScR Items 12 and 16, reported only "if done"). Do not ask for one.' : `Risk of bias (Step ${qualityStep || '—'}): ${robSummary}`}`
 
     const reviewQuestion = isCohortS
       ? `Review as a cohort-study statistical analysis plan (STROBE 2007 Item 12):

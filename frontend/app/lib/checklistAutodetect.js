@@ -49,32 +49,37 @@ const AUTODETECT_RULES = {
     11: 'charting',               // variables / data items charted
     13: 'synthesis',              // methods of summarising charted data
   },
-  // PRISMA 2020 (27 items)
+  // PRISMA 2020 (27 items, OFFICIAL numbering — Page et al., BMJ 2021, Table 1).
+  // Left manual on purpose: 12 effect measures (a narrative SR may have none),
+  // 14 reporting-bias methods and 15 certainty methods (no pipeline step records
+  // them for an SR), and all Results / Discussion items.
   SYSTEMATIC_REVIEW: {
     4:  'pico',                   // objectives
-    5:  'registration',           // protocol & registration
-    6:  'screen_title_abstract',  // eligibility criteria
-    7:  'search_execute',         // information sources
-    8:  'search_strategy',        // full search strategy
-    9:  'screen_full_text',       // study selection process
-    10: 'extraction',             // data extraction process
-    11: 'extraction',             // data items
-    12: 'risk_of_bias',           // methods for assessing risk of bias
-    13: 'synthesis',              // methods for synthesising results
+    5:  'screen_title_abstract',  // eligibility criteria
+    6:  'search_execute',         // information sources (+ dates searched)
+    7:  'search_strategy',        // full search strategies
+    8:  'screen_full_text',       // selection process
+    9:  'extraction',             // data collection process
+    10: 'extraction',             // data items
+    11: 'risk_of_bias',           // study risk-of-bias assessment methods
+    13: 'synthesis',              // synthesis methods
+    24: 'registration',           // registration and protocol
   },
-  // PRISMA 2020 + MOOSE (62 items). PRISMA process items + the unambiguous
-  // MOOSE process items only; MOOSE content/appraisal items stay manual.
+  // PRISMA 2020 (official numbering) + MOOSE (items 28-62). PRISMA process
+  // items + the unambiguous MOOSE process items only; MOOSE content/appraisal
+  // items stay manual.
   META_ANALYSIS: {
     4:  'research_question',
-    5:  'registration',
-    6:  'screen_title_abstract',
-    7:  'search_execute',
-    8:  'search_strategy',
-    9:  'screen_full_text',
+    5:  'screen_title_abstract',
+    6:  'search_execute',
+    7:  'search_strategy',
+    8:  'screen_full_text',
+    9:  'extraction',
     10: 'extraction',
-    11: 'extraction',
-    12: 'risk_of_bias',
-    13: 'pooling',                // methods for synthesising results (pooling)
+    11: 'risk_of_bias',
+    13: 'pooling',                // synthesis methods (pooling)
+    14: 'publication_bias',       // reporting-bias (publication bias) methods
+    24: 'registration',
     35: 'search_strategy',        // MOOSE: search strategy incl. keywords
     37: 'search_execute',         // MOOSE: databases and registries searched
     50: 'pooling',                // MOOSE: description of statistical methods
@@ -113,7 +118,9 @@ const AUTODETECT_RULES = {
   // PPI, design, harms-definition, ancillary analyses, and Discussion stay manual.
   RCT_COMPLETED: {
     2:  'registration',            // trial registration
-    3:  'registration',            // protocol / SAP access
+    // 3 (where the protocol and SAP can be accessed) is NOT auto-ticked: the
+    // registration step records the registry and number, not a protocol/SAP
+    // location, so nothing in the pipeline backs it.
     7:  'pico_objectives',         // objectives
     11: 'eligibility',             // settings & locations
     12: 'eligibility',             // eligibility criteria
@@ -125,7 +132,9 @@ const AUTODETECT_RULES = {
     19: 'allocation_concealment',  // who generated / enrolled / assigned
     20: 'blinding',                // blinding
     21: 'statistical_methods',     // statistical methods
-    24: 'interventions',           // fidelity / concomitant care (captured on interventions page)
+    // 24 (intervention as ACTUALLY administered + concomitant care, CONSORT
+    // 2025 24a/24b) is NOT auto-ticked: the interventions step records the
+    // arms and the fidelity-monitoring plan, not adherence or concomitant care.
     22: 'results',                 // participant flow (actual)
     23: 'results',                 // recruitment dates
     25: 'results',                 // baseline data table

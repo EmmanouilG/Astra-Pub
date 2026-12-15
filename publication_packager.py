@@ -173,6 +173,31 @@ Return as plain text with ## subsection headers.
         return f"## Introduction\n\n### Background\n\n*[To be written]*\n\n### Rationale\n\n*[To be written]*\n\n### Objectives\n\n*[To be written]*\n\n---\n"
 
 
+def _extraction_and_appraisal_methods(research_type: str) -> str:
+    """Type-specific data-collection and appraisal subsections for the
+    fallback Methods. A scoping review CHARTS data and has no appraisal step in
+    Astra-Pub (PRISMA-ScR Items 12/16 are optional, "if done"), so it must not
+    get "Data Extraction" or "Risk of Bias Assessment" sections."""
+    if research_type == "SCOPING_REVIEW":
+        return """### Data Charting
+
+Data were charted from each included source of evidence using a standardised charting form (vFINAL Excel); the charted items are listed in the charting form.
+
+### Critical Appraisal
+
+A formal critical appraisal of individual sources of evidence was not conducted. PRISMA-ScR treats critical appraisal as optional (Items 12 and 16, reported only if done).
+"""
+    tool = QUALITY_TOOLS_SIMPLE.get(research_type, "the appropriate tool for each study design")
+    return f"""### Data Extraction
+
+A standardised extraction form (vFINAL Excel) will be used. Data will be extracted independently by two reviewers and cross-checked.
+
+### Risk of Bias Assessment
+
+Risk of bias will be assessed using {tool} (see Quality Engine report).
+"""
+
+
 def generate_methods(
     summary:            Dict,
     playbook:           Dict,
@@ -265,25 +290,24 @@ The search strings were developed using {fw.get('framework', 'PICO')} elements a
 
 Records identified through database searches will be imported into Zotero and deduplicated. Title and abstract screening will be conducted independently by two reviewers using Rayyan. Full-text screening will be conducted for all records passing the initial screen. Conflicts will be resolved by discussion or a third reviewer.
 
-### Data Extraction
-
-A standardised extraction form (vFINAL Excel) will be used. Data will be extracted independently by two reviewers and cross-checked.
-
-### Risk of Bias Assessment
-
-Risk of bias will be assessed using the appropriate tool for each study design (see Quality Engine report).
-"""
+{_extraction_and_appraisal_methods(research_type)}"""
     elif research_type == "RCT":
+        # A completed trial (CONSORT 2025) is reported in the past tense; a
+        # protocol (SPIRIT 2025) in the future tense. The registry is a
+        # placeholder: ICMJE accepts ClinicalTrials.gov or any WHO ICTRP primary
+        # registry, so the template must not assume ClinicalTrials.gov.
+        completed = "CONSORT" in str(checklist)
+        was, will = ("was", "were") if completed else ("will be", "will be")
         type_methods = f"""
 ### Trial Design
 
-This is a [parallel/crossover] randomised controlled trial. The trial is registered at ClinicalTrials.gov (registration number: [PLACEHOLDER]).
+This {"was" if completed else "is"} a [parallel/crossover] randomised controlled trial. The trial {"was" if completed else "is"} registered at [REGISTRY NAME] (registration number: [PLACEHOLDER]; date of registration: [PLACEHOLDER]).
 
 ### Participants
 
 **Setting:** [PLACEHOLDER — describe recruitment setting]
 
-**Randomisation:** Participants will be randomly allocated using computer-generated random numbers. Allocation concealment will be ensured using [sealed envelopes/centralised randomisation].
+**Randomisation:** Participants {will} randomly allocated using [method — e.g. computer-generated random numbers]. Allocation concealment {was if completed else will} ensured using [sealed envelopes/centralised randomisation].
 
 **Blinding:** [Describe blinding approach — single/double/open-label]
 
@@ -297,10 +321,11 @@ This is a [parallel/crossover] randomised controlled trial. The trial is registe
 **Primary Outcome:** [PLACEHOLDER]
 **Secondary Outcomes:** [PLACEHOLDER]
 **Timepoints:** [PLACEHOLDER]
+**Harms:** [PLACEHOLDER — how harms {"were" if completed else "will be"} defined and assessed]
 
 ### Sample Size
 
-Sample size calculation: [PLACEHOLDER — include power, alpha, effect size assumptions]
+Sample size calculation (a priori): [PLACEHOLDER — include power, alpha, effect size assumptions]
 """
     elif research_type == "COHORT_STUDY":
         type_methods = f"""
@@ -376,13 +401,18 @@ The database searches identified [PLACEHOLDER] records. After duplicate removal,
 
 *[Insert Table 1 — Study Characteristics here — generated from vFINAL Excel]*
 
-### Risk of Bias
-
-*[Insert risk of bias summary — assessed using {QUALITY_TOOLS_SIMPLE.get(research_type, 'appropriate tool')}]*
-
+{"" if research_type == "SCOPING_REVIEW" else "### Risk of Bias" + chr(10) + chr(10) + "*[Insert risk of bias summary — assessed using " + QUALITY_TOOLS_SIMPLE.get(research_type, "appropriate tool") + "]*" + chr(10)}
 ### Synthesis of Results
 
 *[Insert narrative synthesis / forest plot / thematic categories here]*
+
+---
+"""
+    elif research_type == "RCT" and "CONSORT" not in str(checklist):
+        # A SPIRIT protocol has no results.
+        return """## Results
+
+Not applicable — this is a trial protocol. Results will be reported according to CONSORT 2025 when the trial is complete.
 
 ---
 """
@@ -395,11 +425,11 @@ The database searches identified [PLACEHOLDER] records. After duplicate removal,
 
 ### Baseline Characteristics
 
-*[Insert Table 1 — Baseline characteristics by group]*
+*[Insert Table 1 — Baseline characteristics by group (descriptive only; no significance tests of baseline differences)]*
 
 ### Primary Outcome
 
-*[Insert primary outcome results — mean difference / OR with 95% CI and p-value]*
+*[Insert primary outcome results by group — numbers analysed, result per group, effect estimate with 95% CI; for binary outcomes both absolute and relative effects (CONSORT 2025 Item 26)]*
 
 ### Secondary Outcomes
 
@@ -516,10 +546,10 @@ def generate_references_section() -> str:
 QUALITY_TOOLS_SIMPLE = {
     "SYSTEMATIC_REVIEW": "Cochrane RoB 2 / ROBIS",
     "META_ANALYSIS":     "Cochrane RoB 2 / GRADE",
-    "SCOPING_REVIEW":    "JBI Checklist",
+    "SCOPING_REVIEW":    "Not conducted (optional under PRISMA-ScR Items 12/16)",
     "UMBRELLA_REVIEW":   "AMSTAR-2",
     "RCT":               "Cochrane RoB 2",
-    "COHORT_STUDY":      "ROBINS-I"
+    "COHORT_STUDY":      "ROBINS-E"
 }
 
 
@@ -553,24 +583,20 @@ def generate_flow_diagram_data(playbook: Dict, screening: Dict) -> Dict:
                     "boxes": [
                         {"id": "db_search",   "label": "Records identified from databases",           "count": "[N]", "note": db_note},
                         {"id": "registers",   "label": "Records identified from registers",           "count": "[N]", "note": "ClinicalTrials.gov, WHO ICTRP"},
-                        {"id": "other",       "label": "Records identified via other methods",        "count": "[N]", "note": "Grey literature, hand/citation searching"}
+                        {"id": "other",       "label": "Records identified via other methods",        "count": "[N]", "note": "Grey literature, hand/citation searching"},
+                        {"id": "duplicates",  "label": "Duplicate records removed",                   "count": "[N]", "note": "Removed before screening"}
                     ]
                 },
                 {
                     "id":    "screening",
                     "label": "Screening",
                     "boxes": [
-                        {"id": "after_dedup",  "label": "Records after duplicate removal",           "count": "[N]", "note": ""},
-                        {"id": "screened",     "label": "Records screened (title/abstract)",          "count": "[N]", "note": ""},
-                        {"id": "excl_screen",  "label": "Records excluded",                           "count": "[N]", "note": "With reasons"}
-                    ]
-                },
-                {
-                    "id":    "eligibility",
-                    "label": "Eligibility",
-                    "boxes": [
-                        {"id": "fulltext",     "label": "Full-text articles assessed for eligibility", "count": "[N]", "note": ""},
-                        {"id": "excl_ft",      "label": "Full-text articles excluded",                 "count": "[N]", "note": "With reasons"}
+                        {"id": "screened",     "label": "Records screened",                           "count": "[N]", "note": ""},
+                        {"id": "excl_screen",  "label": "Records excluded",                           "count": "[N]", "note": ""},
+                        {"id": "sought",       "label": "Reports sought for retrieval",               "count": "[N]", "note": ""},
+                        {"id": "not_retrieved","label": "Reports not retrieved",                      "count": "[N]", "note": ""},
+                        {"id": "fulltext",     "label": "Reports assessed for eligibility",           "count": "[N]", "note": ""},
+                        {"id": "excl_ft",      "label": "Reports excluded",                           "count": "[N]", "note": "With reasons (n per reason)"}
                     ]
                 },
                 {

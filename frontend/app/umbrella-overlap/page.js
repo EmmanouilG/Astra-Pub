@@ -91,7 +91,7 @@ OVERLAP_MATRIX: [Description of the overlap matrix — rows are included systema
 CCA_SCORE: [Corrected Covered Area calculation method — formula: CCA = (N - r) / (r × c - r) × 100, where N = total study-review inclusions (sum of all 1s in the matrix), r = number of UNIQUE PRIMARY STUDIES, and c = number of included reviews (the correction subtracts r because each unique primary study must appear at least once); describe how you will calculate this and what the expected range might be given your included reviews]
 INTERPRETATION: [How the CCA will be interpreted — slight overlap <5%, moderate 5-10%, high 10-15%, very high >15%; describe what high overlap would mean for the validity of your synthesis and how you will address it]
 
-PRIOR 2022 requirement: overlap must be quantified using corrected covered area (CCA) and interpreted in context.`
+PRIOR 2022 Items 9b and 17: describe the method used to identify, illustrate and/or quantify primary-study overlap (the CCA is a common choice) and report the extent of overlap, interpreted in context.`
       const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) })
       const json = await res.json()
       parseDraft(json.feedback)
@@ -152,11 +152,11 @@ ${data.ccaScore}
 INTERPRETATION:
 ${data.interpretation}
 
-Verify against PRIOR 2022 overlap assessment requirements:
+Verify against PRIOR 2022 Items 9b (overlap methods) and 17 (extent of overlap):
 1. Is the method for identifying all unique primary studies across included reviews clearly described?
-2. Is the overlap matrix approach described with rows as reviews and columns as primary studies?
+2. Is the citation (overlap) matrix described — one axis the included reviews, the other the unique primary studies (either orientation is acceptable if the CCA terms are defined to match)?
 3. Is the CCA formula correctly applied — CCA = (N - r) / (r × c - r) × 100, with r = number of UNIQUE PRIMARY STUDIES and c = number of included reviews (NOT the reverse)? Flag it if r and c are defined the wrong way round.
-4. Are the CCA thresholds correctly stated — slight <5%, moderate 5-10%, high 10-15%, very high >15%?
+4. If CCA thresholds are used, are they the Pieper et al. 2014 ones — slight <5%, moderate 5-10%, high 10-15%, very high >15%?
 5. Is there a clear plan for how high overlap will affect the synthesis and conclusions?
 
 State exactly what needs to be changed and why for any issues found.
@@ -211,9 +211,10 @@ VERDICT: NEEDS WORK`
           <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step 9 of {totalSteps}</p>
           <h1 className="text-2xl font-bold mb-1">Overlap Assessment (Corrected Covered Area)</h1>
           <p className="text-gray-400 text-sm">
-            PRIOR 2022 requires quantification of primary study overlap across included
-            systematic reviews using the Corrected Covered Area (CCA). High overlap
-            inflates the evidence base and must be addressed in your synthesis.
+            PRIOR 2022 asks you to describe how primary-study overlap across the included
+            reviews was identified and quantified (Item 9b) and to report its extent (Item 17).
+            The Corrected Covered Area (CCA) is the common measure. High overlap inflates the
+            evidence base and must be addressed in your synthesis.
             Claude has drafted an assessment plan. Edit any field, optionally request
             review and complete when ready.
           </p>

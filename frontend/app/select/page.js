@@ -164,7 +164,7 @@ export default function RouterPage() {
                   } ${hasStarted ? 'opacity-60 cursor-not-allowed hover:border-gray-700' : ''}`}>
                   <p className="font-medium text-white mb-1">{rt.label}</p>
                   <p className="text-xs text-gray-400">{rt.checklist}</p>
-                  {rt.prospero && <p className="text-xs text-blue-400 mt-1">PROSPERO required</p>}
+                  {rt.prospero && <p className="text-xs text-blue-400 mt-1">PROSPERO registration recommended</p>}
                   {researchType === rt.key && <p className="text-xs mt-2 font-medium">✓ Selected</p>}
                 </button>
               ))}
@@ -184,11 +184,11 @@ export default function RouterPage() {
                   { label: 'Framework',          value: selectedFramework?.label },
                   { label: 'Research Type',       value: selectedResearchType?.label },
                   { label: 'Reporting Checklist', value: selectedResearchType?.checklist },
-                  { label: 'PROSPERO Required',   value: selectedResearchType?.prospero ? 'Yes — registration step applies' : 'No — not applicable for this type' },
+                  { label: 'PROSPERO registration',   value: selectedResearchType?.prospero ? 'Recommended — registration step applies' : 'Not applicable for this type' },
                 ].map((row, i) => (
                   <div key={i} className="flex gap-4 py-2 border-b border-gray-800 last:border-0">
                     <span className="text-gray-500 text-xs w-36 shrink-0">{row.label}</span>
-                    <span className={`text-sm ${row.label === 'PROSPERO Required' && selectedResearchType?.prospero ? 'text-blue-400' : 'text-gray-200'}`}>{row.value}</span>
+                    <span className={`text-sm ${row.label === 'PROSPERO registration' && selectedResearchType?.prospero ? 'text-blue-400' : 'text-gray-200'}`}>{row.value}</span>
                   </div>
                 ))}
               </div>

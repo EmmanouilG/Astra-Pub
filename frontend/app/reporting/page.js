@@ -13,6 +13,7 @@ import {
 import { STEP_LABELS } from '../lib/stepDependencies'
 import { autoDetectChecklistItems } from '../lib/checklistAutodetect'
 import { API_BASE } from '../lib/apiBase'
+import { PRISMA_2020_CHECKLIST_VERSION, migratePrismaChecks } from '../lib/prismaChecklistMigration'
 
 // Which step numbers this page (/reporting) covers, per research type.
 // SR, Umbrella Review, RCT: 11,12. Meta-Analysis: 12,13. Scoping Review:
@@ -23,35 +24,44 @@ function getReportingStepNumbers(researchTypeKey) {
   return nums.length === 2 ? nums : [11, 12]
 }
 
+// PRISMA 2020 checklist — the OFFICIAL 27 items, numbering and topics of
+// Page et al., BMJ 2021;372:n71, Table 1 (verified against the published table,
+// 2026-12-15; the same list as PRISMA_2020_ITEMS in api.py). One row per item;
+// items with sub-items (10, 13, 16, 20, 23, 24) carry them in the label so none
+// is dropped. The previous list used PRISMA-2009-style numbering (5 = protocol,
+// 22 = summary of findings, no effect-measures / reporting-bias / certainty
+// items) under a "PRISMA 2020" heading — see PRISMA_2009_TO_2020 below for how
+// ticks saved under that old numbering are carried over.
 const PRISMA_CHECKLIST_ITEMS = [
-  { section: 'Title',        item: 1,  label: 'Title identifies the report as a systematic review' },
-  { section: 'Abstract',     item: 2,  label: 'Abstract provides a structured summary of the review' },
-  { section: 'Introduction', item: 3,  label: 'Describes the rationale for the review' },
-  { section: 'Introduction', item: 4,  label: 'Provides an explicit statement of the objectives' },
-  { section: 'Methods',      item: 5,  label: 'Protocol and registration reported (PROSPERO/OSF number if applicable)' },
-  { section: 'Methods',      item: 6,  label: 'Eligibility criteria specified (PICO elements)' },
-  { section: 'Methods',      item: 7,  label: 'All information sources described (databases, dates)' },
-  { section: 'Methods',      item: 8,  label: 'Full search strategy for at least one database reported' },
-  { section: 'Methods',      item: 9,  label: 'Study selection process described' },
-  { section: 'Methods',      item: 10, label: 'Data extraction process described' },
-  { section: 'Methods',      item: 11, label: 'List of data items extracted from each study' },
-  { section: 'Methods',      item: 12, label: 'Methods for assessing risk of bias described' },
-  { section: 'Methods',      item: 13, label: 'Methods for synthesising results described' },
-  { section: 'Methods',      item: 14, label: 'Methods for assessing certainty of evidence described' },
-  { section: 'Results',      item: 15, label: 'Results of search (PRISMA flow diagram included)' },
-  { section: 'Results',      item: 16, label: 'Characteristics of included studies presented' },
-  { section: 'Results',      item: 17, label: 'Risk of bias assessment results reported for each study' },
-  { section: 'Results',      item: 18, label: 'Results of individual studies presented' },
-  { section: 'Results',      item: 19, label: 'Results of synthesis reported' },
-  { section: 'Results',      item: 20, label: 'Results of investigations of heterogeneity reported' },
-  { section: 'Results',      item: 21, label: 'Results of any additional analyses reported' },
-  { section: 'Discussion',   item: 22, label: 'Summary of main findings provided' },
-  { section: 'Discussion',   item: 23, label: 'Limitations of the review discussed' },
-  { section: 'Discussion',   item: 24, label: 'Conclusions presented' },
-  { section: 'Other',        item: 25, label: 'Funding sources reported' },
-  { section: 'Other',        item: 26, label: 'Competing interests declared' },
-  { section: 'Other',        item: 27, label: 'Availability of data, code, and other materials stated' },
+  { section: 'Title',             item: 1,  label: 'Title — identifies the report as a systematic review' },
+  { section: 'Abstract',          item: 2,  label: 'Abstract — see the PRISMA 2020 for Abstracts checklist' },
+  { section: 'Introduction',      item: 3,  label: 'Rationale — the rationale for the review in the context of existing knowledge' },
+  { section: 'Introduction',      item: 4,  label: 'Objectives — an explicit statement of the objective(s) or question(s) the review addresses' },
+  { section: 'Methods',           item: 5,  label: 'Eligibility criteria — inclusion and exclusion criteria, and how studies were grouped for the syntheses' },
+  { section: 'Methods',           item: 6,  label: 'Information sources — all databases, registers, websites, organisations, reference lists and other sources, with the date each was last searched or consulted' },
+  { section: 'Methods',           item: 7,  label: 'Search strategy — full search strategies for ALL databases, registers and websites, including any filters and limits used' },
+  { section: 'Methods',           item: 8,  label: 'Selection process — how eligibility was decided: how many reviewers screened each record, whether independently, any automation tools' },
+  { section: 'Methods',           item: 9,  label: 'Data collection process — how data were collected: how many reviewers, whether independently, how data were obtained or confirmed, any automation tools' },
+  { section: 'Methods',           item: 10, label: 'Data items — (10a) outcomes for which data were sought; (10b) all other variables sought, and assumptions about missing or unclear information' },
+  { section: 'Methods',           item: 11, label: 'Study risk of bias assessment — tool(s) used, how many reviewers assessed each study and whether independently' },
+  { section: 'Methods',           item: 12, label: 'Effect measures — the effect measure(s) used for each outcome (e.g. risk ratio, mean difference)' },
+  { section: 'Methods',           item: 13, label: 'Synthesis methods — (13a) which studies were eligible for each synthesis; (13b) data preparation; (13c) tabulation/display; (13d) synthesis methods and rationale; (13e) exploring heterogeneity; (13f) sensitivity analyses' },
+  { section: 'Methods',           item: 14, label: 'Reporting bias assessment — methods used to assess risk of bias due to missing results' },
+  { section: 'Methods',           item: 15, label: 'Certainty assessment — methods used to assess certainty (or confidence) in the body of evidence for an outcome (e.g. GRADE)' },
+  { section: 'Results',           item: 16, label: 'Study selection — (16a) results of the search and selection, ideally with a flow diagram; (16b) studies that seemed eligible but were excluded, with reasons' },
+  { section: 'Results',           item: 17, label: 'Study characteristics — cite each included study and present its characteristics' },
+  { section: 'Results',           item: 18, label: 'Risk of bias in studies — risk of bias assessments for each included study' },
+  { section: 'Results',           item: 19, label: 'Results of individual studies — for all outcomes, summary statistics per group and an effect estimate with its precision (e.g. 95% CI)' },
+  { section: 'Results',           item: 20, label: 'Results of syntheses — (20a) characteristics and risk of bias of contributing studies; (20b) results of each synthesis (estimate, precision, heterogeneity; or direction of effect); (20c) causes of heterogeneity; (20d) sensitivity analyses' },
+  { section: 'Results',           item: 21, label: 'Reporting biases — assessments of risk of bias due to missing results for each synthesis assessed' },
+  { section: 'Results',           item: 22, label: 'Certainty of evidence — assessments of certainty (or confidence) in the body of evidence for each outcome assessed' },
+  { section: 'Discussion',        item: 23, label: 'Discussion — (23a) interpretation in the context of other evidence; (23b) limitations of the evidence; (23c) limitations of the review processes; (23d) implications for practice, policy and research' },
+  { section: 'Other information', item: 24, label: 'Registration and protocol — (24a) register name and number, or state the review was not registered; (24b) where the protocol can be accessed, or state none was prepared; (24c) any amendments' },
+  { section: 'Other information', item: 25, label: 'Support — sources of financial or non-financial support and the role of the funders or sponsors' },
+  { section: 'Other information', item: 26, label: 'Competing interests — declare any competing interests of review authors' },
+  { section: 'Other information', item: 27, label: 'Availability of data, code and other materials — which are publicly available and where' },
 ]
+
 
 // PRIOR 2022 checklist, flattened to 27 main items (merging a/b/c sub-items
 // into one descriptive line, same simplification style as the PRISMA list
@@ -156,7 +166,7 @@ const SPIRIT_2025_CHECKLIST_ITEMS = [
   { section: 'Methods: Assignment of interventions', item: 23, label: 'Implementation — whether those who enrol and those who assign participants will have access to the random allocation sequence' },
   { section: 'Methods: Assignment of interventions', item: 24, label: 'Blinding — who will be blinded; how blinding will be achieved and the similarity of interventions; and circumstances/procedure for unblinding' },
   { section: 'Methods: Data collection, management, analysis', item: 25, label: 'Data collection methods (with instrument reliability/validity and quality processes) and plans to promote retention and complete follow-up' },
-  { section: 'Methods: Data collection, management, analysis', item: 26, label: 'Data management — entry, coding, security, storage, and access to data for trial investigators' },
+  { section: 'Methods: Data collection, management, analysis', item: 26, label: 'Data management — plans for data entry, coding, security and storage, including data-quality processes (e.g. double data entry, range checks); where further details can be accessed' },
   { section: 'Methods: Data collection, management, analysis', item: 27, label: 'Statistical methods for primary/secondary outcomes (incl. harms); the analysis population; handling of missing data; and additional analyses (subgroup/sensitivity)' },
   { section: 'Methods: Monitoring', item: 28, label: 'Data monitoring committee — composition, role, independence, and conflicts of interest (or why none is needed); and any interim analyses and stopping guidelines' },
   { section: 'Methods: Monitoring', item: 29, label: 'Trial monitoring — frequency and procedures for monitoring trial conduct; if none, an explanation — NEW in SPIRIT 2025 (replaces the 2013 auditing item)' },
@@ -189,27 +199,28 @@ const CONSORT_2025_CHECKLIST_ITEMS = [
   { section: 'Methods', item: 11, label: 'Settings and locations where the data were collected' },
   { section: 'Methods', item: 12, label: 'Eligibility criteria for participants (and, where applicable, for sites and those delivering the interventions)' },
   { section: 'Methods', item: 13, label: 'The interventions for each group with enough detail to allow replication, including how and when they were administered' },
-  { section: 'Methods', item: 14, label: 'Completely defined pre-specified primary and secondary outcome measures, including how and when they were assessed' },
+  { section: 'Methods', item: 14, label: 'Prespecified primary and secondary outcomes — measurement variable, analysis metric, method of aggregation, and time point for each' },
   { section: 'Methods', item: 15, label: 'How harms were defined and how they were identified and assessed' },
   { section: 'Methods', item: 16, label: 'How sample size was determined (with assumptions); and any interim analyses and stopping guidelines' },
-  { section: 'Methods', item: 17, label: 'Method used to generate the random allocation sequence; and type of randomisation and any restriction (e.g. blocking, stratification)' },
+  { section: 'Methods', item: 17, label: '(17a) Who generated the random allocation sequence and the method used; (17b) type of randomisation and any restriction (e.g. stratification, blocking and block size)' },
   { section: 'Methods', item: 18, label: 'Mechanism used to implement the allocation sequence and conceal it until interventions were assigned' },
-  { section: 'Methods', item: 19, label: 'Who generated the allocation sequence, who enrolled participants, and who assigned them to interventions' },
+  { section: 'Methods', item: 19, label: 'Implementation — whether the personnel who enrolled and those who assigned participants to the interventions had access to the random allocation sequence' },
   { section: 'Methods', item: 20, label: 'Who was blinded after assignment (participants, care providers, outcome assessors) and how; and similarity of interventions' },
   { section: 'Methods', item: 21, label: 'Statistical methods for comparing groups on primary and secondary outcomes and harms; the analysis population (ITT / per-protocol); handling of missing data; and any additional analyses (subgroup/sensitivity), pre-specified vs post-hoc' },
   { section: 'Results', item: 22, label: 'Participant flow per group — numbers randomised, receiving the intended treatment, and analysed for the primary outcome; with losses and exclusions after randomisation and the reasons (flow diagram recommended)' },
   { section: 'Results', item: 23, label: 'Dates defining the recruitment and follow-up periods; and why the trial ended or was stopped' },
   { section: 'Results', item: 24, label: 'What was actually delivered compared with what was planned (fidelity); and concomitant care received by each group' },
   { section: 'Results', item: 25, label: 'A table of baseline demographic and clinical characteristics for each group' },
-  { section: 'Results', item: 26, label: 'For each primary and secondary outcome: results for each group, the estimated effect size, and its precision (e.g. 95% confidence interval)' },
+  { section: 'Results', item: 26, label: 'For each primary and secondary outcome, by group: number included in the analysis, number with available data at the time point, result for each group, the estimated effect size and its precision (e.g. 95% CI); for binary outcomes, both absolute and relative effect sizes' },
   { section: 'Results', item: 27, label: 'All important harms or unintended effects in each group' },
   { section: 'Results', item: 28, label: 'Results of any other analyses performed (e.g. subgroup, sensitivity), distinguishing pre-specified from exploratory' },
   { section: 'Discussion', item: 29, label: 'Interpretation consistent with the results, balancing benefits and harms and considering other relevant evidence' },
   { section: 'Discussion', item: 30, label: 'Trial limitations, sources of potential bias, imprecision, multiplicity, and generalisability (external validity)' },
 ]
 
-// STROBE 2007 checklist, flattened to 22 rows (merging each item's a/b/c/d/e
-// sub-parts into one descriptive line, same simplification style as the
+// STROBE 2007 checklist, 22 rows (each item's a/b/c sub-parts are named
+// inside its row — sub-item wording checked against the STROBE E&E,
+// PMC2020496, 2026-12-15; same simplification style as the
 // PRISMA list above) — von Elm E, Altman DG, Egger M, et al. The
 // Strengthening the Reporting of Observational Studies in Epidemiology
 // (STROBE) Statement: guidelines for reporting observational studies.
@@ -220,7 +231,7 @@ const STROBE_CHECKLIST_ITEMS = [
   { section: 'Introduction',     item: 3,  label: 'Specific objectives, including any pre-specified hypotheses, stated' },
   { section: 'Methods',          item: 4,  label: 'Key elements of study design (cohort) presented early in the paper' },
   { section: 'Methods',          item: 5,  label: 'Setting, locations, and relevant dates (recruitment, exposure, follow-up, data collection) described' },
-  { section: 'Methods',          item: 6,  label: 'Eligibility criteria and sources/methods of selecting exposed and unexposed participants described, including matching criteria if matched' },
+  { section: 'Methods',          item: 6,  label: '(6a) Eligibility criteria, sources and methods of selection of participants, and methods of follow-up; (6b) for matched studies, matching criteria and number of exposed and unexposed' },
   { section: 'Methods',          item: 7,  label: 'All outcomes, exposures, predictors, confounders, and effect modifiers clearly defined' },
   { section: 'Methods',          item: 8,  label: 'For each variable, sources of data and measurement methods given; comparability of assessment across groups described' },
   { section: 'Methods',          item: 9,  label: 'Efforts to address potential sources of bias described' },
@@ -230,13 +241,13 @@ const STROBE_CHECKLIST_ITEMS = [
   { section: 'Results',          item: 13, label: 'Numbers of individuals at each stage (eligible, exposed/unexposed, completing follow-up, analysed) reported, ideally with a flow diagram; reasons for non-participation given' },
   { section: 'Results',          item: 14, label: 'Characteristics of participants, exposures, and confounders described; missing data and follow-up time summarised' },
   { section: 'Results',          item: 15, label: 'Numbers of outcome events or summary measures over time reported' },
-  { section: 'Results',          item: 16, label: 'Unadjusted and confounder-adjusted estimates with precision (e.g. 95% CI) reported, stating which confounders were adjusted for and why' },
+  { section: 'Results',          item: 16, label: '(16a) Unadjusted and confounder-adjusted estimates with precision (e.g. 95% CI), stating which confounders were adjusted for and why; (16b) category boundaries when continuous variables were categorised; (16c) if relevant, relative risk translated into absolute risk for a meaningful time period' },
   { section: 'Results',          item: 17, label: 'Other analyses performed (subgroup, interaction, sensitivity) reported' },
   { section: 'Discussion',       item: 18, label: 'Key results summarised with reference to study objectives' },
   { section: 'Discussion',       item: 19, label: 'Limitations discussed, including sources and direction/magnitude of potential bias' },
-  { section: 'Discussion',       item: 20, label: 'Cautious overall interpretation given, considering objectives, limitations, and other relevant evidence' },
+  { section: 'Discussion',       item: 20, label: 'Cautious overall interpretation considering objectives, limitations, multiplicity of analyses, results from similar studies, and other relevant evidence' },
   { section: 'Discussion',       item: 21, label: 'Generalisability (external validity) of the results discussed' },
-  { section: 'Other',            item: 22, label: 'Source of funding and role of funders described' },
+  { section: 'Other',            item: 22, label: 'Source of funding and role of the funders for the present study and, if applicable, for the original study on which it is based' },
 ]
 
 // MOOSE (Meta-analyses Of Observational Studies in Epidemiology) checklist —
@@ -323,13 +334,31 @@ const SECTION_DRAFT_GUIDE = {
 // primary study, NOT a systematic review. Sections not overridden fall back to
 // the review guide above.
 const RCT_SECTION_GUIDE = {
-  title:        'A concise title identifying the design as a randomised controlled trial (state "protocol" if the trial has no results yet) and the topic/population.',
-  abstract:     'A structured protocol abstract: Background, Methods (design, participants, interventions for each arm, primary outcome, randomisation, blinding, sample size), Results, and Conclusions, taken from the trial-design data. If the trial has no participant or outcome data yet (a protocol), state plainly that results are not yet available and NEVER fabricate results.',
-  introduction: 'Scientific background and rationale, and an explicit objective/hypothesis framed around the PICO (population, intervention, comparator, primary outcome). Cite prior studies only if they appear in the data. One to two short paragraphs.',
-  methods:      'SPIRIT 2025 Methods for a TRIAL PROTOCOL, drawn from the trial-design data fields (eligibility, interventions, outcomes, sample_size, randomisation, blinding, analysis_plan): trial design and setting; participant eligibility; the intervention and comparator for each arm described in enough detail to replicate (agent, dose, schedule, route); primary and secondary outcomes with how and when they are assessed; the sample size with its assumptions; randomisation (sequence generation, allocation concealment, implementation) and stratification; blinding (who is blinded and how); and the statistical analysis plan (primary estimand/estimator, ITT, per-protocol, missing data, subgroups). Do NOT describe a literature search, study selection, data extraction, evidence synthesis, meta-analysis, heterogeneity or GRADE — those are systematic-review concepts and MUST NOT appear in a primary-trial manuscript.',
-  results:      'Results for a TRIAL (at protocol stage, state results are not yet available): participant flow (from the trial flow data), recruitment and follow-up periods, baseline characteristics by arm, the primary-outcome result (effect estimate with CI), secondary outcomes and harms — using ONLY numbers present in the data. If the trial has not been conducted (no participant-level or outcome data), state clearly that results are not yet available and do NOT fabricate any; do NOT present the background studies as results of this trial.',
-  discussion:   'Interpretation of the trial in the context of prior evidence, strengths and limitations, and implications for practice and research. If there are no results yet, discuss the design rationale and the prior evidence that motivated it; do not interpret results that do not exist.',
-  conclusion:   'A brief, cautious conclusion. If the trial has no results yet, state that no conclusion about efficacy or safety can be drawn until the trial is completed.',
+  title:        'A title stating the trial design, population and interventions, identified as a PROTOCOL (SPIRIT 2025 Item 1a). Output the title text only.',
+  abstract:     'A structured summary of the trial design and METHODS (SPIRIT 2025 Item 1b), including the WHO Trial Registration Data Set items present in the data: design, participants, interventions for each arm, primary outcome, randomisation, blinding, sample size, and registration. A protocol has NO results — do not write a Results heading or any outcome data.',
+  introduction: 'Scientific background and rationale including relevant studies of benefits and harms (Item 9a), the choice of comparator (Item 9b), and the specific objectives related to benefits and harms (Item 10). Cite prior studies only if they appear in the data. One to two short paragraphs.',
+  methods:      'SPIRIT 2025 Methods for a TRIAL PROTOCOL, in the FUTURE tense, drawn from the trial-design data fields (eligibility, interventions, outcomes, sample_size, randomisation, blinding, analysis_plan): trial design and framework (Item 12); setting (Item 13); eligibility (Item 14); intervention and comparator, discontinuation criteria, adherence and permitted/prohibited concomitant care (Item 15a-d); outcomes with measurement variable, metric, aggregation and time point (Item 16); how harms will be defined and assessed (Item 17); the participant timeline — schedule of enrolment, interventions, assessments and visits (Item 18); sample size with its assumptions (Item 19); recruitment strategy (Item 20); sequence generation, concealment and implementation (Items 21-23); blinding (Item 24); data collection and management (Items 25-26); statistical methods, the analysis population and missing data (Item 27); monitoring (Items 28-29). Write "not reported" for any detail absent from the data.',
+  results:      'A protocol has no results. Write one sentence stating that results are not yet available and will be reported according to CONSORT 2025 when the trial is complete. Do not invent participant numbers or outcomes; the PLANNED participant flow belongs in Methods.',
+  discussion:   'Discuss the design rationale and the prior evidence that motivated the trial, anticipated strengths and limitations of the design, and the dissemination plans (Item 8) if in the data. Do not interpret results — there are none yet.',
+  conclusion:   'A brief statement that no conclusion about efficacy or safety can be drawn until the trial is completed.',
+}
+
+// CONSORT 2025 section guides for a COMPLETED randomised trial (the results
+// report). Kept separate from the SPIRIT protocol guide above: a completed
+// trial is written in the past tense, reports what actually happened, and its
+// Results come from the researcher's entered trial results. Item numbers are
+// from the CONSORT 2025 statement (Hopewell et al., BMJ 2025; PMC11996237);
+// the two "do not" rules are from its explanation and elaboration
+// (PMC11995452, Items 16a and 25). Read 2026-12-15.
+const CONSORT_SECTION_GUIDE = {
+  title:        'A concise title identifying the study as a randomised trial (CONSORT 2025 Item 1a) and the topic/population. Output the title text only.',
+  abstract:     'A structured abstract (CONSORT 2025 Item 1b): Background, Methods (design, participants, interventions, primary outcome, randomisation, blinding), Results (numbers randomised and analysed per group, the primary-outcome effect with its 95% CI, important harms), Conclusions, and the trial registration (registry and number). Past tense. Use ONLY numbers present in trial_results and rct_flow.',
+  introduction: 'Scientific background and rationale (Item 6) and the specific objectives related to benefits and harms (Item 7), framed around the PICO. Cite prior studies only if they appear in the data. One to two short paragraphs.',
+  methods:      'CONSORT 2025 Methods for a COMPLETED trial, in the PAST TENSE, drawn from the trial-design data: trial design, allocation ratio and framework (Item 9); important changes after commencement (Item 10, or state none recorded); setting (Item 11); eligibility (Item 12); intervention and comparator as specified (Item 13); prespecified outcomes with measurement variable, metric, aggregation and time point (Item 14); how harms were defined and assessed (Item 15); a priori sample size and its assumptions (Item 16a) — never a post hoc power calculation; randomisation: who generated the sequence and how, type and restriction (Item 17), concealment mechanism (Item 18), whether enrolling/assigning staff had access to the sequence (Item 19); blinding (Item 20); statistical methods, the analysis population, missing-data handling and additional analyses (Item 21). Write "not reported" for any detail absent from the data.',
+  results:      'CONSORT 2025 Results, from trial_results and rct_flow ONLY: participant flow per group — randomised, received the intended intervention, analysed — with losses and exclusions after randomisation and reasons (Item 22); recruitment and follow-up dates and why the trial ended if relevant (Item 23); intervention as actually delivered and concomitant care (Item 24, or "not reported"); baseline characteristics by group as a descriptive table — never significance tests of baseline differences (Item 25); for each outcome, by group, the numbers analysed, the result per group and the effect estimate with its 95% CI, giving both absolute and relative effects for binary outcomes where the data allow (Item 26); harms in each group (Item 27); other analyses labelled prespecified or post hoc (Item 28). Never invent a number.',
+  discussion:   'Interpretation consistent with the results, balancing benefits and harms and considering other relevant evidence (Item 29); limitations — sources of potential bias, imprecision, generalisability and, if relevant, multiplicity (Item 30). Claim no more than the results support.',
+  conclusion:   'A brief, cautious conclusion consistent with the primary-outcome result and its precision. Do not overstate.',
+  appendices:   'Only material that exists in the data: trial registration (Item 2), where the protocol and statistical analysis plan can be accessed (Item 3), data sharing (Item 4), funding and conflicts of interest (Item 5). Write "not reported" for any of these missing from the data; never invent a registry number or URL.',
 }
 
 // STROBE 2007 section guides for an observational cohort-study manuscript.
@@ -350,7 +379,7 @@ const SCOPING_SECTION_GUIDE = {
   title:        'A concise title identifying the design as a scoping review (the phrase "scoping review" should appear, per PRISMA-ScR) and the topic.',
   abstract:     'A structured abstract per PRISMA-ScR (Background, Objectives, Eligibility/Methods, Results, Conclusions). Summarise the breadth and nature of the evidence CHARTED. Do NOT report a pooled effect, risk-of-bias or quality results, or GRADE/certainty — a scoping review neither synthesises effects nor appraises quality.',
   introduction: 'Background and rationale, and an explicit objective framed around the PCC (Population, Concept, Context) — NOT PICO. One to two short paragraphs.',
-  methods:      'PRISMA-ScR 2018 Methods for a SCOPING REVIEW, from the pipeline data: protocol/registration (e.g. OSF); the PCC-framed eligibility criteria; information sources and the search; the source-selection process; and the data-CHARTING process with the items charted. State explicitly that a formal critical appraisal / risk-of-bias assessment was NOT conducted, which is appropriate and expected for a scoping review. Do NOT write "data extraction", name a risk-of-bias tool, apply GRADE, or describe a meta-analysis, heterogeneity, or pooled synthesis of effects.',
+  methods:      'PRISMA-ScR 2018 Methods for a SCOPING REVIEW, from the pipeline data: protocol/registration (e.g. OSF); the PCC-framed eligibility criteria; information sources and the search; the source-selection process; and the data-CHARTING process with the items charted. State explicitly that a formal critical appraisal / risk-of-bias assessment was NOT conducted; PRISMA-ScR treats critical appraisal as optional (Items 12 and 16 are reported only "if done"), and it is commonly omitted in scoping reviews. Do NOT write "data extraction", name a risk-of-bias tool, apply GRADE, or describe a meta-analysis, heterogeneity, or pooled synthesis of effects.',
   results:      'PRISMA-ScR Results: a selection narrative from the flow counts, then a DESCRIPTIVE MAPPING of the charted sources and their key characteristics (narrative and/or tabular, organised by the charting categories). Do NOT report risk-of-bias results, a pooled effect, heterogeneity, or certainty, and do NOT state or imply that any intervention is effective, beneficial, or promising — a scoping review maps evidence, it does not evaluate it.',
   discussion:   'Summary of the evidence mapped, the gaps identified, and implications for future research or reviews. Discuss the breadth and the limitations of the mapping, not effect sizes, and draw NO effectiveness conclusions.',
   conclusion:   'A brief conclusion about the state of, and gaps in, the evidence base — NOT a judgement of intervention effectiveness.',
@@ -499,6 +528,8 @@ export default function ReportingPage() {
     identifiedRegisters: 0,   // of the total identified, how many came from registers (PRISMA 2020)
     otherMethodsIdentified: 0, // PRISMA 2020/ScR second identification arm (supplementary/grey/citation)
     duplicatesRemoved:   0,
+    removedAutomation:   0,   // PRISMA 2020: records marked as ineligible by automation tools (before screening)
+    removedOther:        0,   // PRISMA 2020: records removed for other reasons (before screening)
     screened:            0,
     excludedAbstract:    0,
     reportsNotRetrieved: 0,   // PRISMA 2020: reports sought for retrieval but full text not obtained
@@ -506,6 +537,7 @@ export default function ReportingPage() {
     excludedFullText:    0,
     included:            0,       // included from the database/register (screening) arm
     otherMethodsIncluded: 0,  // included from the other-methods arm (merges at inclusion)
+    exclusionReasons:    [],  // full-text exclusion reasons recorded at screening (PRISMA 2020 'Reports excluded: reasons')
   })
 
   // Planned participant-flow diagram (RCT) — a *planned/target* participant flow, since
@@ -600,14 +632,24 @@ export default function ReportingPage() {
 
     if (r.data?.reporting) {
       const d = r.data.reporting
-      setFlow(d.flow || flow)
+      // Exclusion reasons always come from the screening step (the source of
+      // truth), so a flow saved before they were carried over still shows them.
+      const screeningReasons = Array.isArray(r.data?.screening?.exclusionReasons)
+        ? r.data.screening.exclusionReasons.filter(x => typeof x === 'string' && x.trim()) : []
+      setFlow({ ...(d.flow || flow), exclusionReasons: screeningReasons })
       setRctFlow(d.rctFlow || rctFlow)
       setCohortFlow(d.cohortFlow || cohortFlow)
       setSections(d.sections || {})
       // Seed from auto-detected items ONCE: only if the researcher has no saved
       // checks yet AND we have not already seeded. A returning researcher's own
       // checks/unchecks are kept exactly — auto-detect never re-clobbers them.
-      const saved = d.checkedItems || {}
+      // SR / Meta-Analysis ticks saved under the old PRISMA-2009-style numbering
+      // are carried over to the official PRISMA 2020 numbering exactly once.
+      const isPrismaFamily = r.researchTypeKey === 'SYSTEMATIC_REVIEW' || r.researchTypeKey === 'META_ANALYSIS'
+      const rawSaved = d.checkedItems || {}
+      const saved = isPrismaFamily && d.checklistVersion !== PRISMA_2020_CHECKLIST_VERSION
+        ? migratePrismaChecks(rawSaved)
+        : rawSaved
       const hasChecks = Object.values(saved).some(Boolean)
       setCheckedItems(hasChecks || d.checklistSeeded ? saved : { ...saved, ...auto })
       setTargetJournal(d.targetJournal || '')
@@ -650,6 +692,7 @@ export default function ReportingPage() {
         fullTextAssessed: screening.fullTextAssessed || 0,
         excludedFullText: screening.fullTextExcluded || 0,
         included:         screening.finalIncluded || 0,
+        exclusionReasons: Array.isArray(screening.exclusionReasons) ? screening.exclusionReasons.filter(x => typeof x === 'string' && x.trim()) : [],
       }))
     }
   }, [])
@@ -663,12 +706,16 @@ export default function ReportingPage() {
   // Otherwise a flow that silently loses studies between eligibility and
   // inclusion (e.g. 5 assessed − 3 excluded yet 5 included) wrongly reads as
   // "consistent" while the per-field hint says it is wrong.
-  const afterDedup     = flow.identified - flow.duplicatesRemoved
+  // Records removed BEFORE screening (PRISMA 2020): duplicates + records marked
+  // ineligible by automation tools + records removed for other reasons.
+  const removedBeforeScreening = (flow.duplicatesRemoved || 0) + (flow.removedAutomation || 0) + (flow.removedOther || 0)
+  const afterDedup     = flow.identified - removedBeforeScreening
   const afterAbstract  = flow.screened - flow.excludedAbstract   // reports sought for retrieval
   const afterFullText  = flow.fullTextAssessed - flow.excludedFullText
   const notRetrieved   = flow.reportsNotRetrieved || 0
   const flowConsistent =
-    flow.duplicatesRemoved >= 0 && flow.excludedAbstract >= 0 && flow.excludedFullText >= 0 &&
+    flow.duplicatesRemoved >= 0 && (flow.removedAutomation || 0) >= 0 && (flow.removedOther || 0) >= 0 &&
+    flow.excludedAbstract >= 0 && flow.excludedFullText >= 0 &&
     notRetrieved >= 0 && notRetrieved <= afterAbstract &&
     flow.screened === afterDedup &&
     flow.fullTextAssessed === afterAbstract - notRetrieved &&
@@ -681,6 +728,11 @@ export default function ReportingPage() {
   const analysedTotal    = rctFlow.analysedIntervention + rctFlow.analysedComparator
   const rctFlowConsistent =
     afterExclusion >= 0 &&
+    // CONSORT flow: randomised = assessed − excluded. Enforced for a completed
+    // trial always; for a protocol (planned numbers) only once a planned
+    // number to be assessed is entered, so a protocol giving just its target
+    // sample size is not blocked.
+    (isRctCompleted || rctFlow.assessedEligibility > 0 ? rctFlow.randomised === afterExclusion : true) &&
     allocatedTotal === rctFlow.randomised &&
     rctFlow.analysedIntervention <= rctFlow.allocatedIntervention - rctFlow.lostFollowUpIntervention - rctFlow.excludedPostRandomisationIntervention &&
     rctFlow.analysedComparator   <= rctFlow.allocatedComparator   - rctFlow.lostFollowUpComparator   - rctFlow.excludedPostRandomisationComparator
@@ -730,7 +782,9 @@ export default function ReportingPage() {
     // types (RCT, cohort) get their own design data instead, so the drafter
     // never sees empty review fields and wrongly writes a "no search/synthesis"
     // apology, and HAS the trial/study specifications it needs to write Methods.
-    const isReviewType = !isRCT && !isCohort
+    // isRctAny, not isRCT: a COMPLETED trial (RCT_COMPLETED) is a primary
+    // study too and must never be grounded with the review pipeline's fields.
+    const isReviewType = !isRctAny && !isCohort
     const grounding = {
       title:             research?.title || '',
       review_type:       research?.researchTypeKey || 'SYSTEMATIC_REVIEW',
@@ -792,7 +846,7 @@ STYLE — write for a journal, not an internal report:
 - Follow every background or epidemiological claim (disease burden, prevalence, mechanism of action) with [CITATION NEEDED] unless a supporting source is present in the DATA; never present an uncited statistic as an established fact.
 
 SECTION TO WRITE: ${sectionLabel}
-WHAT IT SHOULD CONTAIN: ${(isRctAny ? RCT_SECTION_GUIDE : isCohort ? COHORT_SECTION_GUIDE : isScoping ? SCOPING_SECTION_GUIDE : isUmbrella ? UMBRELLA_SECTION_GUIDE : SECTION_DRAFT_GUIDE)[sectionKey] || SECTION_DRAFT_GUIDE[sectionKey] || 'Write this section grounded strictly in the data.'}
+WHAT IT SHOULD CONTAIN: ${(isRctCompleted ? CONSORT_SECTION_GUIDE : isRCT ? RCT_SECTION_GUIDE : isCohort ? COHORT_SECTION_GUIDE : isScoping ? SCOPING_SECTION_GUIDE : isUmbrella ? UMBRELLA_SECTION_GUIDE : SECTION_DRAFT_GUIDE)[sectionKey] || SECTION_DRAFT_GUIDE[sectionKey] || 'Write this section grounded strictly in the data.'}
 
 RESEARCH DATA (the single source of truth):
 ${JSON.stringify(grounding, _draftReplacer, 2)}`
@@ -867,6 +921,8 @@ ${JSON.stringify(grounding, _draftReplacer, 2)}`
       // Marks that the auto-detect seed has been applied once, so re-opening the
       // page never re-adds pre-checks the researcher may have deliberately removed.
       checklistSeeded: true,
+      // Which checklist numbering checkedItems uses (SR / Meta: official PRISMA 2020).
+      checklistVersion: (research?.researchTypeKey === 'SYSTEMATIC_REVIEW' || research?.researchTypeKey === 'META_ANALYSIS') ? PRISMA_2020_CHECKLIST_VERSION : undefined,
       targetJournal,
       coverLetter,
       fundingStatement,
@@ -1066,7 +1122,7 @@ STROBE Participant Flow:
 - Analysed — unexposed group: ${cohortFlow.analysedUnexposed}
 - Flow arithmetic consistent: ${cohortFlowConsistent ? 'Yes' : 'NO — NUMBERS INCONSISTENT'}
 
-Manuscript sections (${completedSections.length}/${requiredSections.length} required written) — FULL CONTENT below, so verify what is ACTUALLY reported, not merely that a section exists. Check every content-level item (protocol/registration e.g. PROSPERO, verbatim search strategy, risk-of-bias tool and results, synthesis method and its rationale, certainty/GRADE, single- vs dual-reviewer disclosure, data-availability statement, discussion subsections) against THIS text; flag an item as missing ONLY if it is genuinely absent here. "[PLACEHOLDER]" marks a spot the researcher reserved for data not yet available — treat it as addressed-but-pending, neither fabricated nor missing:
+Manuscript sections (${completedSections.length}/${requiredSections.length} required written) — FULL CONTENT below, so verify what is ACTUALLY reported, not merely that a section exists. Check every content-level STROBE 2007 item for a cohort study (setting and dates, eligibility and follow-up methods, exposure/outcome/confounder definitions and measurement, efforts to address bias, study size, statistical methods incl. confounder control and loss to follow-up, numbers at each stage, follow-up time, outcome events over time, unadjusted and adjusted estimates, limitations, funding) against THIS text; flag an item as missing ONLY if it is genuinely absent here. "[PLACEHOLDER]" marks a spot the researcher reserved for data not yet available — treat it as addressed-but-pending, neither fabricated nor missing:
 ${reviewSections.map(s => { const t = (sections[s.key] || '').trim(); return `\n----- ${s.label} -----\n${t ? (t.length > 16000 ? t.slice(0, 16000) + ' …[truncated for review only; the full section is complete in the manuscript]' : t) : '(empty — not written)'}` }).join('\n')}
 
 STROBE 2007 checklist — ${checkedPrismaCount}/${checklistTotal} items marked addressed. Per-item status below ([x] = addressed, [ ] = not yet); treat the [ ] items as the ones not yet addressed and do NOT guess which are missing:
@@ -1093,12 +1149,14 @@ Review Type     : ${getTypeMeta(r?.researchTypeKey)?.label || 'Unknown'}
 Target Journal  : ${targetJournal || 'Not specified'}
 
 ${checklistShortLabel} Flow Diagram:
-- Records identified: ${flow.identified}
+- Records identified: ${flow.identified} (databases ${Math.max(0, (flow.identified || 0) - (flow.identifiedRegisters || 0))}, registers ${flow.identifiedRegisters || 0})
 - Duplicates removed: ${flow.duplicatesRemoved}
+- Marked ineligible by automation tools: ${flow.removedAutomation || 0}
+- Removed for other reasons: ${flow.removedOther || 0}
 - Records screened: ${flow.screened}
 - Excluded at abstract: ${flow.excludedAbstract}
 - Full-text assessed: ${flow.fullTextAssessed}
-- Excluded at full-text: ${flow.excludedFullText}
+- Excluded at full-text: ${flow.excludedFullText} (reasons: ${(flow.exclusionReasons || []).join('; ') || 'not recorded'})
 - Studies included: ${flow.included}
 - Flow consistent: ${flowConsistent ? 'Yes' : 'NO — NUMBERS INCONSISTENT'}
 
@@ -1116,7 +1174,7 @@ Check per ${checklistName}:
 3. Are at least ${minChecklistItems}/${applicableTotal} ${optionalCount > 0 ? 'applicable ' : ''}${checklistName} checklist items addressed?${optionalCount > 0 ? ' (Items marked [N/A] are optional and excluded from this count.)' : ''}
 4. Is the manuscript structured per ${checklistName} reporting requirements?
 5. Are funding sources and conflicts of interest properly declared?
-6. Are all limitations disclosed (including single-reviewer if applicable)?${isUmbrella ? '\n7. Is primary study overlap (CCA) and AMSTAR-2/GRADE quality and certainty reporting adequately reflected in the manuscript?' : isScoping ? '\n7. Does the manuscript correctly use "charting" (not "extraction") and "sources of evidence" (not "studies") terminology, and does it explicitly state that no critical appraisal / risk-of-bias assessment was required for this scoping review?' : ''}
+6. Are all limitations disclosed (including single-reviewer if applicable)?${isUmbrella ? '\n7. Is primary study overlap (CCA) and AMSTAR-2/GRADE quality and certainty reporting adequately reflected in the manuscript?' : isScoping ? '\n7. Does the manuscript correctly use "charting" (not "extraction") and "sources of evidence" (not "studies") terminology, and does it explicitly state that no critical appraisal / risk-of-bias assessment was conducted (optional under PRISMA-ScR Items 12 and 16)?' : ''}
 ${(isUmbrella || isScoping) ? '8' : '7'}. Is the manuscript ready to move to final submission packaging (Step ${totalSteps})?
 
 End with exactly one of:
@@ -1391,7 +1449,10 @@ VERDICT: NEEDS WORK`
               <FlowNumber label="Records identified (databases + registers)" value={flow.identified} onChange={v => updateFlow('identified', v)} />
               <FlowNumber label="— of which, identified from registers" value={flow.identifiedRegisters} onChange={v => updateFlow('identifiedRegisters', v)} hint={`The flow diagram lists databases (${Math.max(0, (flow.identified || 0) - (flow.identifiedRegisters || 0))}) and registers (${flow.identifiedRegisters || 0}) on separate lines`} />
               <FlowNumber label="Records identified via other methods" value={flow.otherMethodsIdentified} onChange={v => updateFlow('otherMethodsIdentified', v)} hint="PRISMA 2020/ScR second identification arm — supplementary databases, grey literature, citation searching. Pre-filled from Step 4; shown as a separate stream in the flow diagram when > 0." />
+              <p className="text-gray-500 text-xs pt-1">Records removed before screening</p>
               <FlowNumber label="Duplicate records removed" value={flow.duplicatesRemoved} onChange={v => updateFlow('duplicatesRemoved', v)} />
+              <FlowNumber label="Records marked as ineligible by automation tools" value={flow.removedAutomation || 0} onChange={v => updateFlow('removedAutomation', v)} hint="PRISMA 2020 — 0 if no automation tool excluded records before screening." />
+              <FlowNumber label="Records removed for other reasons" value={flow.removedOther || 0} onChange={v => updateFlow('removedOther', v)} hint="PRISMA 2020 — 0 if none. Shown in the flow diagram only when above 0." />
             </div>
 
             <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
@@ -1400,13 +1461,14 @@ VERDICT: NEEDS WORK`
                 label="Records screened (title & abstract)"
                 value={flow.screened}
                 onChange={v => updateFlow('screened', v)}
-                hint={`Should equal ${afterDedup} (identified minus duplicates)`}
+                hint={`Should equal ${afterDedup} (identified minus records removed before screening)`}
               />
               <FlowNumber label="Records excluded at title/abstract" value={flow.excludedAbstract} onChange={v => updateFlow('excludedAbstract', v)} />
             </div>
 
             <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
-              <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Eligibility</p>
+              <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Retrieval &amp; eligibility (part of the Screening phase in PRISMA 2020)</p>
+              <p className="text-gray-400 text-xs">Reports sought for retrieval: <span className="text-white">{afterAbstract}</span> (records screened minus records excluded)</p>
               <FlowNumber
                 label="Reports not retrieved (full text not obtained)"
                 value={flow.reportsNotRetrieved}
@@ -1414,12 +1476,18 @@ VERDICT: NEEDS WORK`
                 hint="PRISMA 2020: reports sought for retrieval but full text not obtained. 0 if all were retrieved."
               />
               <FlowNumber
-                label="Full-text articles assessed"
+                label="Reports assessed for eligibility"
                 value={flow.fullTextAssessed}
                 onChange={v => updateFlow('fullTextAssessed', v)}
                 hint={`Should equal ${afterAbstract - notRetrieved} (sought minus not retrieved)`}
               />
-              <FlowNumber label="Full-text articles excluded" value={flow.excludedFullText} onChange={v => updateFlow('excludedFullText', v)} />
+              <FlowNumber label="Reports excluded" value={flow.excludedFullText} onChange={v => updateFlow('excludedFullText', v)} />
+              <p className="text-gray-400 text-xs leading-relaxed">
+                Reasons (from the screening step, printed in the flow diagram):{' '}
+                {(flow.exclusionReasons || []).length > 0
+                  ? <span className="text-gray-200">{flow.exclusionReasons.join('; ')}</span>
+                  : <span className="text-yellow-400">none recorded — PRISMA 2020 asks for the reasons reports were excluded; add them on the screening step</span>}
+              </p>
             </div>
 
             <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-3">

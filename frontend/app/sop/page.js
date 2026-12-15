@@ -230,7 +230,7 @@ const ALL_TOOLS_CATALOGUE = [
   { category: 'Epidemiological Data Sources',tools: ['UK Biobank', 'CPRD', 'NHS Digital', 'SAIL Databank', 'HES', 'ONS Death Registers', 'NHANES', 'Cancer Registry'] },
   { category: 'Causal Inference',            tools: ['DAGitty', 'R (MatchIt)', 'R (PSweight)', 'R (cobalt)', 'Stata (teffects)', 'E-value calculator'] },
   { category: 'Reporting & Writing',         tools: ['EQUATOR Network', 'PRISMA Flow Generator', 'Grammarly', 'iThenticate', 'Turnitin', 'Microsoft Word', 'Overleaf / LaTeX'] },
-  { category: 'Reporting Checklists',        tools: ['PRISMA 2020', 'CONSORT 2010', 'STROBE 2007', 'MOOSE', 'PRISMA-ScR', 'PRIOR 2022', 'TIDieR', 'SPIRIT', 'RECORD', 'SAMPL guidelines'] },
+  { category: 'Reporting Checklists',        tools: ['PRISMA 2020', 'CONSORT 2025', 'STROBE 2007', 'MOOSE', 'PRISMA-ScR', 'PRIOR 2022', 'TIDieR', 'SPIRIT', 'RECORD', 'SAMPL guidelines'] },
   { category: 'Submission & Publishing',     tools: ['ScholarOne Manuscripts', 'Editorial Manager', 'OJS', 'JANE Journal Finder', 'Elsevier Journal Finder', 'Springer Journal Suggester', 'Clarivate Journal Finder'] },
 ]
 

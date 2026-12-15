@@ -100,19 +100,23 @@ QUALITY_TOOLS = {
         ],
         "url": "https://sites.google.com/site/riskofbiastool/"
     },
+    # A cohort study estimates the effect of an EXPOSURE, so the matching
+    # Cochrane-family tool is ROBINS-E (Higgins et al., Environ Int 2024;
+    # 186:108602), not ROBINS-I (which is for interventions). Domains as
+    # read from the PMC full text, 2026-12-15.
     "COHORT_STUDY": {
-        "tool":        "ROBINS-I",
-        "full_name":   "Risk Of Bias In Non-randomised Studies of Interventions",
+        "tool":        "ROBINS-E",
+        "full_name":   "Risk Of Bias In Non-randomised Studies - of Exposures",
         "domains": [
             "Confounding",
-            "Selection of participants",
-            "Classification of interventions",
-            "Deviations from intended interventions",
+            "Measurement of the exposure",
+            "Selection of participants into the study (or into the analysis)",
+            "Post-exposure interventions",
             "Missing data",
-            "Measurement of outcomes",
+            "Measurement of the outcome",
             "Selection of the reported result"
         ],
-        "url": "https://sites.google.com/site/riskofbiastool/robins-i"
+        "url": "https://www.riskofbias.info/welcome/robins-e-tool"
     }
 }
 
@@ -383,12 +387,12 @@ def build_ethics_checklist(research_type: str, playbook: Dict) -> List[Dict]:
             {"item": "Informed consent obtained or waiver documented", "required": True,  "status": "PENDING"},
         ],
         "SYSTEMATIC_REVIEW": [
-            {"item": "Protocol registered on PROSPERO before screening", "required": True,  "status": "PENDING"},
+            {"item": "Protocol registered on PROSPERO before screening (strongly recommended; otherwise state not registered — PRISMA 2020 Item 24a)", "required": False,  "status": "PENDING"},
             {"item": "Deviations from protocol documented", "required": True,  "status": "PENDING"},
             {"item": "Two independent reviewers used for screening", "required": True,  "status": "PENDING"},
         ],
         "META_ANALYSIS": [
-            {"item": "Protocol registered on PROSPERO before screening", "required": True,  "status": "PENDING"},
+            {"item": "Protocol registered on PROSPERO before screening (strongly recommended; otherwise state not registered — PRISMA 2020 Item 24a)", "required": False,  "status": "PENDING"},
             {"item": "Publication bias assessed and reported", "required": True,  "status": "PENDING"},
             {"item": "Individual patient data (IPD) permissions if applicable", "required": False, "status": "PENDING"},
         ],
@@ -568,8 +572,8 @@ def generate_risk_flags(
             "severity":       "HIGH",
             "category":       "Registration",
             "flag":           "PROSPERO_REGISTRATION_REQUIRED",
-            "detail":         f"{playbook.get('research_label')} requires PROSPERO registration before screening begins.",
-            "recommendation": "Register your protocol at https://www.crd.york.ac.uk/PROSPERO/ before running any searches."
+            "detail":         f"Prospective registration of a {playbook.get('research_label')} is strongly recommended. PRISMA 2020 Item 24a (PRIOR 2022 Item 23a for an umbrella review) asks for the register name and number, or a statement that the review was not registered.",
+            "recommendation": "Register your protocol at https://www.crd.york.ac.uk/PROSPERO/ before running any searches, or report that the review was not registered."
         })
 
     if research_type == "RCT":

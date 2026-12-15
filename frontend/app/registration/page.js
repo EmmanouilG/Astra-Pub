@@ -12,6 +12,20 @@ import {
 import { getStepsForType, getTypeMeta } from '../lib/stepRegistry'
 import { API_BASE } from '../lib/apiBase'
 
+// The reporting item that covers registration, per review checklist (verified
+// against each published checklist, 2026-12-15): PRISMA 2020 Item 24a,
+// PRISMA-ScR Item 5, PRIOR 2022 Item 23a. Each asks authors to REPORT the
+// registration (register + number) or state the review was not registered —
+// none of them makes registration itself mandatory. Unknown checklist -> null,
+// so no item number is ever invented.
+function reviewRegistrationItem(checklistName) {
+  if (!checklistName) return null
+  if (checklistName.startsWith('PRISMA 2020')) return 'PRISMA 2020 Item 24a'
+  if (checklistName.startsWith('PRISMA-ScR')) return 'PRISMA-ScR Item 5'
+  if (checklistName.startsWith('PRIOR')) return 'PRIOR 2022 Item 23a'
+  return null
+}
+
 export default function RegistrationPage() {
   const [research, setResearch]         = useState(null)
   const [regPath, setRegPath]           = useState(null) // 'prospero' | 'alternative' | 'none'
@@ -138,7 +152,9 @@ export default function RegistrationPage() {
       path:                  regPath,
       skipped:               useJustification,
       registrationNumber:    regPath === 'prospero' && !useJustification ? regNumber.trim() : null,
-      registrationDate:      regPath === 'prospero' && !useJustification ? regDate : null,
+      // Trials need the date too: CONSORT 2025 Item 2 / SPIRIT 2025 Item 4 ask
+      // for registry, number (with URL) AND date of registration.
+      registrationDate:      (regPath === 'prospero' || regPath === 'trial_registry') && !useJustification ? regDate : null,
       prospective:           (regPath === 'prospero' || regPath === 'trial_registry') && !useJustification ? prospective : null,
       registryName:          (regPath === 'alternative' || regPath === 'trial_registry') && !useJustification ? registryName : null,
       altRegistrationNumber: (regPath === 'alternative' || regPath === 'trial_registry') && !useJustification ? altRegNumber.trim() : null,
@@ -172,20 +188,19 @@ export default function RegistrationPage() {
       : regPath === 'prospero'
         ? `PROSPERO — Number: ${regNumber}, Date: ${regDate || 'not provided'}, Prospective: ${prospective ? 'Yes' : 'No (retrospective)'}`
         : regPath === 'trial_registry'
-          ? `${registryName} — Number/ID: ${altRegNumber || 'not provided'}, Link: ${altRegLink || 'not provided'}, Prospective: ${prospective ? 'Yes' : 'No (retrospective)'}`
+          ? `${registryName} — Number/ID: ${altRegNumber || 'not provided'}, Link: ${altRegLink || 'not provided'}, Date of registration: ${regDate || 'not provided'}, Prospective: ${prospective ? 'Yes' : 'No (retrospective)'}`
           : `${registryName} — Number/ID: ${altRegNumber || 'not provided'}, Link: ${altRegLink || 'not provided'}`
 
     const isTrial = regPath === 'trial_registry'
     const checklistName = getTypeMeta(r?.researchTypeKey)?.checklist || 'PRISMA 2020'
-    const isPrismaFamily = checklistName.startsWith('PRISMA 2020')
     const expertLabel = isTrial
       ? `RCT methodology expert following ${checklistName}`
       : `systematic review methodology expert following ${checklistName}`
     const checkHeading = isTrial
       ? `Check per ${checklistName} ${r?.researchTypeKey === 'RCT_COMPLETED' ? 'Item 2' : 'Item 4'}:`
-      : isPrismaFamily
-        ? 'Check per PRISMA 2020 Item 2:'
-        : `Check per ${checklistName}'s prospective-registration requirement:`
+      : reviewRegistrationItem(checklistName)
+        ? `Check per ${reviewRegistrationItem(checklistName)} (report the register and registration number, or state that the review was not registered):`
+        : `Check per ${checklistName}'s registration reporting requirement:`
     const prompt = `You are a strict ${expertLabel}.
 Reviewing Step 2 (${isTrial ? 'Trial Registration' : 'Protocol Registration'}).
 
@@ -198,10 +213,11 @@ Registration details:
 ${regSummary}
 
 ${isTrial ? `${checkHeading}
-1. Is a recognised clinical trial registry used (ClinicalTrials.gov, WHO ICTRP, ISRCTN, EU-CTR, etc.)?
+1. Is an ICMJE-accepted trial registry used — ClinicalTrials.gov or a WHO ICTRP primary registry (e.g. ISRCTN)? The ICTRP itself is a search portal, not a registry; flag "WHO ICTRP" given as the registry.
+1b. Are the registry name, identifying number (with URL) and DATE of registration all reported? Flag a missing date.
 2. If ClinicalTrials.gov: does the number follow NCT format (NCT followed by 8 digits)?
 3. Was it registered BEFORE enrolment/recruitment began? Flag retrospective registration as non-compliant and require disclosure in the manuscript.
-4. If justification provided: is it academically acceptable for not registering prospectively?
+4. If justification provided: note that ICMJE member journals require registration at or before first enrolment, so practical reasons (e.g. a thesis timeline) do NOT exempt a trial; judge whether the disclosure is complete and honest.
 5. Will this registration status be transparent and reportable in the manuscript (trial registration number in the abstract)?` : `${checkHeading}
 1. Is the registration path (${regPath}) correct for this review type and domain?
 2. If PROSPERO: does the number follow CRD format (CRD followed by 8-11 digits)?
@@ -273,15 +289,14 @@ VERDICT: NEEDS WORK`
     </main>
   )
 
-  // The registration requirement itself is universal (PROSPERO-required types must
-  // register prospectively), but only PRISMA-2020-family checklists actually number
-  // it "Item 2" — citing that item number for a PRIOR 2022 (or other non-PRISMA)
-  // type would be a fabricated claim, so those get a name-only reference instead.
+  // Cite the registration item of THIS type's own checklist (see
+  // reviewRegistrationItem); a checklist we have no verified item for gets a
+  // name-only reference, never an invented item number.
   const checklistNameDisplay = getTypeMeta(research?.researchTypeKey)?.checklist || 'PRISMA 2020'
-  const isPrismaFamilyDisplay = checklistNameDisplay.startsWith('PRISMA 2020')
-  const registrationRequirementLabel = isPrismaFamilyDisplay
-    ? `${checklistNameDisplay} Item 2`
-    : `the ${checklistNameDisplay} reporting standard`
+  const registrationRequirementLabel = reviewRegistrationItem(checklistNameDisplay) || `the ${checklistNameDisplay} reporting standard`
+  // Trials: ICMJE member journals require registration at or before first
+  // enrolment; SPIRIT 2025 Item 4 / CONSORT 2025 Item 2 require it to be REPORTED.
+  const trialRegistrationItem = research?.researchTypeKey === 'RCT_COMPLETED' ? 'CONSORT 2025 Item 2' : 'SPIRIT 2025 Item 4'
 
   return (
     <main className="min-h-screen bg-gray-950 text-white px-4 py-10">
@@ -293,13 +308,15 @@ VERDICT: NEEDS WORK`
           {regPath === 'trial_registry' ? (
             <p className="text-gray-400 text-sm">
               Register your trial <span className="text-white font-medium">before</span> enrolment
-              begins. This is required by {research?.researchTypeKey === 'RCT_COMPLETED' ? 'CONSORT 2025 (Item 2)' : 'SPIRIT 2025 Item 4'} for transparency and to prevent
-              selective outcome reporting.
+              begins. ICMJE member journals require registration at or before the first
+              participant is enrolled, and {trialRegistrationItem} requires the registry and
+              number to be reported. It protects against selective outcome reporting.
             </p>
           ) : (
             <p className="text-gray-400 text-sm">
               Register your protocol <span className="text-white font-medium">before</span> running
-              your search. This is required by {registrationRequirementLabel} for transparency and reproducibility.
+              your search. Prospective registration is strongly recommended; {registrationRequirementLabel} asks you to report
+              the register and registration number, or to state that the review was not registered.
             </p>
           )}
         </div>
@@ -311,14 +328,15 @@ VERDICT: NEEDS WORK`
             <p className="text-gray-400 text-sm leading-relaxed">
               Prospective trial registration prevents selective outcome reporting and
               publication bias, and lets readers verify the trial was conducted as planned.
-              It is a mandatory requirement of {research?.researchTypeKey === 'RCT_COMPLETED' ? 'CONSORT 2025 (Item 2)' : 'SPIRIT 2025 (Item 4)'} and most Q1 journals —
-              many require the registration number in the abstract.
+              ICMJE member journals will not publish a trial that was not registered at or before
+              first enrolment, and {trialRegistrationItem} requires the registration to be reported —
+              many journals also want the registration number in the abstract.
             </p>
           ) : (
             <p className="text-gray-400 text-sm leading-relaxed">
               Registering your review protocol before searching prevents duplication,
-              reduces publication bias, and increases transparency. It is a mandatory
-              requirement of {isPrismaFamilyDisplay ? `${checklistNameDisplay} (Item 2)` : `the ${checklistNameDisplay} reporting standard`} and most Q1 journals.
+              reduces publication bias, and increases transparency. Many journals expect it, and
+              {' '}{registrationRequirementLabel} requires you to report it — or to state that the review was not registered.
             </p>
           )}
           {regPath === 'prospero' && (
@@ -347,7 +365,7 @@ VERDICT: NEEDS WORK`
               </a>
               <a href="https://trialsearch.who.int" target="_blank" rel="noopener noreferrer"
                 className="text-blue-400 hover:text-blue-300 text-xs underline transition">
-                → WHO ICTRP (trialsearch.who.int)
+                → WHO ICTRP search portal (find a primary registry)
               </a>
               <a href="https://www.isrctn.com" target="_blank" rel="noopener noreferrer"
                 className="text-blue-400 hover:text-blue-300 text-xs underline transition">
@@ -360,11 +378,12 @@ VERDICT: NEEDS WORK`
         {/* Path explanation banner */}
         {regPath === 'prospero' && (
           <div className="bg-blue-950 border border-blue-800 rounded-xl px-4 py-3">
-            <p className="text-blue-300 text-sm font-medium mb-1">PROSPERO registration required</p>
+            <p className="text-blue-300 text-sm font-medium mb-1">PROSPERO registration recommended</p>
             <p className="text-gray-400 text-xs leading-relaxed">
-              Your review type and domain qualify for PROSPERO. Register your protocol at
-              crd.york.ac.uk/prospero before running your search, then enter the registration
-              number below.
+              Your review type and domain qualify for PROSPERO. Prospective registration is
+              strongly recommended: register your protocol at crd.york.ac.uk/prospero before
+              running your search, then enter the registration number below. If you do not
+              register, {registrationRequirementLabel} asks you to state that the review was not registered.
             </p>
           </div>
         )}
@@ -374,8 +393,8 @@ VERDICT: NEEDS WORK`
             <p className="text-blue-300 text-sm font-medium mb-1">Clinical trial registry required — not PROSPERO</p>
             <p className="text-gray-400 text-xs leading-relaxed">
               PROSPERO only accepts evidence syntheses (systematic reviews, meta-analyses).
-              An RCT is a primary study — register it on ClinicalTrials.gov, WHO ICTRP, or
-              ISRCTN before enrolment begins, then enter the details below.
+              An RCT is a primary study — register it on ClinicalTrials.gov or a WHO ICTRP
+              primary registry (e.g. ISRCTN) before enrolment begins, then enter the details below.
             </p>
           </div>
         )}
@@ -523,7 +542,10 @@ VERDICT: NEEDS WORK`
             <div>
               <label className="block text-xs text-gray-400 mb-1.5">Registry <span className="text-red-400">*</span></label>
               <div className="flex flex-wrap gap-2">
-                {['ClinicalTrials.gov', 'WHO ICTRP', 'ISRCTN', 'Other'].map(name => (
+                {/* WHO ICTRP is a search portal over the primary registries, not a
+                    registry — it is not offered as a choice (a value saved earlier
+                    is still shown in the review summary). */}
+                {['ClinicalTrials.gov', 'ISRCTN', 'Other WHO primary registry'].map(name => (
                   <button key={name} onClick={() => setRegistryName(name)}
                     className={`flex-1 py-2 rounded-xl text-sm font-medium transition border ${
                       registryName === name
@@ -565,6 +587,15 @@ VERDICT: NEEDS WORK`
             </div>
 
             <div>
+              <label className="block text-xs text-gray-400 mb-1.5">Date of registration</label>
+              <input type="date" value={regDate}
+                onChange={e => setRegDate(e.target.value)}
+                className="w-full bg-gray-800 border border-gray-700 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-blue-500"
+              />
+              <p className="text-gray-600 text-xs mt-1">{trialRegistrationItem} asks for the registry, number (with URL) and date of registration.</p>
+            </div>
+
+            <div>
               <label className="block text-xs text-gray-400 mb-2">
                 Was registration done <span className="text-white">before</span> enrolment began? <span className="text-red-400">*</span>
               </label>
@@ -590,7 +621,7 @@ VERDICT: NEEDS WORK`
                 <div className="mt-3 bg-yellow-950 border border-yellow-800 rounded-xl px-4 py-3 space-y-2">
                   <p className="text-yellow-300 text-xs leading-relaxed">
                     ⚠ Retrospective registration must be disclosed in your Methods section per{' '}
-                    {research?.researchTypeKey === 'RCT_COMPLETED' ? 'CONSORT 2025 (Item 2)' : 'SPIRIT 2025 Item 4'}. Claude will flag this during the review.
+                    {trialRegistrationItem}. Claude will flag this during the review.
                   </p>
                 </div>
               )}
@@ -603,10 +634,15 @@ VERDICT: NEEDS WORK`
           <div className="bg-gray-900 border border-yellow-800 rounded-2xl p-6 space-y-4">
             <div className="bg-yellow-950 border border-yellow-800 rounded-xl px-4 py-3">
               <p className="text-yellow-300 text-xs leading-relaxed">
-                ⚠ Not registering deviates from {registrationRequirementLabel}. This will be flagged
-                during Claude's review and must be disclosed in your manuscript.
-                Acceptable reasons: thesis timeline constraints, pilot review, or
-                protocol already registered elsewhere.
+                {regPath === 'trial_registry'
+                  ? <>⚠ A trial must be registered: ICMJE member journals require registration at or before
+                    the first participant is enrolled, and {trialRegistrationItem} requires the registry,
+                    number and date to be reported. Time constraints do not exempt a trial. Record why it is
+                    not registered here only so the gap is disclosed honestly.</>
+                  : <>⚠ Not registering deviates from {registrationRequirementLabel}. This will be flagged
+                    during Claude's review and must be disclosed in your manuscript.
+                    Acceptable reasons: thesis timeline constraints, pilot review, or
+                    protocol already registered elsewhere.</>}
               </p>
             </div>
             <div>
@@ -643,7 +679,7 @@ VERDICT: NEEDS WORK`
                 {
                   key: 'understoodPath',
                   label: regPath === 'prospero'
-                    ? 'I understand PROSPERO registration is required for my review type and domain'
+                    ? 'I understand prospective PROSPERO registration is recommended for my review type and domain, and that non-registration must be stated'
                     : regPath === 'trial_registry'
                       ? `I understand a clinical trial registry (${registryName}) is required for my RCT, not PROSPERO`
                       : `I understand an alternative registry (${registryName}) is appropriate for my review type`

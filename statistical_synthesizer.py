@@ -77,14 +77,15 @@ ANALYSIS_TEMPLATES = {
     "UMBRELLA_REVIEW": {
         "primary_method":    "Synthesis of systematic review findings",
         "effect_measures":   ["Pooled estimates from included reviews", "Range of effect sizes"],
-        "heterogeneity":     "Corrected Covered Area (CCA) for overlap assessment",
-        "software":          ["Excel", "R (readxl, dplyr, ggplot2)", "AMSTAR-2 scoring sheet"],
+        # CCA measures primary-study OVERLAP across reviews, not heterogeneity.
+        "heterogeneity":     "Not applicable — no re-pooling; primary-study overlap is quantified separately with the Corrected Covered Area (CCA)",
+        "software":          ["Excel", "R (readxl, dplyr, ggplot2)", "AMSTAR 2 checklist (item ratings and an overall confidence rating — not a score)"],
         "reporting":         "PRIOR 2022",
         "icc_model":         None,
         "mixed_model":       None,
         "key_tests": [
-            "AMSTAR-2 quality assessment for each included review",
-            "Corrected Covered Area (CCA) calculation",
+            "AMSTAR 2 appraisal of each included review (overall confidence rating; AMSTAR 2 is not intended to generate an overall score)",
+            "Primary-study overlap: citation matrix and Corrected Covered Area (CCA) (PRIOR 2022 Items 9b, 17)",
             "Narrative synthesis across reviews",
             "Evidence grading (GRADE if applicable)"
         ]
@@ -95,14 +96,19 @@ ANALYSIS_TEMPLATES = {
         "effect_measures":   ["Mean Difference (MD)", "Cohen's d", "Odds Ratio (OR)", "Risk Ratio (RR)", "Hazard Ratio (HR)", "Number Needed to Treat (NNT)"],
         "heterogeneity":     "Not applicable for single RCT",
         "software":          ["SPSS", "R (lme4, emmeans)", "Stata", "SAS"],
-        "reporting":         "SPIRIT 2025 (protocol); CONSORT 2010 at completed-trial report stage",
+        "reporting":         "SPIRIT 2025 (protocol); CONSORT 2025 at completed-trial report stage",
         "icc_model":         "ICC (2,1) — two-way mixed model, absolute agreement — for reliability of outcome measures",
         "mixed_model":       "Linear Mixed Model (LMM) for repeated measures outcomes",
         "key_tests": [
-            "Power analysis confirmation (post-hoc if needed)",
-            "Baseline comparability check (Table 1)",
+            # CONSORT 2025 E&E (Hopewell et al., BMJ 2025; PMC11995452), Item 16a:
+            # "There is no value in conducting and reporting a post hoc
+            # calculation of statistical power"; Item 25: significance testing
+            # of baseline differences "is not recommended and should not be
+            # reported". Neither belongs in the analysis plan.
+            "A priori sample size calculation (stated assumptions; no post hoc power)",
+            "Baseline characteristics by arm (Table 1) — descriptive only, no significance tests",
             "Primary analysis by outcome type — continuous: ANCOVA (outcome ~ baseline + group); binary: logistic/log-binomial regression (OR/RR); time-to-event: Cox regression (HR)",
-            "Per-protocol and intention-to-treat (ITT) analysis",
+            "Primary analysis population defined (all randomised participants, in the group assigned — CONSORT 2025 Item 21b); any per-protocol analysis as a sensitivity analysis",
             "Missing data handling: Multiple Imputation (MI) or Mixed Model",
             "Adverse event frequency reporting",
             "Subgroup analyses if pre-specified"
@@ -110,21 +116,27 @@ ANALYSIS_TEMPLATES = {
     },
 
     "COHORT_STUDY": {
-        "primary_method":    "Cox proportional hazards regression (time-to-event) or logistic regression (binary outcome)",
-        "effect_measures":   ["Hazard Ratio (HR)", "Odds Ratio (OR)", "Risk Ratio (RR)", "95% Confidence Interval"],
+        # Chosen by the outcome, not fixed to Cox: a cohort can report hazards,
+        # incidence rates over person-time, or risks over a fixed period.
+        # STROBE 2007 (E&E, PMC2020496): 12a methods incl. confounder control;
+        # 16a unadjusted AND adjusted estimates with precision; 16c consider
+        # translating relative risk into absolute risk; 14c follow-up time.
+        "primary_method":    "Chosen by the outcome — time-to-event: Cox proportional hazards regression (HR); events over person-time: Poisson or negative-binomial regression with a log person-time offset (incidence rate ratio); risk over a fixed period: log-binomial / modified-Poisson regression (RR) or logistic regression (OR). Unadjusted and confounder-adjusted estimates with 95% CIs.",
+        "effect_measures":   ["Hazard Ratio (HR)", "Incidence Rate Ratio (IRR)", "Risk Ratio (RR)", "Odds Ratio (OR)", "Absolute risk / risk difference over a stated period", "95% Confidence Interval"],
         "heterogeneity":     "Not applicable for single cohort",
-        "software":          ["R (survival, coxph)", "SPSS", "Stata", "SAS"],
+        "software":          ["R (survival, MASS, sandwich)", "SPSS", "Stata", "SAS"],
         "reporting":         "STROBE 2007",
         "icc_model":         "ICC if measuring inter-rater reliability of exposure classification",
         "mixed_model":       "Linear Mixed Model for longitudinal continuous outcomes",
         "key_tests": [
-            "Descriptive statistics (Table 1 — baseline characteristics)",
-            "Kaplan-Meier survival curves (time-to-event outcomes)",
-            "Log-rank test for group comparisons",
-            "Unadjusted Cox/logistic regression",
-            "Adjusted model (include all pre-specified confounders)",
-            "Proportional hazards assumption check (Schoenfeld residuals)",
-            "Sensitivity analysis (complete cases vs imputed)"
+            "Descriptive statistics (Table 1 — characteristics by exposure group)",
+            "Follow-up time summarised — average and total person-time (STROBE 14c)",
+            "Number of outcome events or summary measures over time (STROBE 15)",
+            "Unadjusted estimate (Cox / Poisson / log-binomial, by outcome type)",
+            "Confounder-adjusted model with the pre-specified confounders, stating which and why (STROBE 16a)",
+            "Absolute risk or rate difference for a meaningful time period, where relevant (STROBE 16c)",
+            "Time-to-event outcomes only: Kaplan-Meier curves and proportional-hazards check (Schoenfeld residuals)",
+            "Loss to follow-up and missing data handling (STROBE 12c, 12d); sensitivity analysis (complete cases vs imputed)"
         ]
     }
 }
@@ -140,7 +152,7 @@ OUTCOME_TYPE_MAP = {
     "SCOPING_REVIEW":     "mixed",
     "UMBRELLA_REVIEW":    "mixed",
     "RCT":                "mixed",
-    "COHORT_STUDY":       "time-to-event"
+    "COHORT_STUDY":       "mixed"   # time-to-event, rate or risk — chosen by the outcome
 }
 
 SOFTWARE_MAP = {
@@ -149,16 +161,16 @@ SOFTWARE_MAP = {
     "SCOPING_REVIEW":     "R (readxl, dplyr, ggplot2) + NVivo",
     "UMBRELLA_REVIEW":    "Excel + R (readxl, dplyr, ggplot2)",
     "RCT":                "R (lme4, emmeans) or SPSS",
-    "COHORT_STUDY":       "R (survival, coxph) or Stata"
+    "COHORT_STUDY":       "R (survival, MASS) or Stata"
 }
 
 RATIONALE_MAP = {
     "SYSTEMATIC_REVIEW": "Narrative synthesis is appropriate when the included studies are too heterogeneous for meaningful statistical pooling. That heterogeneity may stem from differences in populations, comparators, or outcome-measurement instruments — not study design alone (a review may include only RCTs yet still be unpoolable). When pooling is not justified, the SWiM (Synthesis Without Meta-Analysis) framework provides a structured, transparent approach to narrative synthesis.",
     "META_ANALYSIS":      "Random-effects meta-analysis (DerSimonian-Laird) is appropriate when pooling effect sizes from multiple studies. This model accounts for both within-study and between-study variance, which is expected when synthesising findings across different populations and settings.",
     "SCOPING_REVIEW":     "Descriptive and thematic analysis is the standard approach for scoping reviews, which aim to map the extent of evidence rather than synthesise effect sizes. Frequency counts, proportions, and thematic categorisation are used to characterise the literature.",
-    "UMBRELLA_REVIEW":    "Synthesis of existing systematic review findings using AMSTAR-2 quality assessment is appropriate for umbrella reviews. The Corrected Covered Area (CCA) method is used to quantify overlap between included reviews.",
+    "UMBRELLA_REVIEW":    "Synthesis of existing systematic review findings, with the methodological quality of each review appraised (AMSTAR 2 is widely used; PRIOR 2022 Item 11a asks for the method, not a specific tool). Primary-study overlap is described (PRIOR 2022 Item 17), commonly quantified with the Corrected Covered Area (CCA).",
     "RCT":                "The primary analysis is chosen by the type of the primary outcome. For a continuous outcome, ANCOVA adjusting for the baseline value is recommended, as it increases power and accounts for baseline imbalance (Linear Mixed Models for repeated-measures designs). For a binary outcome, logistic regression (odds ratio), or log-binomial / modified-Poisson regression (risk ratio), with the risk difference and NNT reported. For a time-to-event outcome, Cox proportional-hazards regression (hazard ratio) with Kaplan-Meier estimates. All analyses follow the intention-to-treat principle.",
-    "COHORT_STUDY":       "Cox proportional hazards regression is appropriate for time-to-event outcomes in cohort studies. Logistic regression is used for binary outcomes. Both unadjusted and adjusted models should be reported."
+    "COHORT_STUDY":       "The model follows the outcome: Cox proportional hazards regression for time-to-event outcomes, Poisson or negative-binomial regression with a person-time offset for event rates, and log-binomial or modified-Poisson regression (risk ratio) or logistic regression (odds ratio) for risks over a fixed period. Unadjusted and confounder-adjusted estimates with their precision are reported (STROBE 2007 Item 16a), and relative estimates are translated into absolute risks where relevant (Item 16c)."
 }
 
 SECONDARY_ANALYSES_MAP = {
@@ -222,7 +234,8 @@ CONSIDERATIONS_MAP = {
     ],
     "COHORT_STUDY": [
         "Document and adjust for all pre-specified confounders in adjusted model",
-        "Verify proportional hazards assumption using Schoenfeld residuals",
+        "If a Cox model is used, verify the proportional hazards assumption (Schoenfeld residuals)",
+        "Summarise follow-up time (average and total person-time) and report loss to follow-up",
         "Report both unadjusted and adjusted effect estimates"
     ]
 }
@@ -469,13 +482,32 @@ print(table1, smd = TRUE)
 km_fit <- survfit(Surv(time, event) ~ group, data = data)
 ggsurvplot(km_fit, data = data, risk.table = TRUE, pval = TRUE)
 
-# ── Cox regression ──
+# ── Follow-up time (STROBE 14c) ──
+summary(data$time); sum(data$time)   # average and total person-time
+
+# Pick the block that matches the outcome (STROBE 16a: unadjusted AND adjusted).
+
+# ── (a) Time-to-event: Cox regression → hazard ratio ──
 cox_unadj <- coxph(Surv(time, event) ~ exposure, data = data)
 cox_adj   <- coxph(Surv(time, event) ~ exposure + age + sex + bmi, data = data)
 summary(cox_adj)
+cox.zph(cox_adj)   # proportional hazards assumption
 
-# ── Proportional hazards assumption ──
-cox.zph(cox_adj)
+# ── (b) Event rates: Poisson with a person-time offset → incidence rate ratio ──
+pois_adj <- glm(event ~ exposure + age + sex + bmi + offset(log(time)),
+                family = poisson, data = data)
+exp(cbind(IRR = coef(pois_adj), confint.default(pois_adj)))
+# Over-dispersed counts: MASS::glm.nb(event ~ exposure + ... + offset(log(time)), data = data)
+
+# ── (c) Risk over a fixed period: modified Poisson → risk ratio ──
+# library(sandwich); library(lmtest)
+rr_adj <- glm(event ~ exposure + age + sex + bmi, family = poisson, data = data)
+# coeftest(rr_adj, vcov = vcovHC(rr_adj, type = "HC0"))   # robust SEs
+
+# ── Absolute risk / rate difference (STROBE 16c) ──
+rates <- aggregate(cbind(event, time) ~ exposure, data = data, FUN = sum)
+rates$rate_per_1000py <- 1000 * rates$event / rates$time
+rates
 """
 
     elif research_type == "SYSTEMATIC_REVIEW":
@@ -563,9 +595,12 @@ sessionInfo()
     elif research_type == "UMBRELLA_REVIEW":
         return """# Astra-Pub: Umbrella Review R Template
 # The unit of synthesis is each INCLUDED REVIEW, not primary studies —
-# no statistical re-pooling of primary data. This template covers the
-# three PRIOR 2022-required syntheses: AMSTAR-2 confidence, Corrected
-# Covered Area (CCA) overlap, and a GRADE summary-of-findings table.
+# no statistical re-pooling of primary data. This template covers what
+# PRIOR 2022 asks an overview to report: the risk of bias / quality of each
+# review (Item 18a — here AMSTAR 2 confidence), the extent of primary-study
+# overlap (Item 17 — here the CCA), and certainty of evidence (Item 21 —
+# here a GRADE summary-of-findings table). PRIOR does not mandate these
+# particular tools; they are common choices.
 
 library(readxl)
 library(dplyr)
@@ -581,6 +616,11 @@ data %>%
   mutate(pct = round(100 * n / sum(n), 1))
 
 # ── Corrected Covered Area (CCA) — primary study overlap ──
+# Build the citation matrix from a long table with ONE ROW PER (review,
+# primary study) pair, e.g. columns review_id and primary_study_id:
+# overlap_long <- read_xlsx("AstraPub_vFINAL.xlsx", sheet = "Overlap")
+overlap_matrix <- as.matrix(table(overlap_long$review_id, overlap_long$primary_study_id))
+overlap_matrix[overlap_matrix > 1] <- 1   # a study counts once per review
 # CCA = (N - r) / (r * c - r) * 100
 # N = total citations (sum of 1s in the review x primary-study matrix)
 # r = number of UNIQUE PRIMARY STUDIES, c = number of included reviews.
@@ -591,7 +631,8 @@ r <- ncol(overlap_matrix)         # unique primary studies
 n_reviews <- nrow(overlap_matrix) # included reviews (named, not `c`, which would mask base R's c())
 N <- sum(overlap_matrix)
 cca <- (N - r) / (r * n_reviews - r) * 100
-cca  # slight <5%, moderate 5-10%, high 10-15%, very high >15%
+cca  # Pieper et al. 2014 thresholds: slight <5%, moderate 5-10%, high 10-15%, very high >15%
+# (CCA measures overlap, not heterogeneity.)
 
 # Per-primary-study citation frequency (identifies heavily shared studies)
 colSums(overlap_matrix) %>% sort(decreasing = TRUE)
@@ -663,7 +704,15 @@ def build_reporting_checklist(research_type: str, checklist: str) -> List[Dict]:
     is_completed_rct = research_type == "RCT_COMPLETED"
     if research_type == "RCT_COMPLETED":
         research_type = "RCT"   # trial-level statistical reporting, same as the RCT
-    if research_type == "SCOPING_REVIEW":
+    if research_type == "UMBRELLA_REVIEW":
+        # An overview of reviews re-reports the reviews' results; it runs no
+        # new inferential tests, so p-value / test-specification items do not
+        # apply (PRIOR 2022 Items 15a, 19a).
+        common = [
+            {"item": "Report the number of records screened, assessed and included, ideally with a flow diagram (PRIOR 2022 Item 15a)", "mandatory": True},
+            {"item": "State analysis software and version used", "mandatory": False},
+        ]
+    elif research_type == "SCOPING_REVIEW":
         # Scoping reviews map the breadth of evidence descriptively/thematically —
         # they never compute p-values, effect sizes, or run inferential statistical
         # tests, so those "common" items would misrepresent PRISMA-ScR requirements.
@@ -673,7 +722,7 @@ def build_reporting_checklist(research_type: str, checklist: str) -> List[Dict]:
         ]
     else:
         common = [
-            {"item": "Report exact p-values (not just p<0.05)", "mandatory": True},
+            {"item": "If p-values are reported, give exact values (not just p<0.05)", "mandatory": False},
             {"item": "Report effect sizes with 95% confidence intervals", "mandatory": True},
             {"item": "Specify all statistical tests used a priori", "mandatory": True},
             {"item": "Report number of participants at each analysis stage", "mandatory": True},
@@ -693,16 +742,19 @@ def build_reporting_checklist(research_type: str, checklist: str) -> List[Dict]:
             {"item": f"Report the {'actual' if is_completed_rct else 'planned'} participant flow diagram", "mandatory": True},
             {"item": "Report baseline characteristics (Table 1)", "mandatory": True},
             {"item": "Report primary and secondary outcomes", "mandatory": True},
-            {"item": "Report both ITT and per-protocol analyses", "mandatory": True},
+            {"item": "Define who is included in each analysis and in which group, e.g. all randomised participants (CONSORT 2025 Item 21b)", "mandatory": True},
             {"item": "Report adverse events", "mandatory": True},
             {"item": "Report ICC if reliability was assessed", "mandatory": False},
         ],
         "COHORT_STUDY": [
-            {"item": "Report unadjusted and adjusted estimates", "mandatory": True},
-            {"item": "Report all confounders included in adjusted model", "mandatory": True},
+            {"item": "Report unadjusted and confounder-adjusted estimates with their precision (STROBE 16a)", "mandatory": True},
+            {"item": "Make clear which confounders were adjusted for and why (STROBE 16a)", "mandatory": True},
+            {"item": "Summarise follow-up time — average and total (STROBE 14c)", "mandatory": True},
+            {"item": "Report numbers of outcome events or summary measures over time (STROBE 15)", "mandatory": True},
+            {"item": "Consider translating relative risk into absolute risk for a meaningful time period (STROBE 16c)", "mandatory": False},
             {"item": "Report Kaplan-Meier curves for time-to-event outcomes", "mandatory": False},
-            {"item": "Report proportional hazards assumption check", "mandatory": True},
-            {"item": "Report missing data handling method", "mandatory": True},
+            {"item": "Report the proportional hazards assumption check, if a Cox model was used", "mandatory": False},
+            {"item": "Report missing data handling and how loss to follow-up was addressed (STROBE 12c, 12d)", "mandatory": True},
         ],
         "SYSTEMATIC_REVIEW": [
             {"item": "Report PRISMA flow diagram counts", "mandatory": True},
@@ -716,9 +768,10 @@ def build_reporting_checklist(research_type: str, checklist: str) -> List[Dict]:
             {"item": "Report thematic categorisation", "mandatory": True},
         ],
         "UMBRELLA_REVIEW": [
-            {"item": "Report AMSTAR-2 quality scores for all included reviews", "mandatory": True},
-            {"item": "Report Corrected Covered Area (CCA) for overlap", "mandatory": True},
-            {"item": "Report GRADE evidence ratings if applicable", "mandatory": False},
+            {"item": "Report the risk of bias / quality assessment of each included review, e.g. AMSTAR 2 overall confidence ratings (PRIOR 2022 Item 18a)", "mandatory": True},
+            {"item": "Report the extent of primary-study overlap across reviews, e.g. citation matrix and CCA (PRIOR 2022 Item 17)", "mandatory": True},
+            {"item": "Report certainty of evidence for each outcome, collected or assessed anew, e.g. GRADE (PRIOR 2022 Item 21)", "mandatory": True},
+            {"item": "Report each review's summary estimate and its precision where meta-analyses were done (PRIOR 2022 Item 19a)", "mandatory": True},
         ]
     }
 

@@ -296,7 +296,7 @@ def markdown_from_full_checklist(items: list, checklist_name: str = None) -> str
 
 def flow_dict_from_numbers(flow: dict, is_rct: bool = False, is_cohort: bool = False, checklist_name: str = "PRISMA 2020", completed: bool = False) -> dict:
     """Builds the {type, standard, stages: [...]} shape flow_diagram_png_bytes
-    expects. The shared 4-stage identification/screening/eligibility/included
+    expects. The shared 3-phase identification/screening/included (PRISMA 2020)
     flow (same box structure) is used by SR, Meta-Analysis, Scoping Review,
     and Umbrella Review alike — only the reporting-standard label differs
     (PRISMA 2020 / PRISMA 2020 + MOOSE / PRISMA-ScR 2018 / PRIOR 2022), so the
@@ -399,20 +399,27 @@ def flow_dict_from_numbers(flow: dict, is_rct: bool = False, is_cohort: bool = F
     db_included  = num("included")
     other_incl   = num("otherMethodsIncluded", "included_other")
 
-    # Identification: split databases/registers only when registers were searched,
-    # and add a second "other methods" stream only when that arm was used
-    # (PRISMA 2020 / PRISMA-ScR 2018 second identification arm).
-    ident_boxes = ([
-        {"label": "Records identified from databases", "count": total_ident - registers},
-        {"label": "Records identified from registers", "count": registers},
-    ] if registers > 0 else [
-        {"label": "Records identified", "count": n("identified")},
-    ])
+    # Layout follows the PRISMA 2020 flow-diagram template (Page et al. 2021,
+    # Fig 1; box text as listed in Haddaway et al. 2022, PMC8958186, Table 1):
+    # phases Identification / Screening / Included — there is NO "Eligibility"
+    # phase in the 2020 template; retrieval and eligibility sit in Screening.
+    # Identification: databases (+ registers when searched), then the records
+    # removed before screening (duplicates; marked ineligible by automation
+    # tools; removed for other reasons — the last two only when > 0).
+    ident_boxes = [{"label": "Records identified from databases", "count": max(0, total_ident - registers)}]
+    if registers > 0:
+        ident_boxes.append({"label": "Records identified from registers", "count": registers})
     if other_ident > 0:
         ident_boxes.append({"label": "Records identified via other methods", "count": other_ident,
-                            "note": "Supplementary database / grey-literature / citation searching"})
+                            "note": "Websites / organisations / citation searching"})
     ident_boxes.append({"label": "Duplicate records removed",
                         "count": n("duplicatesRemoved", "duplicates_removed")})
+    automation = num("removedAutomation", "removed_automation")
+    removed_other = num("removedOther", "removed_other")
+    if automation > 0:
+        ident_boxes.append({"label": "Records marked as ineligible by automation tools", "count": automation})
+    if removed_other > 0:
+        ident_boxes.append({"label": "Records removed for other reasons", "count": removed_other})
 
     # Included: one box normally; when the other-methods arm fed in, show the
     # two arms merging into a total (the arithmetic the flow diagram must reconcile).
@@ -428,31 +435,34 @@ def flow_dict_from_numbers(flow: dict, is_rct: bool = False, is_cohort: bool = F
              "count": n("included")},
         ]
 
-    # Eligibility stage. PRISMA 2020 (and reviews adopting its flow) splits the
-    # retrieval step out: reports sought for retrieval -> reports not retrieved ->
-    # reports assessed for eligibility (= sought - not retrieved) -> excluded. The
-    # two extra boxes render ONLY when some reports could not be retrieved, so a
-    # review that obtained every full text (the common case) is byte-identical to
-    # before. RCT/Cohort never reach here (they return their participant flow above).
-    not_retrieved = num("reportsNotRetrieved", "reports_not_retrieved")
-    eligibility_boxes = []
-    if not_retrieved > 0:
-        sought = num("screened") - num("excludedAbstract", "excluded_title")
-        eligibility_boxes.append({"label": "Reports sought for retrieval", "count": sought})
-        eligibility_boxes.append({"label": "Reports not retrieved", "count": not_retrieved})
-    eligibility_boxes.append({"label": "Reports assessed for eligibility", "count": n("fullTextAssessed", "full_text")})
-    eligibility_boxes.append({"label": "Reports excluded", "count": n("excludedFullText", "excluded_fulltext")})
+    # Screening: records screened -> excluded; reports sought for retrieval ->
+    # not retrieved; reports assessed for eligibility -> excluded WITH REASONS.
+    # Sought and not-retrieved are always shown (as in the template), even at 0.
+    reasons = flow.get("exclusion_reasons") or flow.get("exclusionReasons") or []
+    if isinstance(reasons, str):
+        reasons = [reasons]
+    # The template box lists "Reason (n = ...)": keep each reason's label and
+    # count (the text before any ": study list") so it fits inside the box.
+    reasons = [str(r).split(":")[0].strip() for r in reasons if str(r).strip()]
+    reason_note = ("Reasons: " + "; ".join(reasons)) if reasons else "Reasons not recorded"
+    if len(reason_note) > 85:
+        reason_note = reason_note[:82].rstrip() + "..."
+    sought = num("screened") - num("excludedAbstract", "excluded_title")
+    screening_boxes = [
+        {"label": "Records screened", "count": n("screened")},
+        {"label": "Records excluded", "count": n("excludedAbstract", "excluded_title")},
+        {"label": "Reports sought for retrieval", "count": sought},
+        {"label": "Reports not retrieved", "count": num("reportsNotRetrieved", "reports_not_retrieved")},
+        {"label": "Reports assessed for eligibility", "count": n("fullTextAssessed", "full_text")},
+        {"label": "Reports excluded", "count": n("excludedFullText", "excluded_fulltext"), "note": reason_note},
+    ]
 
     return {
         "type": checklist_name,
         "standard": checklist_name,
         "stages": [
             {"label": "Identification", "boxes": ident_boxes},
-            {"label": "Screening", "boxes": [
-                {"label": "Records screened", "count": n("screened")},
-                {"label": "Records excluded", "count": n("excludedAbstract", "excluded_title")},
-            ]},
-            {"label": "Eligibility", "boxes": eligibility_boxes},
+            {"label": "Screening", "boxes": screening_boxes},
             {"label": "Included", "boxes": included_boxes},
         ],
     }

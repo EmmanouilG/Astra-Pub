@@ -6,6 +6,46 @@ import { saveStepData, markStepComplete, saveStepReview, getResearch, clearStale
 import { STEP_LABELS } from '../lib/stepDependencies'
 import { API_BASE } from '../lib/apiBase'
 
+// Map the reporting step's camelCase PRISMA flow onto the packager's flow keys.
+// ONE mapping for every place the packager loads the flow — previously three
+// hand-copied versions disagreed (two never copied the database/register split,
+// so the package recorded identified_databases: 0 next to identified: 355).
+// `keepPrev` keeps a non-zero previous value when the reporting value is
+// missing (cache-first loads); the API-failure fallback passes false.
+// Full-text exclusion reasons are recorded on the SCREENING step — the
+// source of truth. A reporting flow saved before reasons were carried over has
+// none, so fall back to the screening step's list.
+function withScreeningReasons(flow, research) {
+  const own = Array.isArray(flow?.exclusionReasons) ? flow.exclusionReasons.filter(x => typeof x === 'string' && x.trim()) : []
+  const fromScreening = Array.isArray(research?.data?.screening?.exclusionReasons)
+    ? research.data.screening.exclusionReasons.filter(x => typeof x === 'string' && x.trim()) : []
+  return { ...flow, exclusionReasons: own.length ? own : fromScreening }
+}
+
+function prismaFlowFromReporting(f, prev, keepPrev = true) {
+  const pick = (v, old) => (v !== undefined && v !== null && v !== '' ? v : (keepPrev ? old : 0))
+  const identified = pick(f.identified, prev.identified) || 0
+  const registers  = pick(f.identifiedRegisters, prev.identified_registers) || 0
+  return {
+    ...prev,
+    identified,
+    identified_registers:   registers,
+    identified_databases:   Math.max(0, identified - registers),
+    otherMethodsIdentified: pick(f.otherMethodsIdentified, prev.otherMethodsIdentified) || 0,
+    otherMethodsIncluded:   pick(f.otherMethodsIncluded, prev.otherMethodsIncluded) || 0,
+    duplicates_removed:     pick(f.duplicatesRemoved, prev.duplicates_removed) || 0,
+    removed_automation:     pick(f.removedAutomation, prev.removed_automation) || 0,
+    removed_other:          pick(f.removedOther, prev.removed_other) || 0,
+    screened:               pick(f.screened, prev.screened) || 0,
+    excluded_title:         pick(f.excludedAbstract, prev.excluded_title) || 0,
+    reports_not_retrieved:  pick(f.reportsNotRetrieved, prev.reports_not_retrieved) || 0,
+    full_text:              pick(f.fullTextAssessed, prev.full_text) || 0,
+    excluded_fulltext:      pick(f.excludedFullText, prev.excluded_fulltext) || 0,
+    exclusion_reasons:      Array.isArray(f.exclusionReasons) ? f.exclusionReasons : (prev.exclusion_reasons || []),
+    included:               pick(f.included, prev.included) || 0,
+  }
+}
+
 function EditableField({ label, value, onSave, hint, rows = 4, mono = false }) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft]     = useState(value || '')
@@ -57,7 +97,7 @@ export default function Packager() {
   const [sections, setSections]   = useState({})
   const [isRCT, setIsRCT] = useState(false)
   const [researchTypeKey, setResearchTypeKey] = useState('SYSTEMATIC_REVIEW')
-  const [flowNumbers, setFlowNumbers] = useState({ identified: 0, identified_databases: 0, identified_registers: 0, otherMethodsIdentified: 0, duplicates_removed: 0, screened: 0, excluded_title: 0, reports_not_retrieved: 0, full_text: 0, excluded_fulltext: 0, included: 0, otherMethodsIncluded: 0 })
+  const [flowNumbers, setFlowNumbers] = useState({ identified: 0, identified_databases: 0, identified_registers: 0, otherMethodsIdentified: 0, duplicates_removed: 0, removed_automation: 0, removed_other: 0, exclusion_reasons: [], screened: 0, excluded_title: 0, reports_not_retrieved: 0, full_text: 0, excluded_fulltext: 0, included: 0, otherMethodsIncluded: 0 })
   // RCT — planned/target participant flow, carried over from the reporting step
   const [rctFlowNumbers, setRctFlowNumbers] = useState({
     assessedEligibility: 0, excludedPreRandomisation: 0, randomised: 0,
@@ -149,23 +189,7 @@ export default function Packager() {
             } else if (r.researchTypeKey === 'COHORT_STUDY') {
               if (rep.cohortFlow) setCohortFlowNumbers(prev => ({ ...prev, ...rep.cohortFlow }))
             } else if (rep.flow) {
-              setFlowNumbers(prev => ({
-                ...prev,
-                identified:           rep.flow.identified        || prev.identified,
-                identified_registers: rep.flow.identifiedRegisters ?? prev.identified_registers,
-                identified_databases: rep.flow.identified !== undefined
-                  ? Math.max(0, rep.flow.identified - (rep.flow.identifiedRegisters || 0))
-                  : prev.identified_databases,
-                otherMethodsIdentified: rep.flow.otherMethodsIdentified ?? prev.otherMethodsIdentified,
-                otherMethodsIncluded:   rep.flow.otherMethodsIncluded ?? prev.otherMethodsIncluded,
-                duplicates_removed: rep.flow.duplicatesRemoved || prev.duplicates_removed,
-                screened:           rep.flow.screened          || prev.screened,
-                excluded_title:     rep.flow.excludedAbstract  || prev.excluded_title,
-                reports_not_retrieved: rep.flow.reportsNotRetrieved ?? prev.reports_not_retrieved,
-                full_text:          rep.flow.fullTextAssessed  || prev.full_text,
-                excluded_fulltext:  rep.flow.excludedFullText  || prev.excluded_fulltext,
-                included:           rep.flow.included          || prev.included,
-              }))
+              setFlowNumbers(prev => prismaFlowFromReporting(withScreeningReasons(rep.flow, r), prev, true))
             }
           }
           if (r.reviews?.[total]) setReviewResult(r.reviews[total])
@@ -240,19 +264,7 @@ export default function Packager() {
         } else if (rIsCohort) {
           if (rep.cohortFlow) setCohortFlowNumbers(prev => ({ ...prev, ...rep.cohortFlow }))
         } else if (rep.flow) {
-          setFlowNumbers(prev => ({
-            ...prev,
-            identified:         rep.flow.identified        || prev.identified,
-            otherMethodsIdentified: rep.flow.otherMethodsIdentified ?? prev.otherMethodsIdentified,
-            otherMethodsIncluded:   rep.flow.otherMethodsIncluded ?? prev.otherMethodsIncluded,
-            duplicates_removed: rep.flow.duplicatesRemoved || prev.duplicates_removed,
-            screened:           rep.flow.screened          || prev.screened,
-            excluded_title:     rep.flow.excludedAbstract  || prev.excluded_title,
-            reports_not_retrieved: rep.flow.reportsNotRetrieved ?? prev.reports_not_retrieved,
-            full_text:          rep.flow.fullTextAssessed  || prev.full_text,
-            excluded_fulltext:  rep.flow.excludedFullText  || prev.excluded_fulltext,
-            included:           rep.flow.included          || prev.included,
-          }))
+          setFlowNumbers(prev => prismaFlowFromReporting(withScreeningReasons(rep.flow, r), prev, true))
         }
       }
 
@@ -272,19 +284,7 @@ export default function Packager() {
         } else if (rIsCohort) {
           if (rep.cohortFlow) setCohortFlowNumbers(prev => ({ ...prev, ...rep.cohortFlow }))
         } else if (rep.flow) {
-          setFlowNumbers(prev => ({
-            ...prev,
-            identified:         rep.flow.identified        || 0,
-            otherMethodsIdentified: rep.flow.otherMethodsIdentified || 0,
-            otherMethodsIncluded:   rep.flow.otherMethodsIncluded || 0,
-            duplicates_removed: rep.flow.duplicatesRemoved || 0,
-            screened:           rep.flow.screened          || 0,
-            excluded_title:     rep.flow.excludedAbstract  || 0,
-            reports_not_retrieved: rep.flow.reportsNotRetrieved || 0,
-            full_text:          rep.flow.fullTextAssessed  || 0,
-            excluded_fulltext:  rep.flow.excludedFullText  || 0,
-            included:           rep.flow.included          || 0,
-          }))
+          setFlowNumbers(prev => prismaFlowFromReporting(withScreeningReasons(rep.flow, r), prev, false))
         }
       }
       setPackager({})
@@ -294,7 +294,15 @@ export default function Packager() {
 
   const recordEdit = (field, oldVal, newVal) => setUserEdits(prev => [...prev, { field, oldValue: String(oldVal || '').slice(0,100), newValue: String(newVal || '').slice(0,100), timestamp: new Date().toISOString() }])
   const updateSection = (key, value) => { recordEdit(`section.${key}`, sections[key]?.slice(0,80), value.slice(0,80)); setSections(prev => ({ ...prev, [key]: value })) }
-  const updateFlowNumber = (key, value) => { recordEdit(`flow.${key}`, flowNumbers[key], value); setFlowNumbers(prev => ({ ...prev, [key]: value })) }
+  const updateFlowNumber = (key, value) => {
+    recordEdit(`flow.${key}`, flowNumbers[key], value)
+    setFlowNumbers(prev => {
+      const next = { ...prev, [key]: value }
+      // keep the database count derived from total − registers, never stale
+      next.identified_databases = Math.max(0, (next.identified || 0) - (next.identified_registers || 0))
+      return next
+    })
+  }
   const updateRctFlowNumber = (key, value) => { recordEdit(`rctFlow.${key}`, rctFlowNumbers[key], value); setRctFlowNumbers(prev => ({ ...prev, [key]: value })) }
   const updateCohortFlowNumber = (key, value) => { recordEdit(`cohortFlow.${key}`, cohortFlowNumbers[key], value); setCohortFlowNumbers(prev => ({ ...prev, [key]: value })) }
   // Cover letter & target journal are authored in Step 12 (reporting) and only carried into Step 13 for
@@ -327,19 +335,32 @@ export default function Packager() {
   const allChecked  = Object.values(checks).every(Boolean)
 
   const flowConsistent = () => {
-    const afterDup = flowNumbers.identified - flowNumbers.duplicates_removed
-    const afterScreen = afterDup - flowNumbers.excluded_title   // reports sought for retrieval
+    // Same exact equalities as the reporting step (no ±1 tolerance — a record is
+    // either carried forward or excluded, never lost): screened = identified −
+    // records removed before screening; assessed = sought − not retrieved;
+    // included = assessed − excluded.
+    const removedBefore = (flowNumbers.duplicates_removed || 0) + (flowNumbers.removed_automation || 0) + (flowNumbers.removed_other || 0)
+    const afterDup = flowNumbers.identified - removedBefore
+    const afterScreen = flowNumbers.screened - flowNumbers.excluded_title   // reports sought for retrieval
     const assessable  = afterScreen - (flowNumbers.reports_not_retrieved || 0)  // minus reports not retrieved
-    return Math.abs(assessable - flowNumbers.full_text) <= 1 && Math.abs(flowNumbers.full_text - flowNumbers.excluded_fulltext - flowNumbers.included) <= 1
+    return flowNumbers.screened === afterDup && assessable === flowNumbers.full_text &&
+      flowNumbers.full_text - flowNumbers.excluded_fulltext === flowNumbers.included && flowNumbers.included >= 0
   }
 
   // RCT — planned/target participant-flow consistency (mirrors the reporting step's check)
   const rctFlowConsistent = () => {
     const afterExclusion = rctFlowNumbers.assessedEligibility - rctFlowNumbers.excludedPreRandomisation
     const allocatedTotal  = rctFlowNumbers.allocatedIntervention + rctFlowNumbers.allocatedComparator
-    return afterExclusion >= 0 && allocatedTotal === rctFlowNumbers.randomised &&
-      rctFlowNumbers.analysedIntervention <= rctFlowNumbers.allocatedIntervention - rctFlowNumbers.lostFollowUpIntervention &&
-      rctFlowNumbers.analysedComparator   <= rctFlowNumbers.allocatedComparator   - rctFlowNumbers.lostFollowUpComparator
+    // Same rules as the reporting step: randomised = assessed − excluded
+    // (always for a completed trial; for a protocol once a planned number
+    // assessed is given), and analysed ≤ allocated − lost − excluded after
+    // randomisation (CONSORT 2025 Item 22b).
+    const f = rctFlowNumbers
+    return afterExclusion >= 0 &&
+      (isRctCompleted || f.assessedEligibility > 0 ? f.randomised === afterExclusion : true) &&
+      allocatedTotal === f.randomised &&
+      f.analysedIntervention <= f.allocatedIntervention - f.lostFollowUpIntervention - (f.excludedPostRandomisationIntervention || 0) &&
+      f.analysedComparator   <= f.allocatedComparator   - f.lostFollowUpComparator   - (f.excludedPostRandomisationComparator || 0)
   }
 
   // Cohort Study — STROBE participant flow consistency (mirrors the reporting step's check)
@@ -619,24 +640,29 @@ VERDICT: NEEDS WORK`
           <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-5">
             <div><h2 className="text-sm font-medium text-white mb-1">{checklistShortLabel} Flow Diagram</h2><p className="text-gray-500 text-xs">Enter actual numbers from your screening process. Must be mathematically consistent.</p></div>
             <div className="space-y-3 border-b border-gray-800 pb-4">
-              <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Stage 1 — Identification</p>
-              <FlowNumber label="Records identified across databases" value={flowNumbers.identified} onChange={v => updateFlowNumber('identified', v)} />
+              <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Identification</p>
+              <FlowNumber label="Records identified (databases + registers)" value={flowNumbers.identified} onChange={v => updateFlowNumber('identified', v)} />
+              <FlowNumber label="— of which, identified from registers" value={flowNumbers.identified_registers || 0} onChange={v => updateFlowNumber('identified_registers', v)} hint={`Databases: ${Math.max(0, (flowNumbers.identified || 0) - (flowNumbers.identified_registers || 0))}`} />
               <FlowNumber label="Records identified via other methods" value={flowNumbers.otherMethodsIdentified} onChange={v => updateFlowNumber('otherMethodsIdentified', v)} hint="PRISMA 2020/ScR second identification arm (supplementary databases, grey literature, citation searching). Shown as a separate stream in the diagram when > 0." />
               <FlowNumber label="Duplicate records removed" value={flowNumbers.duplicates_removed} onChange={v => updateFlowNumber('duplicates_removed', v)} />
+              <FlowNumber label="Records marked as ineligible by automation tools" value={flowNumbers.removed_automation || 0} onChange={v => updateFlowNumber('removed_automation', v)} />
+              <FlowNumber label="Records removed for other reasons" value={flowNumbers.removed_other || 0} onChange={v => updateFlowNumber('removed_other', v)} />
             </div>
             <div className="space-y-3 border-b border-gray-800 pb-4">
-              <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Stage 2 — Screening</p>
-              <FlowNumber label="Records screened (title & abstract)" value={flowNumbers.screened} onChange={v => updateFlowNumber('screened', v)} hint={`Should equal ${flowNumbers.identified - flowNumbers.duplicates_removed}`} />
+              <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Screening</p>
+              <FlowNumber label="Records screened (title & abstract)" value={flowNumbers.screened} onChange={v => updateFlowNumber('screened', v)} hint={`Should equal ${flowNumbers.identified - (flowNumbers.duplicates_removed || 0) - (flowNumbers.removed_automation || 0) - (flowNumbers.removed_other || 0)}`} />
               <FlowNumber label="Records excluded (title & abstract)" value={flowNumbers.excluded_title} onChange={v => updateFlowNumber('excluded_title', v)} />
             </div>
             <div className="space-y-3 border-b border-gray-800 pb-4">
-              <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Stage 3 — Eligibility</p>
+              <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Screening — retrieval &amp; eligibility</p>
+              <p className="text-gray-400 text-xs">Reports sought for retrieval: <span className="text-white">{flowNumbers.screened - flowNumbers.excluded_title}</span></p>
               <FlowNumber label="Reports not retrieved (full text not obtained)" value={flowNumbers.reports_not_retrieved} onChange={v => updateFlowNumber('reports_not_retrieved', v)} hint="PRISMA 2020: reports sought for retrieval but full text not obtained. 0 if all were retrieved." />
-              <FlowNumber label="Full-text articles assessed" value={flowNumbers.full_text} onChange={v => updateFlowNumber('full_text', v)} hint={`Should equal ${flowNumbers.screened - flowNumbers.excluded_title - (flowNumbers.reports_not_retrieved || 0)}`} />
-              <FlowNumber label="Full-text articles excluded" value={flowNumbers.excluded_fulltext} onChange={v => updateFlowNumber('excluded_fulltext', v)} />
+              <FlowNumber label="Reports assessed for eligibility" value={flowNumbers.full_text} onChange={v => updateFlowNumber('full_text', v)} hint={`Should equal ${flowNumbers.screened - flowNumbers.excluded_title - (flowNumbers.reports_not_retrieved || 0)}`} />
+              <FlowNumber label="Reports excluded" value={flowNumbers.excluded_fulltext} onChange={v => updateFlowNumber('excluded_fulltext', v)} />
+              <p className="text-gray-400 text-xs">Reasons: {(flowNumbers.exclusion_reasons || []).length > 0 ? flowNumbers.exclusion_reasons.join('; ') : <span className="text-yellow-400">none recorded</span>}</p>
             </div>
             <div className="space-y-3">
-              <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Stage 4 — Included</p>
+              <p className="text-blue-400 text-xs font-medium uppercase tracking-wide">Included</p>
               <FlowNumber label={flowNumbers.otherMethodsIncluded > 0 ? "Studies included (databases/registers arm)" : "Studies included in review"} value={flowNumbers.included} onChange={v => updateFlowNumber('included', v)} hint={`Should equal ${flowNumbers.full_text - flowNumbers.excluded_fulltext}`} />
               <FlowNumber label="Studies included from other methods" value={flowNumbers.otherMethodsIncluded} onChange={v => updateFlowNumber('otherMethodsIncluded', v)} hint="Included via the other-methods arm (merges at inclusion)." />
               {flowNumbers.otherMethodsIncluded > 0 && (

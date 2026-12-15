@@ -287,7 +287,7 @@ def build_vfinal_schema(
         extraction_columns += [
             "Exposure Variable", "Comparison Group", "Follow-up Duration",
             "Outcome Measure", "Effect Estimate (OR/RR/HR)", "95% CI",
-            "Confounders Adjusted", "Risk of Bias (ROBINS-I)",
+            "Confounders Adjusted", "Risk of Bias (ROBINS-E)",
         ]
     elif research_type == "META_ANALYSIS":
         extraction_columns += [

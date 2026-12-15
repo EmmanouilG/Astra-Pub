@@ -48,7 +48,7 @@ export const SYSTEMATIC_REVIEW_STEPS = [
     page: '/registration',
     pageStatus: 'exists',
     reviewFocus:
-      'Prospective registration confirmed (PRISMA 2020 Item 2); valid registry number recorded or an academically justified reason for non-registration provided.',
+      'Registration reported per PRISMA 2020 Item 24a: register name and registration number recorded, or the review stated as not registered with the reason; where the protocol can be accessed (Item 24b).',
   },
   {
     number: 3,
@@ -66,7 +66,7 @@ export const SYSTEMATIC_REVIEW_STEPS = [
     page: '/literature',
     pageStatus: 'partial',
     reviewFocus:
-      'At least 2 databases searched (PRISMA 2020); each database, date, and result count recorded; deduplication method stated; total records after deduplication documented and mathematically consistent.',
+      'Every database, register and other source searched is specified with the date it was last searched (PRISMA 2020 Item 6), and its result count recorded; deduplication method stated; total records after deduplication documented and mathematically consistent.',
   },
   {
     number: 5,
@@ -84,7 +84,7 @@ export const SYSTEMATIC_REVIEW_STEPS = [
     page: '/screening',
     pageStatus: 'shared',
     reviewFocus:
-      'If dual screening: conflict resolution method described and inter-rater reliability reported. If single reviewer: limitation explicitly acknowledged for disclosure in manuscript (PRISMA 2020 Item 22).',
+      'If dual screening: conflict resolution method described and inter-rater reliability reported. If single reviewer: limitation explicitly acknowledged for disclosure in manuscript (PRISMA 2020 Items 8 and 23c).',
   },
   {
     number: 7,
@@ -180,7 +180,7 @@ export const META_ANALYSIS_STEPS = [
     page: '/search',
     pageStatus: 'partial',
     reviewFocus:
-      'Search strategy comprehensive enough to minimise publication bias; grey literature and unpublished studies considered; at least 3 databases; no language or date restrictions unless justified.',
+      'Search strategy comprehensive enough to minimise publication bias; grey literature and unpublished studies considered; multiple bibliographic databases and trial registers searched; no language or date restrictions unless justified.',
   },
   {
     number: 4,
@@ -349,7 +349,7 @@ export const SCOPING_REVIEW_STEPS = [
     page: '/extraction',
     pageStatus: 'exists',
     reviewFocus:
-      'Charting form captures key characteristics: author, year, country, study design, population, concept, context, key findings; NO quality appraisal conducted — this is correct per PRISMA-ScR methodology.',
+      'Charting form captures key characteristics: author, year, country, study design, population, concept, context, key findings; no critical appraisal conducted — acceptable for a scoping review, since PRISMA-ScR treats appraisal as optional (Items 12 and 16, reported only "if done").',
   },
   {
     number: 8,
@@ -418,7 +418,7 @@ export const UMBRELLA_REVIEW_STEPS = [
     page: '/search',
     pageStatus: 'partial',
     reviewFocus:
-      'Search strategy targets systematic reviews and meta-analyses specifically; filters applied to restrict to review-level evidence; at least 3 bibliographic databases searched.',
+      'Search strategy targets systematic reviews and meta-analyses specifically; filters applied to restrict to review-level evidence; multiple bibliographic databases searched, each specified with its search date (PRIOR 2022 Item 6).',
   },
   {
     number: 4,

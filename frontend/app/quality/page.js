@@ -31,11 +31,14 @@ const QUALITY_TOOLS = [
     // "critically high" (those are ROBINS-I grades). Override the shared
     // OVERALL_JUDGEMENTS fallback here so RoB 2 uses its own terminology
     // while ROBINS-I and other tools keep theirs.
-    // Domain options add "No information" (a valid RoB 2 response) so a domain
-    // that cannot be judged — e.g. from an abstract only — is marked honestly
-    // instead of over-rated or left blank. Scoped to RoB 2 via its own
-    // `judgements`; the shared JUDGEMENTS fallback (other tools) is untouched.
-    judgements:        ['Low risk', 'Some concerns', 'High risk', 'No information'],
+    // RoB 2 DOMAIN judgements are exactly Low risk / Some concerns / High risk
+    // (Cochrane Handbook ch. 8, §8.2.3, verified 2026-12-15). "No information"
+    // is an answer to a SIGNALLING QUESTION, which the RoB 2 algorithm then
+    // maps to one of the three judgements — it is not itself a domain
+    // judgement (unlike ROBINS-I, where it is). A domain that cannot be judged
+    // from an abstract is therefore rated "Some concerns" (or "High risk") with
+    // the lack of information explained in the notes.
+    judgements:        ['Low risk', 'Some concerns', 'High risk'],
     overallJudgements: ['Overall low risk', 'Some concerns', 'Overall high risk'],
   },
   {
@@ -55,18 +58,65 @@ const QUALITY_TOOLS = [
     overallJudgements: ['Low risk', 'Moderate risk', 'Serious risk', 'Critical risk'],
   },
   {
-    id:          'casp',
-    label:       'CASP',
-    fullLabel:   'Critical Appraisal Skills Programme',
-    forTypes:    'Qualitative studies, systematic reviews, cohort studies',
-    domains:     ['Research aim clarity', 'Methodology appropriateness', 'Design justification', 'Data collection', 'Researcher-participant relationship', 'Ethical considerations', 'Data analysis rigor', 'Clear findings', 'Value of research'],
+    // ROBINS-E (Higgins et al., Environ Int 2024;186:108602 — read from the PMC
+    // full text, 2026-12-15): non-randomised follow-up studies of EXPOSURE
+    // effects (e.g. cohort studies). Seven domains; domain and overall
+    // judgements Low / Some concerns / High / Very high risk of bias.
+    // "No information" is a signalling-question answer, not a judgement.
+    id:          'robins-e',
+    label:       'ROBINS-E',
+    fullLabel:   'Risk Of Bias In Non-randomised Studies - of Exposures',
+    forTypes:    'Non-randomised studies of exposure effects (e.g. cohort studies)',
+    domains:     ['Confounding', 'Measurement of the exposure', 'Selection of participants into the study (or analysis)', 'Post-exposure interventions', 'Missing data', 'Measurement of the outcome', 'Selection of the reported result'],
+    judgements:        ['Low risk of bias', 'Some concerns', 'High risk of bias', 'Very high risk of bias'],
+    overallJudgements: ['Low risk of bias', 'Some concerns', 'High risk of bias', 'Very high risk of bias'],
   },
   {
+    // CASP Qualitative Studies Checklist (casp-uk.net, 2024 PDF read
+    // 2026-12-15): 10 questions, each answered Yes / No / Can't tell. CASP
+    // gives no score; the overall line is the reviewer's summary, following
+    // CASP's own advice that many "Can't tell" answers mean the findings
+    // should be interpreted with caution.
+    id:          'casp',
+    label:       'CASP (qualitative)',
+    fullLabel:   'Critical Appraisal Skills Programme — Qualitative Studies Checklist',
+    forTypes:    'Qualitative studies',
+    domains:     ['1. Clear statement of aims', '2. Qualitative methodology appropriate', '3. Research design appropriate', '4. Recruitment strategy appropriate', '5. Data collected in a way that addressed the issue', '6. Researcher-participant relationship considered', '7. Ethical issues considered', '8. Data analysis sufficiently rigorous', '9. Clear statement of findings', '10. Value of the research'],
+    judgements:        ['Yes', 'No', "Can't tell"],
+    overallJudgements: ['Findings trustworthy', 'Interpret with caution', 'Findings not trustworthy'],
+    concern:           ['Findings not trustworthy'],
+  },
+  {
+    // CASP Cohort Study Checklist (casp-uk.net, 2024 PDF read 2026-12-15):
+    // questions 1-12 (5 and 6 have parts a/b), answered Yes / No / Can't tell.
+    id:          'casp-cohort',
+    label:       'CASP (cohort)',
+    fullLabel:   'Critical Appraisal Skills Programme — Cohort Study Checklist',
+    forTypes:    'Cohort studies',
+    domains:     ['1. Clearly focused issue', '2. Cohort recruited in an acceptable way', '3. Exposure accurately measured', '4. Outcome accurately measured', '5a. Important confounders identified', '5b. Confounders accounted for in design/analysis', '6a. Follow-up complete enough', '6b. Follow-up long enough', '7. Results of the study (bottom line, RR, ARR)', '8. Results precise', '9. Results believable', '10. Applicable to the local population', '11. Fit with other available evidence', '12. Implications for practice'],
+    judgements:        ['Yes', 'No', "Can't tell"],
+    overallJudgements: ['Findings trustworthy', 'Interpret with caution', 'Findings not trustworthy'],
+    concern:           ['Findings not trustworthy'],
+  },
+  {
+    // Newcastle-Ottawa Scale (OHRI scale PDF read 2026-12-15): star system.
+    // Cohort version — Selection: 4 items, max 1 star each (max 4); Comparability:
+    // max 2 stars; Outcome: 3 items, max 1 star each (max 3). The case-control
+    // version has Exposure (3 items) instead of Outcome. Total max 9 stars.
+    // NOS itself defines NO good/fair/poor cut-off, so no total is labelled
+    // "of concern" here; the researcher states any threshold used.
     id:          'newcastle-ottawa',
     label:       'Newcastle-Ottawa Scale',
     fullLabel:   'Newcastle-Ottawa Scale',
     forTypes:    'Observational studies (cohort and case-control)',
-    domains:     ['Selection of study groups', 'Comparability of groups', 'Ascertainment of exposure/outcome'],
+    domains:     ['Selection (max 4 stars)', 'Comparability (max 2 stars)', 'Outcome (cohort) / Exposure (case-control) (max 3 stars)'],
+    domainJudgements: {
+      'Selection (max 4 stars)': ['0 stars', '1 star', '2 stars', '3 stars', '4 stars'],
+      'Comparability (max 2 stars)': ['0 stars', '1 star', '2 stars'],
+      'Outcome (cohort) / Exposure (case-control) (max 3 stars)': ['0 stars', '1 star', '2 stars', '3 stars'],
+    },
+    overallJudgements: ['9/9 stars', '8/9 stars', '7/9 stars', '6/9 stars', '5/9 stars', '4/9 stars', '3/9 stars', '2/9 stars', '1/9 stars', '0/9 stars'],
+    concern:           [],
   },
   {
     id:          'mixed-methods',
@@ -90,7 +140,7 @@ const QUALITY_TOOLS = [
     // language at all, and its overall rating is a confidence grade (High/
     // Moderate/Low/Critically low), not a risk-of-bias judgement. Reusing
     // the RoB-style options here would be methodologically wrong for the
-    // tool PRIOR 2022 actually requires for umbrella reviews.
+    // tool most umbrella reviews use (PRIOR 2022 Item 11a asks for the method, not a named tool).
     judgements:        ['Yes', 'Partial Yes', 'No'],
     overallJudgements: ['High confidence', 'Moderate confidence', 'Low confidence', 'Critically low confidence'],
   },
@@ -151,7 +201,13 @@ function StudyRow({ study, allTools, defaultToolId, onUpdate, onRemove }) {
                 className="bg-gray-700 border border-gray-600 rounded-lg px-2 py-1 text-xs text-white focus:outline-none focus:border-blue-500"
               >
                 <option value="">Select</option>
-                {judgementOptions.map(j => <option key={j} value={j}>{j}</option>)}
+                {(tool?.domainJudgements?.[domain] || judgementOptions).map(j => <option key={j} value={j}>{j}</option>)}
+                {/* A value saved earlier that this tool does not allow (e.g. "No
+                    information" for a RoB 2 domain) stays visible and flagged,
+                    so it is re-judged rather than silently shown as blank. */}
+                {study.domains?.[domain] && !(tool?.domainJudgements?.[domain] || judgementOptions).includes(study.domains[domain]) && (
+                  <option value={study.domains[domain]} disabled>{study.domains[domain]} — not valid for {tool?.label}; choose again</option>
+                )}
               </select>
             </div>
           ))}
@@ -381,6 +437,9 @@ export default function QualityPage() {
     const j = s.overallJudgement?.toLowerCase() || ''
     const studyTool = QUALITY_TOOLS.find(t => t.id === (s.tool || selectedTool))
     if (studyTool?.id === 'amstar2') return j.includes('low')
+    // Tools with their own, non-risk scales list which overall values are of
+    // concern (CASP: "not trustworthy"; NOS: none — it defines no cut-off).
+    if (Array.isArray(studyTool?.concern)) return studyTool.concern.map(x => x.toLowerCase()).includes(j)
     // 'serious' covers ROBINS-I's Serious grade (no 'high'/'critical' substring);
     // no other tool uses "serious", so this is a safe additive check.
     return j.includes('high') || j.includes('critical') || j.includes('serious')
@@ -392,8 +451,23 @@ export default function QualityPage() {
   // before any appraisal has been done.
   const assessedCount = studies.filter(s => s.overallJudgement).length
 
-  const allChecked = Object.values(checks).every(Boolean)
-  const hasMinData = selectedTool && studies.length > 0 && summary && overallJudgement
+  // A cohort study's step is STROBE 2007 Item 9 — "describe any efforts to
+  // address potential sources of bias" in the researcher's OWN study. It is a
+  // narrative, not an appraisal of included studies: no tool, study rows or
+  // overall grade are required (ROBINS-E / Newcastle-Ottawa stay optional).
+  const isCohortPage = research?.researchTypeKey === 'COHORT_STUDY'
+  const COHORT_CHECK_ITEMS = [
+    { key: 'cohortSelection',   label: 'Selection bias addressed — cohort entry/eligibility, representativeness, and loss to follow-up (extent and handling)' },
+    { key: 'cohortInformation', label: 'Information bias addressed — exposure and outcome measurement, and whether any misclassification is differential or non-differential' },
+    { key: 'cohortConfounding', label: 'Confounding addressed — adequacy of confounder control and residual/unmeasured confounding acknowledged' },
+    { key: 'cohortDirection',   label: 'The likely direction and magnitude of each bias are discussed (STROBE 2007 Items 9 and 19)' },
+  ]
+  const allChecked = isCohortPage
+    ? COHORT_CHECK_ITEMS.every(i => checks[i.key])
+    : ['toolSelected', 'allStudiesAssessed', 'summaryWritten', 'highRiskAddressed', 'judgementRecorded'].every(k => checks[k])
+  const hasMinData = isCohortPage
+    ? !!(summary && summary.trim())
+    : selectedTool && studies.length > 0 && summary && overallJudgement
   const canReview  = allChecked && hasMinData
 
   const requestReview = async () => {
@@ -431,7 +505,7 @@ export default function QualityPage() {
     // studies. Reframe the per-study/tool note and the check criteria for
     // cohort only; every other type keeps the original wording verbatim.
     const toolNote = isCohortQ
-      ? `Note: this is the researcher's OWN single cohort study — assess the bias in THIS study (selection, information, confounding), not a body of included studies. Any appraisal tool (ROBINS-I / Newcastle-Ottawa) is only an optional way to structure that self-appraisal.`
+      ? `Note: this is the researcher's OWN single cohort study — assess the bias in THIS study (selection, information, confounding), not a body of included studies. Any appraisal tool (ROBINS-E — the tool for exposure effects — or Newcastle-Ottawa) is only an optional way to structure that self-appraisal.`
       : `Note: each study below may use its own tool (overriding the default) —
 verify EACH study's tool matches ITS OWN design, not just the default
 (e.g. an RCT must use RoB 2 even if the review's default tool is ROBINS-I).`
@@ -443,10 +517,10 @@ verify EACH study's tool matches ITS OWN design, not just the default
 3. CONFOUNDING: is the adequacy of confounder control assessed and residual / unmeasured confounding acknowledged, with quantitative approaches where used (e.g. E-values, negative-control outcomes or exposures)? The confounder CONTROL METHOD itself is the statistical-methods step (Item 12) — do not re-demand it here.
 4. For each bias, are the likely DIRECTION and MAGNITUDE discussed, not just named?
 5. Will these bias efforts be reported transparently in the manuscript's bias / limitations section per STROBE 2007 (Items 9 and 19)?
-Do NOT require a scoring tool, per-study grading, or that "all included studies" be assessed — STROBE Item 9 is a bias-mitigation narrative for a single primary study; a ROBINS-I / Newcastle-Ottawa appraisal is acceptable only as an optional supplement.`
+Do NOT require a scoring tool, per-study grading, or that "all included studies" be assessed — STROBE Item 9 is a bias-mitigation narrative for a single primary study; a ROBINS-E / Newcastle-Ottawa appraisal is acceptable only as an optional supplement.`
       : `Check per ${checklistNameQ}:
 1. Is the tool assigned to EACH individual study appropriate for THAT study's own design?
-   (RCTs → ROB-2, observational → ROBINS-I/Newcastle-Ottawa, qualitative → CASP, SRs → AMSTAR-2.
+   (RCTs → ROB-2, non-randomised studies of interventions → ROBINS-I, of exposures → ROBINS-E (or Newcastle-Ottawa), qualitative → CASP, SRs → AMSTAR-2.
    Flag any study whose assigned tool doesn't match its own design, even if it matches the default.)
 2. Have all ${studies.length} included studies been assessed?
 3. Is risk of bias assessed at both study level and outcome level where applicable?
@@ -539,10 +613,11 @@ VERDICT: NEEDS WORK`
 
         <div>
           <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Step {qualityStepNumberDisplay} of {totalSteps}</p>
-          <h1 className="text-2xl font-bold mb-1">Risk-of-Bias / Quality Assessment</h1>
+          <h1 className="text-2xl font-bold mb-1">{isCohortPage ? 'Bias Assessment (STROBE 2007 Item 9)' : 'Risk-of-Bias / Quality Assessment'}</h1>
           <p className="text-gray-400 text-sm">
-            Assess the risk of bias and methodological quality of your included studies.
-            The tool must match the study designs in your review.
+            {isCohortPage
+              ? 'Describe the efforts made to address potential sources of bias in YOUR cohort study — selection, information and confounding. A structured tool (ROBINS-E or Newcastle-Ottawa) is optional; the written summary is what STROBE asks for.'
+              : 'Assess the risk of bias and methodological quality of your included studies. The tool must match the study designs in your review.'}
           </p>
         </div>
 
@@ -563,8 +638,9 @@ VERDICT: NEEDS WORK`
           <div className="space-y-4">
             <div className="bg-gray-800 border border-gray-700 rounded-xl px-4 py-3">
               <p className="text-gray-400 text-xs leading-relaxed">
-                Select the tool that matches your included study designs.
-                Using the wrong tool is a common reason for rejection at Q1 journals.
+                {isCohortPage
+                  ? 'Optional for a cohort study: to structure your self-appraisal, pick ROBINS-E (exposure effects) or Newcastle-Ottawa and add your own study as one row. You can skip this and write the bias summary on the Summary tab.'
+                  : 'Select the tool that matches your included study designs. Using the wrong tool is a common reason for rejection at Q1 journals.'}
               </p>
             </div>
 
@@ -700,7 +776,7 @@ VERDICT: NEEDS WORK`
             <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
               <div>
                 <label className="block text-xs text-gray-400 mb-1">
-                  Overall quality judgement <span className="text-red-400">*</span>
+                  Overall quality judgement {isCohortPage ? <span className="text-gray-500">(optional for a cohort study)</span> : <span className="text-red-400">*</span>}
                 </label>
                 <div className="grid grid-cols-2 gap-2">
                   {(toolDetails?.overallJudgements || OVERALL_JUDGEMENTS).map(j => {
@@ -708,7 +784,8 @@ VERDICT: NEEDS WORK`
                     // "High confidence" is the good outcome, "Critically low" is the bad one.
                     const jl = j.toLowerCase()
                     const isGood = toolDetails?.id === 'amstar2' ? jl.includes('high') && !jl.includes('critical') : jl.includes('low') && !jl.includes('critical')
-                    const isBad  = toolDetails?.id === 'amstar2' ? jl.includes('low') : jl.includes('high') || jl.includes('critical') || jl.includes('serious')
+                    const isBad  = Array.isArray(toolDetails?.concern) ? toolDetails.concern.map(x => x.toLowerCase()).includes(jl)
+                      : toolDetails?.id === 'amstar2' ? jl.includes('low') : jl.includes('high') || jl.includes('critical') || jl.includes('serious')
                     return (
                     <button key={j} onClick={() => { setOverallJudgement(j); setReviewResult(null) }}
                       className={`px-3 py-2.5 rounded-xl border text-left text-sm transition ${
@@ -727,12 +804,14 @@ VERDICT: NEEDS WORK`
 
               <div>
                 <label className="block text-xs text-gray-400 mb-1">
-                  Quality assessment summary <span className="text-red-400">*</span>
+                  {isCohortPage ? 'Efforts to address potential sources of bias (STROBE 2007 Item 9)' : 'Quality assessment summary'} <span className="text-red-400">*</span>
                 </label>
                 <textarea value={summary}
                   onChange={e => { setSummary(e.target.value); setReviewResult(null) }}
                   rows={4}
-                  placeholder="Summarise the quality of the included studies. Describe the overall risk of bias and how it may affect your conclusions..."
+                  placeholder={isCohortPage
+                    ? 'Describe the efforts to address selection bias, information bias and confounding in your cohort, and the likely direction and size of any remaining bias...'
+                    : 'Summarise the quality of the included studies. Describe the overall risk of bias and how it may affect your conclusions...'}
                   className="w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 resize-none"
                 />
               </div>
@@ -772,7 +851,7 @@ VERDICT: NEEDS WORK`
               <p className="text-gray-500 text-xs">Confirm each item. You can optionally request review and complete when ready.</p>
             </div>
             <div className="space-y-3">
-              {[
+              {(isCohortPage ? COHORT_CHECK_ITEMS : [
                 { key: 'toolSelected',       label: `I confirm each study's assigned tool matches its design (e.g. RoB 2 for RCTs, ${toolDetails?.label || customTool} for the rest)` },
                 { key: 'allStudiesAssessed', label: `All ${studies.length} included studies have been assessed for risk of bias` },
                 { key: 'summaryWritten',     label: 'The quality assessment summary accurately reflects the individual study assessments' },
@@ -780,7 +859,7 @@ VERDICT: NEEDS WORK`
                     ? `I have described how the ${highRiskCount} high/critical risk studies will be handled in the synthesis`
                     : 'No high or critical risk studies were identified — confirmed' },
                 { key: 'judgementRecorded',  label: `The overall quality judgement (${overallJudgement}) is consistent with the individual assessments` },
-              ].map(item => (
+              ]).map(item => (
                 <div key={item.key} onClick={() => toggleCheck(item.key)}
                   className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition ${
                     checks[item.key] ? 'border-green-700 bg-green-950/40' : 'border-gray-700 bg-gray-800 hover:border-gray-500'
@@ -838,7 +917,9 @@ VERDICT: NEEDS WORK`
 
         {!canReview && (
           <p className="text-yellow-400 text-xs">
-            ⚠ Select a tool, assess at least one study, write a summary, choose an overall judgement, and confirm the checklist to continue.
+            {isCohortPage
+              ? '⚠ Describe the efforts to address bias (selection, information, confounding) and confirm the checklist to continue.'
+              : '⚠ Select a tool, assess at least one study, write a summary, choose an overall judgement, and confirm the checklist to continue.'}
           </p>
         )}
 
