@@ -185,6 +185,26 @@ def grouped_and_query(keywords, field_prefix=""):
     return f"({fmt(group1)}) AND ({fmt(group2)})"
 
 
+# Publication types worth keeping for the paper-type filter. Generic ones
+# ("Journal Article", "Article", funding notes) say nothing about the design and
+# are dropped: the audit stores ~1500 papers in the browser's limited storage.
+_DESIGN_TYPE_RE = re.compile(
+    r"(systematic|scoping|umbrella)[\s-]?review|^review([\s-]article)?$|meta-?\s?analysis"
+    r"|^randomi[sz]ed controlled trial", re.IGNORECASE)
+
+
+def _design_types(raw):
+    """The design-related publication types a database returned, as written there.
+    [] when it returned none; the type is never guessed here."""
+    if isinstance(raw, str):
+        raw = [raw]
+    out = []
+    for t in raw or []:
+        if isinstance(t, str) and _DESIGN_TYPE_RE.search(t.strip()) and t.strip() not in out:
+            out.append(t.strip())
+    return out
+
+
 def search_pubmed(keywords, max_results=10):
     """Search PubMed via NCBI E-utilities.
 
@@ -302,7 +322,8 @@ def search_pubmed(keywords, max_results=10):
             papers.append({
                 "title": title, "abstract": abstract[:500], "year": year,
                 "authors": authors, "journal": journal, "doi": doi,
-                "source": "PubMed"
+                "source": "PubMed",
+                "pub_types": _design_types([e.text for e in article.findall(".//PublicationTypeList/PublicationType")]),
             })
 
         print(f"  PubMed: Found {len(papers)} papers")
@@ -329,7 +350,7 @@ def search_semantic_scholar(keywords, max_results=5):
     try:
         resp = _throttled_get(_SEMANTIC_SCHOLAR_THROTTLE, url, params={
             "query": query, "limit": max_results,
-            "fields": "title,abstract,year,authors,venue,externalIds,tldr,openAccessPdf"
+            "fields": "title,abstract,year,authors,venue,externalIds,tldr,openAccessPdf,publicationTypes"
         }, headers=headers, timeout=10)
 
         if resp.status_code != 200:
@@ -365,6 +386,7 @@ def search_semantic_scholar(keywords, max_results=5):
                 "year": str(paper.get("year") or "N/A"),
                 "authors": authors, "journal": journal, "doi": doi,
                 "source": "Semantic Scholar",
+                "pub_types": _design_types(paper.get("publicationTypes")),
                 "tldr": tldr,
                 "open_access_pdf_url": open_access_pdf_url,
             })
@@ -429,7 +451,8 @@ def search_scopus(keywords, max_results=10):
                 "title": title, "abstract": abstract,
                 "year": year if year else "N/A",
                 "authors": authors, "journal": journal, "doi": doi,
-                "source": "Scopus"
+                "source": "Scopus",
+                "pub_types": _design_types(entry.get("subtypeDescription")),
             })
 
         print(f"  Scopus: Found {len(papers)} papers")
@@ -517,7 +540,8 @@ def search_cochrane(keywords, max_results=10):
             papers.append({
                 "title": title, "abstract": abstract, "year": year,
                 "authors": authors, "journal": "Cochrane Database of Systematic Reviews",
-                "doi": doi, "source": "Cochrane Library"
+                "doi": doi, "source": "Cochrane Library",
+                "pub_types": _design_types((item.get("pubTypeList") or {}).get("pubType")),
             })
 
         print(f"  Cochrane: Found {len(papers)} papers")
@@ -535,7 +559,7 @@ def search_openalex(keywords, max_results=10):
         resp = requests.get(url, params={
             "search": query,
             "per-page": max_results,
-            "select": "title,abstract_inverted_index,publication_year,doi,authorships,primary_location"
+            "select": "title,abstract_inverted_index,publication_year,doi,authorships,primary_location,type"
         }, headers={"User-Agent": "AstraPub/2.0 (mailto:research@astrapub.ai)"}, timeout=15)
         if resp.status_code != 200:
             print(f"  OpenAlex: HTTP {resp.status_code}")
@@ -567,7 +591,8 @@ def search_openalex(keywords, max_results=10):
             papers.append({
                 "title": title, "abstract": abstract, "year": year,
                 "authors": authors, "journal": journal, "doi": doi,
-                "source": "OpenAlex"
+                "source": "OpenAlex",
+                "pub_types": _design_types(work.get("type")),
             })
         print(f"  OpenAlex: Found {len(papers)} papers")
         return papers
@@ -621,7 +646,8 @@ def search_europe_pmc(keywords, max_results=10):
             papers.append({
                 "title": title, "abstract": abstract, "year": year,
                 "authors": authors, "journal": journal, "doi": doi,
-                "source": "Europe PMC"
+                "source": "Europe PMC",
+                "pub_types": _design_types((item.get("pubTypeList") or {}).get("pubType")),
             })
         print(f"  Europe PMC: Found {len(papers)} papers")
         return papers
@@ -850,6 +876,7 @@ def search_web_of_science(keywords, max_results=10):
                 "journal": src.get("sourceTitle") or "N/A",
                 "doi": (d.get("identifiers") or {}).get("doi") or "N/A",
                 "source": "Web of Science",
+                "pub_types": _design_types(d.get("types")),
             })
         print(f"  Web of Science: Found {len(papers)} papers")
         return papers
@@ -1275,6 +1302,11 @@ def dedupe_papers(all_papers):
             already = {canonical.get("source"), *canonical.get("also_found_in", [])}
             if src and src not in already:
                 canonical.setdefault("also_found_in", []).append(src)
+            # Keep what the other database said about the paper's type: the kept
+            # record may come from one that gives none (e.g. Crossref).
+            for t in p.get("pub_types") or []:
+                if t not in (canonical.get("pub_types") or []):
+                    canonical["pub_types"] = [*(canonical.get("pub_types") or []), t]
             if doi_key:
                 seen_doi.setdefault(doi_key, match_idx)
             continue

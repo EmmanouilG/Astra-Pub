@@ -3,6 +3,7 @@ import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { getResearch, saveStepData } from '../lib/researchStore'
 import { API_BASE } from '../lib/apiBase'
+import { PAPER_TYPES, getPaperTypes } from '../lib/paperType'
 
 // List of all databases.
 // `available: true`           -> backend can actually search it now (database_search.py)
@@ -163,6 +164,8 @@ export default function DatabaseSelector() {
   // Papers are collapsed by default; a database expands on click to show them.
   const [expandedDbs, setExpandedDbs]   = useState({})   // dbId -> expanded?
   const [openOffTopic, setOpenOffTopic] = useState({})   // dbId -> off-topic dropdown open?
+  // Display filter only: it never changes which papers are selected or saved.
+  const [typeFilter, setTypeFilter] = useState('all')    // 'all' | a PAPER_TYPES id
   // Real per-database availability from the backend (which API keys are set), so
   // a key-gated database shows "needs key" only when its key is genuinely absent.
   // null until fetched; dbAvail() falls back to the static flag meanwhile.
@@ -400,6 +403,17 @@ export default function DatabaseSelector() {
   const offTopicPapers = (list) => Array.isArray(list) ? list.filter(p => p.domain_relevant === false) : []
   const hasAnyPapers   = (dbId) => Array.isArray(papersByDb[dbId]) && papersByDb[dbId].length > 0
 
+  // Paper-type filter: what is displayed, not what is kept.
+  const matchesType  = (p) => typeFilter === 'all' || getPaperTypes(p).includes(typeFilter)
+  const typeLabel    = PAPER_TYPES.find(t => t.id === typeFilter)?.label
+  const typeCounts   = {}
+  let totalRelevant  = 0
+  ALL_DATABASES.filter(dbAvail).forEach(db => approvedPapers(papersByDb[db.id]).forEach(p => {
+    totalRelevant += 1
+    getPaperTypes(p).forEach(t => { typeCounts[t] = (typeCounts[t] || 0) + 1 })
+  }))
+  const hiddenSelected = selectedList.filter(p => !matchesType(p)).length
+
   // Expanding a database reveals its papers — fetching them first if needed
   // (databases that weren't part of the audit have no cached results).
   const toggleExpand = (dbId) => {
@@ -450,6 +464,8 @@ export default function DatabaseSelector() {
     const loaded      = Array.isArray(list)
     const relevant    = approvedPapers(list)
     const offTopic    = offTopicPapers(list)
+    const shown         = relevant.filter(matchesType)
+    const shownOffTopic = offTopic.filter(matchesType)
 
     return (
       <div key={db.id}>
@@ -481,9 +497,9 @@ export default function DatabaseSelector() {
                 </span>
               )}
               {isAvailable && loaded && (
-                <span className={`text-xs ${relevant.length > 0 ? 'text-green-400' : 'text-gray-500'}`}>
+                <span className={`text-xs ${shown.length > 0 ? 'text-green-400' : 'text-gray-500'}`}>
                   {relevant.length > 0
-                    ? `${relevant.length} paper${relevant.length !== 1 ? 's' : ''}`
+                    ? `${typeFilter === 'all' ? '' : `${shown.length} of `}${relevant.length} paper${relevant.length !== 1 ? 's' : ''}`
                     : (offTopic.length > 0 ? '0 relevant' : '0 papers')}
                 </span>
               )}
@@ -511,18 +527,21 @@ export default function DatabaseSelector() {
             {loaded && relevant.length === 0 && offTopic.length === 0 && (
               <p className="text-gray-600 text-xs py-1 italic">No papers found in {db.label} for these keywords.</p>
             )}
-            {loaded && relevant.map(PaperItem)}
+            {loaded && typeFilter !== 'all' && relevant.length > 0 && shown.length === 0 && (
+              <p className="text-gray-600 text-xs py-1 italic">No papers of type “{typeLabel}” in {db.label}.</p>
+            )}
+            {loaded && shown.map(PaperItem)}
 
             {/* Off-topic papers — collapsed dropdown at the bottom */}
-            {loaded && offTopic.length > 0 && (
+            {loaded && shownOffTopic.length > 0 && (
               <div className="pt-1">
                 <button
                   onClick={(e) => { e.stopPropagation(); setOpenOffTopic(prev => ({ ...prev, [db.id]: !prev[db.id] })) }}
                   className="text-gray-500 hover:text-gray-300 text-xs transition"
                 >
-                  {openOffTopic[db.id] ? '▾' : '▸'} {offTopic.length} off-topic paper{offTopic.length !== 1 ? 's' : ''} filtered out by Claude
+                  {openOffTopic[db.id] ? '▾' : '▸'} {shownOffTopic.length} off-topic paper{shownOffTopic.length !== 1 ? 's' : ''} filtered out by Claude
                 </button>
-                {openOffTopic[db.id] && <div className="mt-1 space-y-1.5">{offTopic.map(PaperItem)}</div>}
+                {openOffTopic[db.id] && <div className="mt-1 space-y-1.5">{shownOffTopic.map(PaperItem)}</div>}
               </div>
             )}
           </div>
@@ -572,6 +591,30 @@ export default function DatabaseSelector() {
           <div>
             <p className="text-sm text-gray-300 font-medium mb-0.5">Databases with papers</p>
             <p className="text-gray-500 text-xs">A tick means Claude found on-topic papers there. Click a database to view them. Untick any you want to exclude from the review.</p>
+          </div>
+
+          {/* Paper-type filter — display only */}
+          <div className="bg-gray-800/60 border border-gray-700 rounded-xl px-4 py-3 space-y-1.5">
+            <div className="flex items-center gap-3 flex-wrap">
+              <label htmlFor="paper-type-filter" className="text-sm text-gray-300">Paper type</label>
+              <select
+                id="paper-type-filter"
+                value={typeFilter}
+                onChange={(e) => setTypeFilter(e.target.value)}
+                className="flex-1 min-w-0 bg-gray-900 border border-gray-700 text-white text-sm rounded-lg px-3 py-2"
+              >
+                <option value="all">All papers ({totalRelevant})</option>
+                {PAPER_TYPES.map(t => (
+                  <option key={t.id} value={t.id}>{t.label} ({typeCounts[t.id] || 0})</option>
+                ))}
+              </select>
+            </div>
+            {typeFilter !== 'all' && (
+              <p className="text-gray-500 text-xs">
+                The type comes from the database, or from the title when the title states it. Papers where neither does are under “Other / type not given”, so this list may not be complete.
+                {hiddenSelected > 0 && ` ${hiddenSelected} paper${hiddenSelected !== 1 ? 's' : ''} you selected ${hiddenSelected !== 1 ? 'are' : 'is'} hidden by this filter but still selected.`}
+              </p>
+            )}
           </div>
 
           {primaryDatabases.length > 0 ? (
