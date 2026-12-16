@@ -430,6 +430,7 @@ export default function Audit() {
           stance:           verifiedPapers[i]?.stance,
           relevance_reason: verifiedPapers[i]?.relevance_reason,
           verified:         verifiedPapers[i]?.verified,
+          author_match:     verifiedPapers[i]?.author_match,
           doi:              verifiedPapers[i]?.doi,
         })),
       }
@@ -734,7 +735,7 @@ export default function Audit() {
           <div>
             <h2 className="text-sm font-medium text-gray-200">Evidence Gatekeeper — Zero-Hallucination Verification</h2>
             <p className="text-xs text-gray-500 mt-1">
-              Every citation is cross-checked against CrossRef (DOI, authors, journal) to confirm it is a real, published work.
+              Every citation is cross-checked against CrossRef and Europe PMC (DOI, title and first author) to confirm it is a real, published work.
             </p>
           </div>
 
@@ -787,9 +788,11 @@ export default function Audit() {
                   </div>
                 </div>
                 <p className="text-gray-500 text-xs mt-4 leading-relaxed">
-                  Verified papers were confirmed in CrossRef by DOI or title. Unverified papers could not be matched
+                  Verified papers were confirmed in CrossRef or Europe PMC by DOI or title, and by the first
+                  author&apos;s surname where both records give one. Unverified papers could not be matched
                   (often preprints, conference abstracts, or very recent records not yet indexed) and are flagged rather
                   than presented as confirmed.
+                  {pv?.author_mismatch > 0 && ` ${pv.author_mismatch} of them have a matching record with a different author: check these first.`}
                 </p>
                 {gkNotChecked > 0 && (
                   <p className="text-gray-500 text-xs mt-2 leading-relaxed">
@@ -824,7 +827,11 @@ export default function Audit() {
                           <span>{p.source || 'N/A'}</span>
                           <span>·</span>
                           <span>{p.year || 'N/A'}</span>
-                          {p.verified === false && <span className="text-yellow-500">· unverified</span>}
+                          {p.verified === false && (
+                            <span className="text-yellow-500">
+                              {p.author_match === false ? '· author mismatch, please check' : '· unverified'}
+                            </span>
+                          )}
                         </div>
                         {p.relevance_reason && (
                           <p className="text-xs text-gray-500 mt-1 italic">{p.relevance_reason}</p>

@@ -4,6 +4,7 @@ import os
 import re
 import threading
 import time
+import unicodedata
 import requests
 from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, List
@@ -137,6 +138,9 @@ def verify_paper_crossref(paper: Dict) -> Dict:
     # title search (or being marked unverified if that doesn't match well).
     doi = re.sub(r'^https?://(dx\.)?doi\.org/', '', doi) if doi else doi
 
+    # Set when a record agrees on the DOI or title but not on the author.
+    mismatch = None
+
     # Try DOI first
     if doi and doi.startswith("10."):
         try:
@@ -158,8 +162,13 @@ def verify_paper_crossref(paper: Dict) -> Dict:
                 # a different paper's. Fall through to title search instead.
                 similarity = _title_similarity(title.lower(), crossref_title.lower())
 
-                if similarity > 0.3:
+                surnames    = [a.get("family") or a.get("name") or "" for a in work.get("author", [])]
+                author_ok   = _authors_match(paper.get("authors"), surnames)
+                if similarity > 0.3 and author_ok is False:
+                    mismatch = mismatch or (f"DOI {doi}", surnames)
+                elif similarity > 0.3:
                     return {
+                        "author_match":  author_ok,
                         "verified":      True,
                         "method":        "DOI",
                         "doi":           doi,
@@ -192,20 +201,32 @@ def verify_paper_crossref(paper: Dict) -> Dict:
             if response is not None and response.status_code == 200:
                 items = response.json().get("message", {}).get("items", [])
                 orig_title = title.lower()
-                best_work, best_similarity = None, 0.0
+                best_work, best_similarity, best_author = None, 0.0, None
                 for work in items:
-                    candidate_title = _clean_text(work.get("title", ["N/A"])[0]).lower()
+                    candidate_title = _clean_text((work.get("title") or ["N/A"])[0]).lower()
                     s = _title_similarity(orig_title, candidate_title)
+                    if s <= 0.6:
+                        continue
+                    surnames  = [a.get("family") or a.get("name") or "" for a in work.get("author", [])]
+                    author_ok = _authors_match(paper.get("authors"), surnames)
+                    if author_ok is False:
+                        # Same title, other author: another paper, or a wrong
+                        # citation. Keep looking for a record that agrees.
+                        mismatch = mismatch or (f"title match, DOI {work.get('DOI', 'N/A')}", surnames)
+                        continue
                     if s > best_similarity:
-                        best_work, best_similarity = work, s
+                        best_work, best_similarity, best_author = work, s, author_ok
 
-                if best_work is not None and best_similarity > 0.6:
+                # A record without authors (a supplement, a peer-review report)
+                # cannot overrule a record that disagrees on the author.
+                if best_work is not None and not (mismatch and best_author is None):
                     work = best_work
                     similarity = best_similarity
                     crossref_title   = _clean_text(work.get("title", ["N/A"])[0])
                     crossref_journal = _clean_text(work.get("container-title", ["N/A"])[0])
 
                     return {
+                        "author_match": best_author,
                         "verified":   True,
                         "method":     "Title search",
                         "doi":        work.get("DOI", "N/A"),
@@ -223,7 +244,7 @@ def verify_paper_crossref(paper: Dict) -> Dict:
     # gate, so a fabricated citation still verifies in NEITHER. See the
     # EUROPE PMC FALLBACK note above.
     epmc = verify_paper_europepmc(paper)
-    if epmc is not None:
+    if epmc is not None and not (mismatch and epmc.get("author_match") is None):
         return epmc
 
     # Verification failed, but we already had authors/journal from the
@@ -233,15 +254,84 @@ def verify_paper_crossref(paper: Dict) -> Dict:
     # branch returns (citation_export.py does ", ".join(authors)).
     original_authors = paper.get("authors")
     return {
+        "author_match": False if mismatch else None,
         "verified": False,
-        "method":   "N/A",
+        "method":   "Author mismatch" if mismatch else "N/A",
         "doi":      doi or "N/A",
         "title":    title,
         "authors":  [original_authors] if original_authors not in (None, "N/A") else [],
         "journal":  paper.get("journal") or "N/A",
         "year":     paper.get("year", "N/A"),
-        "reason":   "Could not verify via CrossRef"
+        "reason":   (f"Author mismatch: a CrossRef record was found ({mismatch[0]}), but it lists "
+                     f"{', '.join(s for s in mismatch[1][:3] if s)}{' et al.' if len(mismatch[1]) > 3 else ''}. Please check."
+                     if mismatch else "Could not verify via CrossRef")
     }
+
+
+# ============================================================
+# AUTHOR CHECK
+# ============================================================
+# A similar title is not enough: a real title can be cited with an invented
+# author. The first author of the paper is therefore compared, by surname, with
+# the authors of the bibliographic record. Databases write names differently
+# ("Smith J", "J. Smith", "Smith, John", "Núñez" / "Nunez"), so names are
+# reduced to plain lower-case words and only surnames are compared.
+
+def _name_words(name) -> set:
+    plain = unicodedata.normalize("NFKD", str(name or ""))
+    plain = "".join(c for c in plain if not unicodedata.combining(c)).lower()
+    for a, b in (("ø", "o"), ("ł", "l"), ("ß", "ss"), ("æ", "ae"), ("đ", "d"), ("ı", "i")):
+        plain = plain.replace(a, b)
+    plain = re.sub(r"['’`ʼ]", "", plain)
+    return set(re.findall(r"[^\W\d_]+", plain))
+
+
+def _squash(name) -> str:
+    """The name as one word: "Al-Aama" -> "alaama"."""
+    return next(iter(_name_words(re.sub(r"[\s\-‐‑–.]", "", str(name or "")))), "")
+
+
+def _author_list(authors) -> List[str]:
+    """The authors of a paper as a list of names. Sources give either a list or
+    one string ("Yan M, Li Q et al."; "Smith, John; Doe, Ann")."""
+    if not authors or authors == "N/A":
+        return []
+    if isinstance(authors, str):
+        text = re.sub(r"\bet\s+al\b\.?", "", authors, flags=re.I)
+        authors = text.split(";") if ";" in text else re.split(r",|\band\b|&", text)
+    names = [str(a).strip() for a in authors]
+    return [n for n in names if n and n != "N/A"]
+
+
+def _authors_match(paper_authors, record_surnames: List[str]):
+    """True / False, or None when one side has no usable author to compare.
+
+    Matches when the paper's first author carries the surname of any author of
+    the record (databases sometimes order authors differently), or when the
+    record's first author is among the authors listed for the paper."""
+    names    = [w for w in (_name_words(n) for n in _author_list(paper_authors)) if any(len(x) > 1 for x in w)]
+    # "Al-Aama" is also written "Alaama", so each surname is kept in both forms.
+    surnames = [(w, {_squash(s)}) for s in record_surnames or [] if (w := _name_words(s))]
+    if not names or not surnames:
+        return None
+
+    def same(surname, name):
+        words, joined = surname
+        # Some records store the full name as the surname ("R. Malatesha Joshi").
+        long_words = {x for x in name if len(x) > 2}
+        return words <= name or joined <= name or bool(long_words) and long_words <= words
+
+    if any(same(s, names[0]) for s in surnames) or any(same(surnames[0], n) for n in names):
+        return True
+    # A first author who changed surname: most of the other authors still agree.
+    shared = sum(any(same(s, n) for s in surnames) for n in names)
+    return shared >= 2 and shared * 2 > len(names)
+
+
+def _epmc_surnames(rec: Dict) -> List[str]:
+    """Surnames from a Europe PMC authorString ("Driver VR, van der Berg A.")."""
+    names = [n.strip(" .") for n in (rec.get("authorString") or "").replace("et al", "").split(",")]
+    return [re.sub(r"\s+[A-Z][A-Z\-]{0,4}$", "", n) for n in names if n]
 
 
 def _title_similarity(title1: str, title2: str) -> float:
@@ -302,6 +392,8 @@ def verify_paper_europepmc(paper: Dict) -> Dict:
         for it in results or []:
             rt = _clean_text(it.get("title", "") or "")
             s = _title_similarity(title.lower(), rt.lower())
+            if _authors_match(paper.get("authors"), _epmc_surnames(it)) is False:
+                continue   # same title, other author
             if s > best_sim:
                 best_sim, best_rec = s, it
         return best_sim, best_rec
@@ -309,6 +401,9 @@ def verify_paper_europepmc(paper: Dict) -> Dict:
     def _record(best, gate, method_label):
         sim, rec = best
         if rec is None or sim <= gate:
+            return None
+        author_ok = _authors_match(paper.get("authors"), _epmc_surnames(rec))
+        if author_ok is False:
             return None
         pmid    = rec.get("pmid") or rec.get("id") or ""
         # Take the DOI only from the paper's OWN metadata, never from Europe
@@ -325,6 +420,7 @@ def verify_paper_europepmc(paper: Dict) -> Dict:
             authors = [oa] if oa not in (None, "N/A") else []
         pmid_note = f", PMID {pmid}" if pmid else ""
         return {
+            "author_match": author_ok,
             "verified": True,
             "method":   f"Europe PMC ({method_label}{pmid_note})",
             "doi":      rec_doi,
@@ -343,11 +439,14 @@ def verify_paper_europepmc(paper: Dict) -> Dict:
             if m:
                 return m
         # Title search (0.6 gate — identical to the CrossRef title path)
+        # The exact title comes first: a free-text search ranks long titles badly.
         if title and len(title) > 10:
-            m = _record(_best(_europepmc_get({"query": title[:200], "format": "json",
-                                              "pageSize": 10, "resultType": "lite"})), 0.6, "title match")
-            if m:
-                return m
+            phrase = re.sub(r"[^\w\s\-]", " ", title).strip()
+            for query in (f'TITLE:"{phrase}"', title[:200]):
+                m = _record(_best(_europepmc_get({"query": query, "format": "json",
+                                                  "pageSize": 10, "resultType": "lite"})), 0.6, "title match")
+                if m:
+                    return m
     except Exception:
         pass
     return None
@@ -427,10 +526,10 @@ Return ONLY valid JSON:
 }}
 """
         try:
-            # 200 -> 600: 200 could cut the JSON off mid-answer (several
+            # 1500: a short limit could cut the JSON off mid-answer (several
             # full titles in supporting_papers), which was then counted as
             # "Verification failed" / ungrounded.
-            raw = call_llm(prompt, max_tokens=600)
+            raw = call_llm(prompt, max_tokens=1500)
             json_match = re.search(r'\{.*\}', raw, re.DOTALL)
             if json_match:
                 result = json.loads(json_match.group())
@@ -633,6 +732,7 @@ def build_audit_trail(
             "not_checked":     not_checked,
             "verified":        verified_count,
             "unverified":      unverified_count,
+            "author_mismatch": sum(1 for p in verified_papers if p.get("author_match") is False),
             "verification_rate": f"{(verified_count/checked_count*100):.1f}%" if checked_count > 0 else "N/A",
             "papers":          verified_papers
         },
@@ -660,7 +760,8 @@ def _generate_quality_flags(
             flags.append({
                 "severity": "WARNING",
                 "flag":     "UNVERIFIED_PAPER",
-                "detail":   f"Could not verify: {p.get('title', 'N/A')[:80]}"
+                "detail":   (f"Author mismatch: {p.get('title', 'N/A')[:80]}" if p.get("author_match") is False
+                             else f"Could not verify: {p.get('title', 'N/A')[:80]}")
             })
 
     # Check for ungrounded innovation fields
@@ -947,7 +1048,10 @@ def run_evidence_gatekeeper(summary: Dict, audit: Dict) -> Dict:
 
     # Step 2: Verify innovation fields
     print(f"\n💡 Verifying {len(fields)} innovation field(s)...")
-    verified_fields = verify_innovation_fields(fields, papers, audit.get("_scored_sample"))
+    # The page drops _scored_sample to save browser storage, but keeps the cited
+    # papers with their original numbers, which is what the suggestions refer to.
+    verified_fields = verify_innovation_fields(
+        fields, papers, audit.get("_scored_sample") or audit.get("referenced_papers"))
     grounded_count  = sum(1 for f in verified_fields if f.get("grounded"))
     print(f"  ✅ Grounded: {grounded_count}/{len(verified_fields)} fields")
 
