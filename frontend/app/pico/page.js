@@ -5,6 +5,7 @@ import { getResearch, saveStepData, saveStepReview, markStepComplete, markDepend
 import { getStepsForType } from '../lib/stepRegistry'
 import { parseLabeledSections } from '../lib/parseLabeledSections'
 import { API_BASE } from '../lib/apiBase'
+import ReadingReport from '../components/ReadingReport'
 
 // QA fix (E1, 2026-10-15): facts about existing reviews (search dates,
 // databases, scope) must come from their PUBLISHED records, fetched by DOI
@@ -38,9 +39,27 @@ const verifiedReviewsBlock = (a, mode) => {
 // the audit records instead made the reviewer conflate two different #N
 // numberings — flagging real source papers as "unverified" and mis-identifying
 // others. Ground it in the SOURCE papers so the numbering matches.
-const verifiedSourcePapersBlock = (provenance, mode = 'review') => {
+//
+// onServer: the server puts the papers' full text in the place of the mark (see
+// zoteroRef), because whole papers do not fit in the browser's storage. Projects
+// saved before that have no paper ids and still use their saved excerpts.
+const SOURCE_TEXTS_MARK = '{{ZOTERO_SOURCE_TEXTS}}'
+const READ_RULE = `
+- Each paper has a READ line that says how much of it was available: "full text" is the whole paper; "selected passages", "first part only" and "full text (incomplete in Zotero)" are parts of it; "abstract only" and "title only" are just that. For anything less than the full text, a claim that the SOURCE TEXT does not cover is "not verifiable from what was read", not false.`
+const zoteroRef = (provenance) => {
+  const id = sessionStorage.getItem('active_research_id')
+  const z = id ? getResearch(id)?.data?.zotero : null
   const papers = Array.isArray(provenance) ? provenance : []
-  const records = papers.length
+  if (!papers.length || !papers.every(p => p.id) || !z?.source || z.collectionId == null || z.collectionId === '') return null
+  return {
+    source: z.source, api_key: z.source === 'web' ? (z.apiKey || '') : '', collection: String(z.collectionId),
+    papers: papers.map(p => ({ n: p.n, id: p.id, title: p.title })),
+  }
+}
+
+const verifiedSourcePapersBlock = (provenance, mode = 'review', onServer = false) => {
+  const papers = Array.isArray(provenance) ? provenance : []
+  const records = onServer ? SOURCE_TEXTS_MARK : papers.length
     ? papers.map(p => {
         const list = Array.isArray(p.authors) ? p.authors : []
         const au = list.slice(0, 3).join(', ') + (list.length > 3 ? ' et al.' : '')
@@ -61,23 +80,23 @@ const verifiedSourcePapersBlock = (provenance, mode = 'review') => {
   // BACKGROUND to ground this design's rationale, NOT a framework to copy. The
   // trial/cohort P/I/C/O is the researcher's own prospective design.
   if (mode === 'draft') {
-    return `\n\nRESEARCHER'S CURATED BACKGROUND PAPERS — the source text (abstract/excerpt) of the papers the researcher collected in their reference library:
+    return `\n\nRESEARCHER'S CURATED BACKGROUND PAPERS — the source text of the papers the researcher collected in their reference library:
 ${records}
 
 RULES — use these as BACKGROUND to ground your design, not as a framework to copy:
 - The P/I/C/O you draft is the researcher's OWN prospective study design informed by this background — do NOT simply copy the eligibility, intervention, comparator, or outcomes of these papers; design to address the gap or uncertainty they reveal.
 - State a fact about prior evidence (what earlier studies found, their effect sizes, dosing, populations, limitations) in the Value Statement or rationale ONLY if a paper's SOURCE TEXT above supports it, using its wording; attribute it to the paper. Do NOT invent prior-evidence facts or figures not present above.
-- A paper marked "(title only)" supports only what its title states; a paper marked "ABSTRACT TRUNCATED" has content beyond the cutoff that was unavailable.
+- A paper marked "(title only)" supports only what its title states; a paper marked "ABSTRACT TRUNCATED" has content beyond the cutoff that was unavailable.${onServer ? READ_RULE : ''}
 - Where these papers do not settle a design decision (e.g. a specific dose), say it is a design decision for the researcher to justify rather than asserting an unsupported value.`
   }
-  return `\n\nSOURCE PAPERS — the papers this PICO was induced from, each with the SOURCE TEXT (abstract/excerpt) it was drawn from. The framework's "#N" citations refer to THESE, by number, in this exact order:
+  return `\n\nSOURCE PAPERS — the papers this PICO was induced from, each with the SOURCE TEXT it was drawn from. The framework's "#N" citations refer to THESE, by number, in this exact order:
 ${records}
 
 RULES — verify the framework against the source papers above:
 - A paper the framework cites as "#N" IS VERIFIED when a [Paper #N] above matches it by that number. Do NOT flag such a paper as "unverified" and do NOT map the framework's #N to any other list.
 - CLAIM CHECK (most important): for every factual claim the framework attributes to a paper — comparator, intervention agent/dose/route/duration, population, outcome measure — check it against that paper's SOURCE TEXT. If the SOURCE TEXT states something DIFFERENT (e.g. the framework says the comparator is "vitamin B6" but the source text says the control group received "placebo"), flag it as a FACTUAL ERROR, name the paper, and quote the contradicting phrase from the SOURCE TEXT. Do not pass a claim as correct unless the source text supports it.
 - A paper marked "(title only)" can only support what its title states — flag any claim attributed to it that goes beyond the title.
-- A paper marked "ABSTRACT TRUNCATED" had text beyond the shown cutoff that was unavailable: treat any claim about it that the shown SOURCE TEXT does not cover as "not fully verifiable (abstract truncated)" — neither confirmed nor denied — and recommend checking that paper's full text.
+- A paper marked "ABSTRACT TRUNCATED" had text beyond the shown cutoff that was unavailable: treat any claim about it that the shown SOURCE TEXT does not cover as "not fully verifiable (abstract truncated)" — neither confirmed nor denied — and recommend checking that paper's full text.${onServer ? READ_RULE : ''}
 - Do NOT invent or assume facts about these papers beyond the SOURCE TEXT/title given here.
 Still end with exactly one VERDICT line as instructed above.`
 }
@@ -136,6 +155,10 @@ export default function PicoPage() {
   const [zBusy, setZBusy]             = useState(false)
   const [zErr, setZErr]               = useState('')
   const [zProvenance, setZProvenance] = useState([])
+  const [zSkipped, setZSkipped]       = useState(0)      // papers above the size limit
+  // Set when Zotero failed to give some full texts: the researcher decides
+  // whether to draft from what was read. {papers, skipped, proceed}
+  const [zConfirm, setZConfirm]       = useState(null)
 
   const router = useRouter()
   const hasRun = useRef(false)
@@ -159,6 +182,7 @@ export default function PicoPage() {
       // source papers (not the audit records) after a reload.
       if (d.source === 'zotero' && Array.isArray(d.provenance) && d.provenance.length) {
         setZProvenance(d.provenance)
+        setZSkipped(d.papersSkipped || 0)
         setDraftSource('zotero')
       }
       return
@@ -305,19 +329,21 @@ Be specific and operationalizable. Each element should be clear enough that a re
       // source (grounding, not induction — the type-specific design above stays
       // the researcher's own), otherwise in the audit's verified existing-review
       // records. One grounding source so the "#N" numbering stays consistent.
+      const zRef = zoteroRef(zProv)
       const groundingBlock = (zProv && zProv.length > 0)
-        ? verifiedSourcePapersBlock(zProv, 'draft')
+        ? verifiedSourcePapersBlock(zProv, 'draft', !!zRef)
         : verifiedReviewsBlock(a, 'draft')
-      const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: prompt + groundingBlock }) })
+      const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: prompt + groundingBlock, zotero: zRef }) })
       const data = await res.json()
-      parsePICOResponse(data.feedback)
+      if (data.verdict === 'ERROR') setPicoError(data.feedback)
+      else parsePICOResponse(data.feedback, zProv)
     } catch {
       setPicoError('Could not auto-draft PICO. Please fill in the fields manually.')
     }
     setPicoLoading(false)
   }
 
-  const parsePICOResponse = (text) => {
+  const parsePICOResponse = (text, prov = zProvenance) => {
     if (!text) return
     const r = parseLabeledSections(text, ['P', 'I', 'C', 'O', 'QUESTION', 'VALUE'])
     const parsed = { P: r.P, I: r.I, C: r.C, O: r.O, question: r.QUESTION, valueStatement: r.VALUE }
@@ -328,16 +354,18 @@ Be specific and operationalizable. Each element should be clear enough that a re
       // Persist the draft immediately — without this, a reload/crash between
       // drafting and clicking Review/Complete silently loses the AI's work,
       // since persistPico() otherwise only fires from those two actions.
-      persistPico(parsed)
+      persistPico(parsed, prov)
     }
   }
 
-  const persistPico = (extra = {}) => {
+  // prov and skipped are passed by callers that set them in the same tick, where
+  // the state still holds the previous value.
+  const persistPico = (extra = {}, prov = zProvenance, skipped = zSkipped) => {
     const id = sessionStorage.getItem('active_research_id')
     if (!id) return
     // Persist the Zotero provenance with the PICO so the review step can ground
     // in the source papers even after a reload.
-    const zoteroExtra = zProvenance.length ? { source: 'zotero', provenance: zProvenance } : {}
+    const zoteroExtra = prov.length ? { source: 'zotero', provenance: prov, papersSkipped: skipped } : {}
     saveStepData(id, 'pico', { ...pico, ...zoteroExtra, ...extra })
     markDependentsStale(id, 'pico')
     const screening = sessionStorage.getItem('screening')
@@ -512,10 +540,11 @@ VERDICT: NEEDS WORK`
       // papers, not the audit's existing-review records — ground the review in
       // those so the numbering matches and real source papers aren't flagged
       // "unverified".
+      const zRef = zoteroRef(zProvenance)
       const groundingBlock = zProvenance.length > 0
-        ? verifiedSourcePapersBlock(zProvenance)
+        ? verifiedSourcePapersBlock(zProvenance, 'review', !!zRef)
         : verifiedReviewsBlock(a, 'review')
-      const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: prompt + groundingBlock }) })
+      const res  = await fetch(`${API_BASE}/review/step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: prompt + groundingBlock, zotero: zRef }) })
       const data = await res.json()
       const result = { stepNumber: 1, stepLabel: `Define ${frameworkLabel}`, verdict: data.verdict, feedback: data.feedback, timestamp: Date.now() }
       setPicoReview(result)
@@ -603,27 +632,33 @@ VERDICT: NEEDS WORK`
     setZBusy(false)
   }
 
-  const induceFromZotero = async () => {
+  const induceFromZotero = async (acceptPartial = false) => {
     if (zSel == null) return
-    setZBusy(true); setZErr('')
+    setZBusy(true); setZErr(''); setZConfirm(null)
     try {
       const url  = zMode === 'web' ? `${API_BASE}/zotero/web/induce_pico` : `${API_BASE}/zotero/induce_pico`
       const body = zMode === 'web'
-        ? { api_key: zKey, collection_key: zSel, research_type: researchTypeKey }
-        : { collection_id: zSel, research_type: researchTypeKey }
+        ? { api_key: zKey, collection_key: zSel, research_type: researchTypeKey, accept_partial: acceptPartial }
+        : { collection_id: zSel, research_type: researchTypeKey, accept_partial: acceptPartial }
       const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       if (!res.ok) { let d = `HTTP ${res.status}`; try { const b = await res.json(); if (b?.detail) d = b.detail } catch {}; setZErr(`Could not induce a ${frameworkLabel}: ${d}.`); setZBusy(false); return }
       const data = await res.json()
       if (data.error) { setZErr(data.error); setZBusy(false); return }
+      const skipped = data.reading?.skipped || 0
+      if (data.needs_confirmation) {
+        setZConfirm({ papers: data.provenance || [], skipped, proceed: () => induceFromZotero(true) })
+        setZBusy(false); return
+      }
       const p = data.pico || {}
       const induced = { P: p.P || '', I: p.I || '', C: p.C || '', O: p.O || '', question: p.question || '', valueStatement: p.value || '' }
       setPico(induced)
       setZProvenance(data.provenance || [])
+      setZSkipped(skipped)
       const col = zColls.find(c => c.id === zSel)
       saveZoteroConn({ collectionId: zSel, collectionName: col?.name || '' })
       setPicoReview(null)
       setReinduce(false)   // re-induction done — return to the result/edit view
-      persistPico(induced)
+      persistPico(induced, data.provenance || [], skipped)
     } catch { setZErr(`Could not reach the Astra-Pub API while inducing the ${frameworkLabel}.`) }
     setZBusy(false)
   }
@@ -631,12 +666,12 @@ VERDICT: NEEDS WORK`
   // Primary-study types (RCT, cohort): read the researcher's chosen Zotero
   // collection and GROUND a type-specific draft in it — we do NOT induce the
   // design from the papers (that is a review operation). We fetch the papers'
-  // provenance (no LLM), then run the type-specific drafter with those papers as
+  // provenance (no LLM), then run the type-specific drafter with their full text as
   // background. The provenance is passed to draftPICO explicitly (state update is
   // async) and also set so the Step-1 review grounds in the same papers.
   const groundFromZotero = async () => {
     if (zSel == null) return
-    setZBusy(true); setZErr('')
+    setZBusy(true); setZErr(''); setZConfirm(null)
     try {
       const url  = zMode === 'web' ? `${API_BASE}/zotero/web/papers` : `${API_BASE}/zotero/papers`
       const body = zMode === 'web' ? { api_key: zKey, collection_key: zSel } : { collection_id: zSel }
@@ -645,12 +680,19 @@ VERDICT: NEEDS WORK`
       const data = await res.json()
       const prov = data.provenance || []
       if (!prov.length) { setZErr('No usable papers found in that collection (need at least a title).'); setZBusy(false); return }
-      setZProvenance(prov)
-      const col = zColls.find(c => c.id === zSel)
-      saveZoteroConn({ collectionId: zSel, collectionName: col?.name || '' })
-      setPicoReview(null)
-      setReinduce(false)
-      await draftPICO(researchTypeKey, prov)
+      const skipped = data.reading?.skipped || 0
+      const draft = async () => {
+        setZConfirm(null)
+        setZProvenance(prov)
+        setZSkipped(skipped)
+        const col = zColls.find(c => c.id === zSel)
+        saveZoteroConn({ collectionId: zSel, collectionName: col?.name || '' })
+        setPicoReview(null)
+        setReinduce(false)
+        await draftPICO(researchTypeKey, prov)
+      }
+      if (data.reading?.failed) { setZConfirm({ papers: prov, skipped, proceed: draft }); setZBusy(false); return }
+      await draft()
     } catch { setZErr('Could not reach the Astra-Pub API while reading your papers.') }
     setZBusy(false)
   }
@@ -759,7 +801,7 @@ VERDICT: NEEDS WORK`
           <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
             <div className="flex items-center justify-between">
               <p className="text-white font-semibold text-sm">Draft {researchTypeKey === 'SCOPING_REVIEW' ? 'PCC' : 'PICO'} from your Zotero papers</p>
-              <button onClick={() => { setDraftSource(null); setZMode(null); setZConnected(false); setZErr(''); setZSel(null); setReinduce(false) }} className="text-gray-500 hover:text-white text-xs transition">← change source</button>
+              <button onClick={() => { setDraftSource(null); setZMode(null); setZConnected(false); setZErr(''); setZConfirm(null); setZSel(null); setReinduce(false) }} className="text-gray-500 hover:text-white text-xs transition">← change source</button>
             </div>
             {zErr && <div className="bg-red-950 border border-red-800 rounded-xl px-3 py-2 text-red-400 text-xs">{zErr}</div>}
 
@@ -776,7 +818,18 @@ VERDICT: NEEDS WORK`
             ) : zBusy ? (
               <div className="flex items-center gap-3 py-2">
                 <div className="w-4 h-4 border-2 border-blue-400 border-t-transparent rounded-full animate-spin" />
-                <p className="text-blue-400 text-sm">{isReviewType ? `Reading your Zotero papers and inducing the ${frameworkLabel}…` : 'Reading your Zotero papers and drafting from them…'}</p>
+                <p className="text-blue-400 text-sm">{isReviewType ? `Reading the full text of your Zotero papers and inducing the ${frameworkLabel}…` : 'Reading the full text of your Zotero papers and drafting from them…'} This can take a few minutes for a large collection.</p>
+              </div>
+            ) : zConfirm ? (
+              <div className="space-y-3">
+                <p className="text-yellow-200 text-xs">Zotero did not give the full text of some papers. Try again, or continue with what was read.</p>
+                <ReadingReport papers={zConfirm.papers} skipped={zConfirm.skipped} />
+                <div className="flex gap-3">
+                  <button onClick={() => isReviewType ? induceFromZotero() : groundFromZotero()}
+                    className="flex-1 bg-blue-600 hover:bg-blue-500 text-white rounded-xl py-3 text-sm font-medium transition">Try again</button>
+                  <button onClick={zConfirm.proceed}
+                    className="flex-1 border border-gray-700 hover:border-yellow-500 text-white rounded-xl py-3 text-sm font-medium transition">Continue with what was read</button>
+                </div>
               </div>
             ) : (zMode === 'web' && !zConnected) ? (
               <div className="space-y-3">
@@ -808,7 +861,7 @@ VERDICT: NEEDS WORK`
                   ))}
                 </div>
                 {zColls.length > 0 && (
-                  <button onClick={isReviewType ? induceFromZotero : groundFromZotero} disabled={zSel == null}
+                  <button onClick={() => isReviewType ? induceFromZotero() : groundFromZotero()} disabled={zSel == null}
                     className="w-full bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white rounded-xl py-3 text-sm font-medium transition">
                     {isReviewType ? `Induce ${frameworkLabel} from these papers →` : 'Draft grounded in these papers →'}
                   </button>
@@ -849,6 +902,7 @@ VERDICT: NEEDS WORK`
                     className="shrink-0 text-xs text-blue-300 hover:text-white underline whitespace-nowrap transition">{isReviewType ? '↺ Re-induce from Zotero' : '↺ Re-draft from Zotero'}</button>
                 </div>
               )}
+              {draftSource === 'zotero' && <ReadingReport papers={zProvenance} skipped={zSkipped} />}
               <EditableField label="P — Population" value={pico.P}
                 onChange={v => { setPico(prev => ({ ...prev, P: v })); setPicoReview(null) }}
                 hint={researchTypeKey === 'UMBRELLA_REVIEW'

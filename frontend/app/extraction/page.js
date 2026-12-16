@@ -79,7 +79,7 @@ const DEFAULT_UMBRELLA_FIELDS = [
   "Authors' key conclusions",
 ]
 
-const ACCESS_OPTIONS = ['', 'Open access', 'Via library', 'Requested', 'Unavailable']
+const ACCESS_OPTIONS = ['', 'Obtained', 'Open access', 'Via library', 'Requested', 'Unavailable']
 
 // ── Editable list (used for extraction field columns + limitations) ──
 function EditableList({ label, items, onSave, addLabel, hint }) {
@@ -166,10 +166,6 @@ export default function ExtractionPage() {
   // the researcher then edits/approves. Needs the Zotero source PICO connected.
   const [drafting, setDrafting]   = useState(false)
   const [draftErr, setDraftErr]   = useState('')
-  // Extraction is where the full-text RAG win is real, so before drafting we wait
-  // (bounded) for the library index to finish — with a timeout fallback so it can
-  // never hang: on timeout/unreachable we draft from abstracts anyway.
-  const [indexWait, setIndexWait] = useState(false)
 
   // Extraction integrity (belongs to extraction step)
   const [limitations, setLimitations]             = useState([])
@@ -269,37 +265,11 @@ const [totalSteps, setTotalSteps]     = useState(13)
   }
 
   // Draft every row from the included papers' own text (abstract/full text).
-  // Grounded: each cell is what the source states, or "Not reported… requires
-  // full text" — never invented. The researcher edits/approves afterwards.
+  // Grounded: each cell is what the source states, or a "not reported" note that
+  // says what was read — never invented. The researcher edits/approves afterwards.
   const newId = () => (typeof crypto !== 'undefined' && crypto.randomUUID)
     ? crypto.randomUUID()
     : `${Date.now()}-${Math.random().toString(36).slice(2)}`
-
-  // Wait (bounded) for the full-library RAG index so extraction reads full text,
-  // not just abstracts. Polls /rag/status up to ~60s; returns early once ready.
-  // On timeout, bad key, or an unreachable API it just returns — draftWithAI then
-  // proceeds and the backend falls back to the abstract/prefix, so it never hangs.
-  const waitForIndex = async (z) => {
-    if (z.source !== 'web' || !z.apiKey || !z.collectionId) return
-    const pid = z.ragIndex?.project_id || ''
-    setIndexWait(true)
-    try {
-      for (let i = 0; i < 20; i++) {
-        try {
-          const r = await fetch(`${API_BASE}/rag/status`, {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(pid ? { project_id: pid }
-                                     : { api_key: z.apiKey, collection_key: z.collectionId }),
-          })
-          if (r.ok) { if ((await r.json()).ready) return }
-          else if (r.status === 401) return   // bad key — let autofill surface it
-        } catch { return }                     // API unreachable — proceed to fallback
-        await new Promise(res => setTimeout(res, 3000))
-      }
-    } finally {
-      setIndexWait(false)
-    }
-  }
 
   const draftWithAI = async () => {
     setDraftErr('')
@@ -312,7 +282,6 @@ const [totalSteps, setTotalSteps]     = useState(13)
       if (!window.confirm('Replace the current rows with AI-drafted rows from your Zotero collection? Your entries will be overwritten.')) return
     }
     setDrafting(true)
-    await waitForIndex(z)   // let full-text indexing finish (bounded) before drafting
     try {
       const body = z.source === 'web'
         ? { source: 'web', api_key: z.apiKey, collection_key: z.collectionId, fields, research_type: research?.researchTypeKey || '' }
@@ -331,13 +300,14 @@ const [totalSteps, setTotalSteps]     = useState(13)
         citation: s.citation || '',
         // Default the access status from the draft source so the Step-8 review
         // isn't guaranteed to flag "access not tracked": a paper whose full text
-        // was available is marked "Open access", otherwise "Requested" (never
-        // "Obtained" — a false claim). It's a draft; the researcher can correct
+        // was read is marked "Obtained" (it is in the researcher's library; whether
+        // it is open access is not known), otherwise "Requested". It's a draft; the researcher can correct
         // it to "Via library" etc.
-        access_status: (s.source || '').startsWith('full text') ? 'Open access' : 'Requested',
+        access_status: (s.source || '').startsWith('full text') ? 'Obtained' : 'Requested',
         values: s.values || {},
         doi: s.doi || '',
-        source: s.source || '',   // "full text" | "abstract" | "title only"
+        source: s.source || '',   // what was read: "full text" | "abstract only" | "title only" | ...
+        sourceNote: s.source_note || '',
       }))
       if (drafted.length === 0) {
         setDraftErr('No papers found in that collection to draft from.')
@@ -356,7 +326,7 @@ const [totalSteps, setTotalSteps]     = useState(13)
   const studyCount   = studies.length
   const accessKnown  = studies.filter(s => (s.access_status || '').trim().length > 0).length
   const obtainedCount = studies.filter(s =>
-    ['open access', 'via library'].includes((s.access_status || '').trim().toLowerCase())
+    ['open access', 'via library', 'obtained'].includes((s.access_status || '').trim().toLowerCase())
   ).length
 
   const saveData = () => {
@@ -626,12 +596,12 @@ VERDICT: NEEDS WORK`
                 <p className="text-indigo-200 text-xs leading-relaxed max-w-xl">
                   ✦ <span className="font-medium">Draft with AI</span> — Astra-Pub reads each included paper from your Zotero
                   collection and drafts every cell <span className="font-medium">from that paper's own text</span>. Anything the
-                  source doesn't state is marked <span className="italic">"Not reported — requires full text"</span>, never invented.
+                  source doesn't state is marked <span className="italic">"Not reported"</span>, never invented. Each row says whether the full text or only the abstract was read.
                   You then edit and approve each row.
                 </p>
-                <button onClick={draftWithAI} disabled={drafting || indexWait}
+                <button onClick={draftWithAI} disabled={drafting}
                   className="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-sm font-medium px-5 py-2.5 rounded-xl transition shrink-0">
-                  {indexWait ? 'Finishing full-text indexing…' : drafting ? 'Drafting…' : studies.length === 0 ? '✦ Draft with AI' : '✦ Re-draft with AI'}
+                  {drafting ? 'Reading the full papers…' : studies.length === 0 ? '✦ Draft with AI' : '✦ Re-draft with AI'}
                 </button>
               </div>
             )}
@@ -661,8 +631,8 @@ VERDICT: NEEDS WORK`
                         (study.source || '').startsWith('full text') ? 'bg-emerald-900 text-emerald-300'
                         : (study.source || '').startsWith('abstract') ? 'bg-amber-900 text-amber-300'
                         : 'bg-red-900 text-red-300'}`}
-                        title="What the AI draft was based on. '(RAG)' means retrieved across the paper's full text. Abstract-only and title-only rows must be confirmed against the full text.">
-                        AI draft · {study.source}
+                        title={study.sourceNote || 'What the AI draft was based on.'}>
+                        AI draft · {study.source}{study.sourceNote ? ` — ${study.sourceNote}` : ''}
                       </span>
                     )}
                   </span>

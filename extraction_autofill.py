@@ -9,17 +9,20 @@ Anything the text does not state is returned as _NOT_REPORTED, never invented.
 Risk of bias reports only the design-level facts the text gives and says a full
 appraisal needs the full text — you cannot judge RoB from an abstract.
 """
+from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, List
 
 from llm_client import call_llm
-from zotero_pico import _paper_text  # abstract (+ full text), budget-trimmed
+import paper_reading
 
-_NOT_REPORTED = "Not reported in abstract — requires full text"
-_SOURCE_BUDGET = 3000   # chars of each paper's text given to the extractor (no-RAG blind prefix)
-_RAG_SOURCE_BUDGET = 16000  # chars when the source is RAG-retrieved passages: we can
-                            # afford more because it is RELEVANT content (retrieved for
-                            # the fields), not a blind prefix — this is how RAG reads
-                            # past the 3000-char cutoff that hides deep facts today.
+_WORKERS = 4   # papers drafted at the same time
+# What an empty cell says depends on what was really read.
+_NOT_REPORTED = {
+    paper_reading.FULL: "Not reported in the full text",
+    paper_reading.PARTIAL: "Not found in the part of the full text that Zotero holds",
+    paper_reading.ABSTRACT: "Not reported in abstract — requires full text",
+    paper_reading.TITLE: "Not available — only the title was read",
+}
 
 
 def _cite(paper: Dict) -> str:
@@ -80,13 +83,10 @@ def _full_citation(paper: Dict) -> str:
     return cite
 
 
-def _draft_one(paper: Dict, fields: List[str], research_type: str = "",
-               source_text: str = None) -> Dict[str, str]:
-    # source_text is supplied by the RAG path (relevant passages retrieved across
-    # the paper's FULL text). When absent, fall back to the budget-trimmed prefix
-    # (today's behaviour), so nothing regresses when no index exists.
-    text = (source_text if source_text is not None
-            else _paper_text(paper, _SOURCE_BUDGET)) or "(no abstract or full text available)"
+def _draft_one(paper: Dict, fields: List[str], research_type: str = "") -> Dict[str, str]:
+    # The whole paper: one paper always fits in a request, so nothing is cut.
+    text = paper_reading.full_source(paper) or "(no abstract or full text available)"
+    label = paper_reading.read_label(paper)
     head = f"{_cite(paper)}. {paper.get('title','')}. DOI: {paper.get('doi','') or 'n/a'}"
     field_lines = "\n".join(f"- {f}" for f in fields)
     # Scoping reviews CHART evidence and conduct NO risk-of-bias / critical
@@ -103,12 +103,15 @@ def _draft_one(paper: Dict, fields: List[str], research_type: str = "",
     else:
         task_line = "You are extracting data from ONE study into a systematic-review extraction table."
         design_line = ("- For a risk-of-bias field, report only the design-level facts the text gives (e.g. randomised, double-blind or single-blind, withdrawals) "
-                       "and then add that a full risk-of-bias appraisal requires the full text.")
+                       + ("and then add that the risk-of-bias judgement is made by the researcher in the appraisal step."
+                          if label in (paper_reading.FULL, paper_reading.PARTIAL) else
+                          "and then add that a full risk-of-bias appraisal requires the full text."))
     prompt = f"""{task_line}
 Extract ONLY what the SOURCE TEXT below states. Do NOT use outside knowledge and do NOT invent values.
-- For any field the SOURCE TEXT does not state, output exactly: "{_NOT_REPORTED}".
+- For any field the SOURCE TEXT does not state, output exactly: "{_NOT_REPORTED[label]}".
 {design_line}
 - Keep each value concise (one or two sentences); quote numbers verbatim from the text.
+- The text was taken from a PDF, which can damage symbols (for example "−2.46" may appear as "22.46", or "0·39" as "0?39"). If you had to repair a minus sign or a decimal point to read a value, give the repaired value and add "[check in the PDF]" after it.
 
 STUDY: {head}
 SOURCE TEXT:
@@ -118,7 +121,7 @@ Output exactly one line per field, formatted as:
 FIELD || value
 using these field names verbatim, in this order:
 {field_lines}"""
-    raw = call_llm(prompt, max_tokens=1200)
+    raw = call_llm(prompt, max_tokens=4000)
     values = {f: "" for f in fields}
     lower_map = {f.lower(): f for f in fields}
     for line in raw.splitlines():
@@ -131,48 +134,12 @@ using these field names verbatim, in this order:
     return values
 
 
-def draft_from_local(zdir: str, collection_id: int, fields: List[str], research_type: str = "") -> List[Dict]:
-    """Read a local Zotero collection and draft its extraction rows."""
-    from zotero_reader import read_collection
-    return draft_extraction(read_collection(zdir, collection_id), fields, research_type)
-
-
-def draft_from_web(api_key: str, collection_key: str, fields: List[str], research_type: str = "") -> List[Dict]:
-    """Read a web Zotero collection and draft its extraction rows. If a RAG index
-    exists for this collection (built at Zotero-connect), extraction retrieves the
-    relevant passages across each paper's FULL text instead of a blind 3000-char
-    prefix — so facts buried deep in a paper are no longer missed."""
-    from zotero_web import read_collection as read_web_collection
-    project_id = None
-    try:
-        import rag_index
-        project_id = rag_index.project_key(api_key, collection_key)
-    except Exception:
-        project_id = None  # RAG unavailable -> current behaviour, no regression
-    return draft_extraction(read_web_collection(api_key, collection_key), fields,
-                            research_type, project_id=project_id)
-
-
-def _rag_source(paper: Dict, fields: List[str], project_id: str) -> str:
-    """Assemble the extractor's source text from RAG: the abstract, plus the
-    passages retrieved (across the paper's full text) for each field being
-    extracted. Returns "" when the paper has no chunks in the index (e.g. no
-    synced full text) so the caller falls back to today's behaviour."""
-    import rag_index
-    pid = rag_index.paper_id(paper)
-    parts, seen = [], set()
-    if paper.get("abstract"):
-        parts.append("Abstract: " + paper["abstract"])
-    got_passage = False
-    for f in fields:
-        for h in rag_index.retrieve(f, project_id, top_k=2, restrict_paper_id=pid):
-            if h["text"] not in seen:
-                seen.add(h["text"])
-                parts.append(h["text"])
-                got_passage = True
-    if not got_passage:
-        return ""  # nothing retrieved for this paper -> let caller fall back
-    return " ".join(parts).strip()[:_RAG_SOURCE_BUDGET]
+def draft_from_collection(source: str, collection, fields: List[str], research_type: str = "",
+                          api_key: str = "", zdir: str = "") -> List[Dict]:
+    """Read a web or local Zotero collection and draft its extraction rows."""
+    from zotero_pico import load_collection
+    papers, _ = load_collection(source, collection, api_key=api_key, zdir=zdir)
+    return draft_extraction(papers, fields, research_type)
 
 
 def _enrich_biblio(paper: Dict) -> Dict:
@@ -201,49 +168,26 @@ def _enrich_biblio(paper: Dict) -> Dict:
     return paper
 
 
-def draft_extraction(papers: List[Dict], fields: List[str], research_type: str = "",
-                     project_id: str = None) -> List[Dict]:
+def draft_extraction(papers: List[Dict], fields: List[str], research_type: str = "") -> List[Dict]:
     """Draft one extraction row per paper. Each row = {citation, doi, values, source}.
 
-    `source` records what the draft was based on so the researcher (and the Step-8
-    review) can see that abstract-only rows still need full-text confirmation.
-    When `project_id` names an existing RAG index, each paper's source text is the
-    relevant passages retrieved across its FULL text (no 3000-char cutoff); falls
-    back per-paper to the trimmed prefix when the paper isn't in the index.
-    """
+    Each paper is read whole, in a request of its own. `source` records what the
+    draft was based on, so the researcher (and the step review) can see which rows
+    still need the full text, and `source_note` says why."""
     fields = [f for f in (fields or []) if str(f).strip()]
-    use_rag = False
-    if project_id:
-        try:
-            import rag_index
-            use_rag = rag_index.index_exists(project_id)
-        except Exception:
-            use_rag = False
-    out: List[Dict] = []
-    for p in papers or []:
-        if not p.get("title"):
-            continue
-        has_ft = bool((p.get("fulltext") or "").strip())
-        has_abs = bool((p.get("abstract") or "").strip())
-        rag_source = ""
-        if use_rag:
-            try:
-                rag_source = _rag_source(p, fields, project_id)
-            except Exception:
-                rag_source = ""
-        # Source label keeps the full-text-vs-abstract signal the Step-8 review
-        # relies on, even on the RAG path: RAG retrieved from whatever was indexed,
-        # so an abstract-only paper is "abstract (RAG)", NOT "full text (RAG)" —
-        # its row still needs full-text confirmation.
-        if rag_source:
-            src_label = "full text (RAG)" if has_ft else "abstract (RAG)"
-        else:
-            src_label = "full text" if has_ft else "abstract" if has_abs else "title only"
-        out.append({
-            "citation": _full_citation(_enrich_biblio(p)),
-            "doi": p.get("doi", ""),
-            "values": _draft_one(p, fields, research_type,
-                                 source_text=rag_source or None),
-            "source": src_label,
-        })
-    return out
+
+    def draft_row(paper: Dict) -> Dict:
+        label = paper_reading.read_label(paper)
+        return {
+            "citation": _full_citation(_enrich_biblio(paper)),
+            "doi": paper.get("doi", ""),
+            "values": _draft_one(paper, fields, research_type),
+            "source": label,
+            "source_note": paper_reading.describe(paper, label)["read_note"],
+        }
+
+    # A paper saved twice in Zotero is one study, not two.
+    from zotero_pico import _dedupe
+    titled = _dedupe([paper_reading.with_fulltext(p) for p in papers or [] if p.get("title")])
+    with ThreadPoolExecutor(max_workers=_WORKERS) as pool:
+        return list(pool.map(draft_row, titled))

@@ -280,8 +280,8 @@ export default function QualityPage() {
     try {
       const url  = z.source === 'web' ? `${API_BASE}/zotero/web/papers` : `${API_BASE}/zotero/papers`
       const body = z.source === 'web'
-        ? { api_key: z.apiKey, collection_key: z.collectionId }
-        : { collection_id: z.collectionId }
+        ? { api_key: z.apiKey, collection_key: z.collectionId, list_only: true }
+        : { collection_id: z.collectionId, list_only: true }
       const res = await fetch(url, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
       })

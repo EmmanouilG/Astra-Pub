@@ -122,6 +122,8 @@ export function dataForReview(research) {
   const data = { ...(research?.data || {}) }
   const decl = getDeclarations(research)
   data.declarations = declarationsForReview(research)
+  // The Zotero key is a password: it must never reach the language model.
+  if (data.zotero) { const { apiKey: _key, ...zotero } = data.zotero; data.zotero = zotero }
   if (data.reporting)  data.reporting  = { ...data.reporting,  fundingStatement:  decl.funding   || 'NOT PROVIDED YET' }
   if (data.extraction) data.extraction = { ...data.extraction, conflictStatement: decl.conflicts || 'NOT PROVIDED YET' }
   return data

@@ -3,12 +3,9 @@ Astra-Pub: Zotero full-library RAG index.
 
 WHY THIS EXISTS
 ---------------
-Today Zotero grounding is capped: zotero_web.read_collection fetches full text
-for only the first `_FT_MAX_PAPERS = 60` papers, and zotero_pico concatenates
-every paper into ONE prompt limited to `_TOTAL_TEXT_BUDGET = 120_000` chars
-(~600-2000 chars/paper). A professor with a real, fully-synced library is NOT
-fully read. The root cause is the single-prompt architecture — a prompt has a
-finite context window, so "just raise the cap" overflows it.
+A prompt has a finite context window, so a very large library cannot be sent to
+the model whole. Collections that fit are sent whole, without this index (see
+paper_reading.py); the index is for the ones that do not.
 
 RAG is the fix: ingest EVERY paper's full text (nothing skipped, nothing
 truncated at ingestion) into a per-project vector index at Zotero-connect, then
@@ -268,7 +265,7 @@ def index_status(project_id: str) -> Dict:
 
 
 # ------------------------------------------------------------------- indexing --
-def build_index(papers: List[Dict], project_id: str) -> Dict:
+def build_index(papers: List[Dict], project_id: str, signature: str = "") -> Dict:
     """Index EVERY paper with usable text into a per-project store. Called once
     at Zotero-connect. Returns stats the UI can show ("indexed 143 papers ->
     1,982 passages"). Papers with no abstract/full text are counted but produce
@@ -307,6 +304,9 @@ def build_index(papers: List[Dict], project_id: str) -> Dict:
         "papers_total": len(papers),
         "papers_with_text": papers_with_text,
         "chunks": len(chunks),
+        # Identifies the exact papers and texts indexed, so a changed collection
+        # is noticed and indexed again (see paper_reading).
+        "signature": signature,
     }
     with open(os.path.join(d, "manifest.json"), "w", encoding="utf-8") as fh:
         json.dump(manifest, fh, ensure_ascii=False)
@@ -364,6 +364,38 @@ def retrieve(query: str, project_id: str, top_k: int = 8,
     return hits
 
 
+def passages_per_paper(query: str, project_id: str, paper_ids: List[str], max_chars: int) -> Dict[str, str]:
+    """{paper_id: text} with the passages of each paper most relevant to the
+    query, up to max_chars per paper. The opening passage (the abstract) always
+    comes first; the rest follow in reading order. The query is embedded once for
+    all the papers."""
+    embs, records = _load(project_id)
+    if embs.shape[0] == 0:
+        return {}
+    q = embed_texts([query], is_query=True)[0]
+    if embs.shape[1] != q.shape[0]:
+        return {}
+    scores = embs @ q
+    wanted = set(paper_ids)
+    rows: Dict[str, List[int]] = {}
+    for i, rec in enumerate(records):
+        pid = rec["meta"].get("paper_id")
+        if pid in wanted:
+            rows.setdefault(pid, []).append(i)
+    out = {}
+    for pid, idxs in rows.items():
+        ranked = idxs[:1] + sorted(idxs[1:], key=lambda i: -scores[i])
+        chosen, used = [], 0
+        for i in ranked:
+            size = len(records[i]["text"]) + 7
+            if used + size > max_chars:
+                break
+            chosen.append(i)
+            used += size
+        out[pid] = "\n[...]\n".join(records[i]["text"] for i in sorted(chosen))
+    return out
+
+
 def grounding_block(hits: List[Dict]) -> str:
     """Render retrieved passages as a citable grounding block for a prompt. Each
     passage is tagged [#n Author Year] so the model cites its source and a
@@ -393,14 +425,13 @@ def project_key(api_key: str, collection_key: str, user_id: Optional[str] = None
 
 def index_web_collection(api_key: str, collection_key: str) -> Dict:
     """Build the per-project index for a connected web collection, reading full
-    text for EVERY paper (ft_max_papers=None lifts the 60-paper fetch cap — the
-    whole point). Called once at Zotero-connect. Returns build stats + the
+    text for EVERY paper. Returns build stats + the
     project_id the extraction/other steps retrieve against."""
     from zotero_web import read_collection as read_web_collection, resolve_key
     user_id = resolve_key(api_key)["user_id"]
     pid = project_key(api_key, collection_key, user_id=user_id)
     papers = read_web_collection(api_key, collection_key, user_id=user_id,
-                                 want_fulltext=True, ft_max_papers=None)
+                                 want_fulltext=True)
     stats = build_index(papers, pid)
     stats["project_id"] = pid
     return stats

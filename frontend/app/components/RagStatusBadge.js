@@ -25,14 +25,15 @@ export default function RagStatusBadge() {
         const id = typeof window !== 'undefined' ? sessionStorage.getItem('active_research_id') : null
         if (!id) { setInfo(null); return }
         const z = getResearch(id)?.data?.zotero
-        if (!z || z.source !== 'web' || z.collectionId == null || z.collectionId === '') {
+        // Only when a build was really started: a collection that fits is sent
+        // whole and needs no index, so "preparing" would be untrue.
+        if (!z?.ragIndex?.project_id) {
           setInfo(null); return
         }
-        const pid = z.ragIndex?.project_id || ''
+        const pid = z.ragIndex.project_id
         const res = await fetch(`${API_BASE}/rag/status`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(pid ? { project_id: pid }
-                                   : { api_key: z.apiKey, collection_key: z.collectionId }),
+          body: JSON.stringify({ project_id: pid }),
         })
         if (!res.ok || stopped) return
         const d = await res.json()

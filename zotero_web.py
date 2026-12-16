@@ -15,6 +15,7 @@ import truststore  # verify TLS against the OS trust store (same reason as llm_c
 truststore.inject_into_ssl()
 
 import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, List, Optional
 
 import httpx
@@ -23,7 +24,7 @@ _BASE = "https://api.zotero.org"
 _HEADERS_VERSION = "3"
 WHOLE_LIBRARY = "__ALL__"   # sentinel collection_key: read every top-level item
 _PAGE = 100           # Zotero max page size
-_FT_MAX_PAPERS = 60   # cap full-text fetches per collection (1 extra call each)
+_FT_WORKERS = 4       # full texts fetched at the same time
 _TIMEOUT = 30.0
 _MAX_RETRIES = 4
 
@@ -157,22 +158,46 @@ def _subcollection_keys(client: httpx.Client, api_key: str, user_id: str, root_k
     return keys
 
 
+def _pdf_fulltexts(client: httpx.Client, api_key: str, user_id: str, attachment_keys: List[str]) -> Dict:
+    """The text Zotero holds for a paper's PDFs (all of them, e.g. article and
+    supplement). 404 means Zotero has no text for that PDF. Any other failure is
+    recorded, so it is never mistaken for a paper without full text."""
+    texts, incomplete, failed = [], "", False
+    for key in attachment_keys:
+        try:
+            r = _get(client, f"{_BASE}/users/{user_id}/items/{key}/fulltext", api_key)
+            data = r.json() or {}
+        except httpx.HTTPStatusError as e:
+            failed = failed or e.response.status_code != 404
+            continue
+        except (httpx.HTTPError, ValueError, ZoteroAuthError):
+            failed = True
+            continue
+        text = " ".join((data.get("content") or "").split())
+        if not text or text in texts:
+            continue
+        texts.append(text)
+        for unit in ("Pages", "Chars"):
+            done, total = data.get(f"indexed{unit}"), data.get(f"total{unit}")
+            if done and total and done < total:
+                incomplete = f"{done} of {total} {'pages' if unit == 'Pages' else 'characters'}"
+    return {"fulltext": "\n".join(texts), "fulltext_incomplete": incomplete, "fulltext_error": failed}
+
+
 def read_collection(
     api_key: str,
     collection_key: str,
     user_id: Optional[str] = None,
     include_subcollections: bool = True,
     want_fulltext: bool = True,
-    ft_max_papers: Optional[int] = _FT_MAX_PAPERS,
 ) -> List[Dict]:
     """Papers in a web collection, each with metadata, abstract, and (where the
     user has synced it) full text. Same dict shape as zotero_reader.read_collection,
     plus a 'fulltext' string the PICO inducer prefers over the abstract.
 
-    `ft_max_papers` caps how many papers get their full text fetched (1 extra API
-    call each). Default = _FT_MAX_PAPERS (60), which keeps the existing per-prompt
-    callers cheap. Pass None to fetch full text for EVERY paper — used when
-    building the RAG index, where the whole library must be read, not just 60."""
+    With want_fulltext the full text of EVERY paper is fetched (one extra call per
+    PDF). 'fulltext_incomplete' says when Zotero indexed only a part of the PDF,
+    and 'fulltext_error' when Zotero failed to answer."""
     if user_id is None:
         user_id = resolve_key(api_key)["user_id"]
 
@@ -208,25 +233,18 @@ def read_collection(
                 continue
             parents.append(it)
 
+        # Fetched a few at a time: one by one, a large collection takes minutes.
+        fulltexts: Dict[str, Dict] = {}
+        with_pdf = [it.get("key") for it in parents if pdf_attach_by_parent.get(it.get("key"))]
+        if want_fulltext and with_pdf:
+            with ThreadPoolExecutor(max_workers=_FT_WORKERS) as pool:
+                fulltexts = dict(zip(with_pdf, pool.map(
+                    lambda k: _pdf_fulltexts(client, api_key, user_id, pdf_attach_by_parent[k]), with_pdf)))
+
         papers: List[Dict] = []
-        ft_budget = ((ft_max_papers if ft_max_papers is not None else 10**9)
-                     if want_fulltext else 0)
         for it in parents:
             d = it.get("data", {})
             key = it.get("key")
-            fulltext = ""
-            if ft_budget > 0 and pdf_attach_by_parent.get(key):
-                for att_key in pdf_attach_by_parent[key]:
-                    try:
-                        r = _get(client, f"{_BASE}/users/{user_id}/items/{att_key}/fulltext", api_key)
-                        content = (r.json() or {}).get("content", "")
-                        if content:
-                            fulltext = " ".join(content.split())
-                            break
-                    except (httpx.HTTPStatusError, httpx.HTTPError, ValueError):
-                        continue  # 404 = no synced full-text for this attachment
-                if fulltext:
-                    ft_budget -= 1
             papers.append({
                 "zotero_key": key,                      # stable per-paper id (RAG matching)
                 "title": d.get("title", ""),
@@ -244,7 +262,8 @@ def read_collection(
                 "item_type": d.get("itemType", ""),
                 "pdf_paths": [],                        # web: no local paths
                 "pdf_available": bool(pdf_attach_by_parent.get(key)),
-                "fulltext": fulltext,                   # consumed by zotero_pico
+                "fulltext": "", "fulltext_incomplete": "", "fulltext_error": False,
+                **fulltexts.get(key, {}),
             })
     return papers
 

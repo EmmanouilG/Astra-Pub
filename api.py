@@ -164,8 +164,19 @@ class VFinalRequest(BaseModel):
     access:     Optional[List[dict]] = None
     extraction: Optional[dict] = None
 
+class ZoteroSource(BaseModel):
+    source: str = "web"                 # "web" | "local"
+    api_key: str = ""
+    collection: str = ""
+    papers: List[dict] = []             # the saved provenance: n, id, title
+
 class ReviewRequest(BaseModel):
     prompt: str
+    # When set, the server reads these papers again and puts their full text in
+    # the place of SOURCE_TEXTS_MARK, so the browser never has to hold it.
+    zotero: Optional[ZoteroSource] = None
+
+SOURCE_TEXTS_MARK = "{{ZOTERO_SOURCE_TEXTS}}"
 
 class SearchGenerateRequest(BaseModel):
     pico: dict
@@ -289,6 +300,13 @@ async def audit_run(req: AuditRequest):
 # ============================================================
 # ROUTES — Zotero -> PICO (induce the PICO from the researcher's own library)
 # ============================================================
+# Reading whole papers takes longer than a prompt with excerpts. Railway closes a
+# request that sends no data for 5 minutes, so this stays below it.
+_READING_TIMEOUT = 285.0
+_READING_TIMED_OUT = ("Reading the full papers took too long. The server may still be preparing this "
+                      "collection: try again in a few minutes, or choose a smaller collection.")
+
+
 class ZoteroCollectionsRequest(BaseModel):
     dir: Optional[str] = None
 
@@ -297,6 +315,8 @@ class ZoteroInducePicoRequest(BaseModel):
     dir: Optional[str] = None
     collection_id: int
     research_type: Optional[str] = ""
+    # False: ask the researcher before drafting when Zotero failed to give a full text.
+    accept_partial: bool = True
 
 
 @app.post("/zotero/collections")
@@ -318,12 +338,12 @@ async def zotero_induce_pico(req: ZoteroInducePicoRequest):
     loop = asyncio.get_event_loop()
     try:
         result = await asyncio.wait_for(
-            loop.run_in_executor(executor, induce_pico_from_collection, zdir, req.collection_id, req.research_type or ""),
-            timeout=180.0,
+            loop.run_in_executor(executor, induce_pico_from_collection, zdir, req.collection_id, req.research_type or "", req.accept_partial),
+            timeout=_READING_TIMEOUT,
         )
         return result
     except asyncio.TimeoutError:
-        raise HTTPException(status_code=504, detail="Zotero PICO induction timed out")
+        raise HTTPException(status_code=504, detail=_READING_TIMED_OUT)
 
 
 # ---- Zotero WEB API (hosted: reads the user's synced library via api.zotero.org)
@@ -335,6 +355,7 @@ class ZoteroWebInducePicoRequest(BaseModel):
     api_key: str
     collection_key: str
     research_type: Optional[str] = ""
+    accept_partial: bool = True
 
 
 @app.post("/zotero/web/collections")
@@ -357,14 +378,14 @@ async def zotero_web_induce_pico(req: ZoteroWebInducePicoRequest):
     loop = asyncio.get_event_loop()
     try:
         result = await asyncio.wait_for(
-            loop.run_in_executor(executor, induce_pico_from_web, req.api_key, req.collection_key, req.research_type or ""),
-            timeout=180.0,
+            loop.run_in_executor(executor, induce_pico_from_web, req.api_key, req.collection_key, req.research_type or "", req.accept_partial),
+            timeout=_READING_TIMEOUT,
         )
         return result
     except ZoteroAuthError as e:
         raise HTTPException(status_code=401, detail=str(e))
     except asyncio.TimeoutError:
-        raise HTTPException(status_code=504, detail="Zotero PICO induction timed out")
+        raise HTTPException(status_code=504, detail=_READING_TIMED_OUT)
 
 
 # ---- Zotero papers (fetch-only): read a collection's papers and return their
@@ -374,49 +395,55 @@ async def zotero_web_induce_pico(req: ZoteroWebInducePicoRequest):
 class ZoteroPapersRequest(BaseModel):
     dir: Optional[str] = None
     collection_id: int
+    list_only: bool = False   # titles only, for a page that does not need the text
 
 
 @app.post("/zotero/papers")
 async def zotero_papers(req: ZoteroPapersRequest):
     from zotero_reader import find_zotero_dir
-    from zotero_pico import papers_from_collection
     zdir = find_zotero_dir(req.dir)
     if not zdir:
         raise HTTPException(status_code=404, detail="No Zotero library found.")
     loop = asyncio.get_event_loop()
     try:
         return await asyncio.wait_for(
-            loop.run_in_executor(executor, papers_from_collection, zdir, req.collection_id),
-            timeout=180.0,
+            loop.run_in_executor(executor, _collection_papers, "local", req.collection_id, "", zdir, req.list_only),
+            timeout=_READING_TIMEOUT,
         )
     except asyncio.TimeoutError:
-        raise HTTPException(status_code=504, detail="Reading Zotero papers timed out")
+        raise HTTPException(status_code=504, detail=_READING_TIMED_OUT)
 
 
 class ZoteroWebPapersRequest(BaseModel):
     api_key: str
     collection_key: str
+    list_only: bool = False
+
+
+def _collection_papers(source, collection, api_key="", zdir="", list_only=False):
+    from zotero_pico import load_collection, list_papers, papers_provenance
+    papers, project_id = load_collection(source, collection, api_key=api_key, zdir=zdir, fulltext=not list_only)
+    return list_papers(papers) if list_only else papers_provenance(papers, project_id)
 
 
 @app.post("/zotero/web/papers")
 async def zotero_web_papers(req: ZoteroWebPapersRequest):
-    from zotero_pico import papers_from_web
     from zotero_web import ZoteroAuthError
     loop = asyncio.get_event_loop()
     try:
         return await asyncio.wait_for(
-            loop.run_in_executor(executor, papers_from_web, req.api_key, req.collection_key),
-            timeout=180.0,
+            loop.run_in_executor(executor, _collection_papers, "web", req.collection_key, req.api_key, "", req.list_only),
+            timeout=_READING_TIMEOUT,
         )
     except ZoteroAuthError as e:
         raise HTTPException(status_code=401, detail=str(e))
     except asyncio.TimeoutError:
-        raise HTTPException(status_code=504, detail="Reading Zotero papers timed out")
+        raise HTTPException(status_code=504, detail=_READING_TIMED_OUT)
 
 
-# ---- RAG index: build a per-project full-library index when the user connects
-# Zotero, so downstream steps retrieve relevant passages across the WHOLE library
-# (lifting the 60-paper / 3000-char read limits) instead of a truncated blob.
+# ---- RAG index: the full-text index of a Zotero collection. It is built by the
+# step itself when a collection is too large to send whole (see paper_reading.py);
+# these routes build it or report on it directly.
 class RagIndexRequest(BaseModel):
     api_key: str
     collection_key: str
@@ -480,7 +507,7 @@ class ExtractionAutofillRequest(BaseModel):
 
 @app.post("/extraction/autofill")
 async def extraction_autofill(req: ExtractionAutofillRequest):
-    from extraction_autofill import draft_from_local, draft_from_web
+    from extraction_autofill import draft_from_collection
     if not req.fields:
         raise HTTPException(status_code=400, detail="No extraction fields given.")
     loop = asyncio.get_event_loop()
@@ -489,8 +516,8 @@ async def extraction_autofill(req: ExtractionAutofillRequest):
             if not req.api_key or not req.collection_key:
                 raise HTTPException(status_code=400, detail="Web source needs api_key and collection_key.")
             studies = await asyncio.wait_for(
-                loop.run_in_executor(executor, draft_from_web, req.api_key, req.collection_key, req.fields, req.research_type),
-                timeout=300.0,
+                loop.run_in_executor(executor, draft_from_collection, "web", req.collection_key, req.fields, req.research_type, req.api_key),
+                timeout=_READING_TIMEOUT,
             )
         else:
             from zotero_reader import find_zotero_dir
@@ -500,12 +527,12 @@ async def extraction_autofill(req: ExtractionAutofillRequest):
             if req.collection_id is None:
                 raise HTTPException(status_code=400, detail="Local source needs a collection_id.")
             studies = await asyncio.wait_for(
-                loop.run_in_executor(executor, draft_from_local, zdir, req.collection_id, req.fields, req.research_type),
-                timeout=300.0,
+                loop.run_in_executor(executor, draft_from_collection, "local", req.collection_id, req.fields, req.research_type, "", zdir),
+                timeout=_READING_TIMEOUT,
             )
         return {"studies": studies}
     except asyncio.TimeoutError:
-        raise HTTPException(status_code=504, detail="Extraction drafting timed out")
+        raise HTTPException(status_code=504, detail=_READING_TIMED_OUT)
 
 
 @app.post("/gatekeeper/run")
@@ -1213,10 +1240,30 @@ def databases_status():
     return {"available": status}
 
 
+def _zotero_source_texts(ref: ZoteroSource) -> str:
+    from zotero_pico import load_collection, source_texts
+    zdir = ""
+    if ref.source != "web":
+        from zotero_reader import find_zotero_dir
+        zdir = find_zotero_dir(None)
+    papers, project_id = load_collection(ref.source, ref.collection, api_key=ref.api_key, zdir=zdir)
+    return source_texts(papers, project_id, ref.papers)
+
+
 @app.post("/review/step")
 def review_step(req: ReviewRequest):
     import anthropic
     client = anthropic.Anthropic()
+    prompt = _ground_review_prompt(req.prompt)
+    if req.zotero:
+        # Added after the grounding rules, which look at the words of the prompt
+        # itself and must not react to the words of a paper.
+        try:
+            prompt = prompt.replace(SOURCE_TEXTS_MARK, _zotero_source_texts(req.zotero))
+        except Exception as e:
+            print(f"[review] Zotero papers could not be read: {e}")
+            return {"feedback": "The papers could not be read from Zotero, so nothing was generated. "
+                                "Check the Zotero connection and try again.", "verdict": "ERROR"}
     try:
         message = client.messages.create(
             model="claude-sonnet-5-5",
@@ -1225,7 +1272,7 @@ def review_step(req: ReviewRequest):
             # at 8000 (observed: the SAP's last field cut off mid-word).
             max_tokens=16000,
             thinking=NO_THINKING,
-            messages=[{"role": "user", "content": _ground_review_prompt(req.prompt)}]
+            messages=[{"role": "user", "content": prompt}]
         )
     except anthropic.BadRequestError as e:
         # e.g. "prompt is too long" — return a readable JSON error instead of a
