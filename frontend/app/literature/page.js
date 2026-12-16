@@ -376,7 +376,7 @@ VERDICT: NEEDS WORK`
         <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
           <h2 className="text-sm font-medium text-white">Search Execution Dates</h2>
           <p className="text-gray-500 text-xs">Record when you ran the searches — required for reproducibility.</p>
-          <div className="flex gap-3">
+          <div className="flex flex-col sm:flex-row gap-3">
             <div className="flex-1">
               <label className="block text-xs text-gray-400 mb-1">From</label>
               <input type="date" value={searchDates.from}

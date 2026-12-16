@@ -2,6 +2,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import NavHeader from "./components/NavHeader";
 import RagStatusBadge from "./components/RagStatusBadge";
+import PwaSetup from "./components/PwaSetup";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -18,7 +19,10 @@ export const metadata = {
   description: "End-to-end agentic AI framework for scientific research orchestration, automated publication routing, and evidence-based manuscript synthesis.",
   keywords: "systematic review, research, AI, PRISMA, CONSORT, publication",
   authors: [{ name: "European University Cyprus — MSc Artificial Intelligence" }],
+  appleWebApp: { capable: true, title: "Astra-Pub", statusBarStyle: "black" },
 };
+
+export const viewport = { themeColor: "#111827" };
 
 export default function RootLayout({ children }) {
   // Browser extensions (e.g. Katalon Recorder) inject attributes onto <html>
@@ -34,6 +38,7 @@ export default function RootLayout({ children }) {
         <NavHeader />
         {children}
         <RagStatusBadge />
+        <PwaSetup />
       </body>
     </html>
   );

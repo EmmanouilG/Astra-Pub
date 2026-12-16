@@ -9,6 +9,7 @@ import {
   isTitleTaken,
 } from './lib/researchStore'
 import { API_BASE } from './lib/apiBase'
+import InstallApp from './components/InstallApp'
 
 // ── Helpers ───────────────────────────────────────────────────
 function formatDate(ts) {
@@ -358,6 +359,8 @@ export default function Home() {
             + Start New Research
           </button>
         )}
+
+        <InstallApp />
 
         <p className="text-center text-gray-600 text-xs">
           European University Cyprus · MSc AI · Astra-Pub v2.0
