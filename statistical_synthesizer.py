@@ -2,6 +2,7 @@ import json
 import re
 from typing import Dict, List
 from llm_client import call_llm
+from r_templates import r_template
 
 # ============================================================
 # ASTRA-PUB: STATISTICAL SYNTHESIZER — Objective 5
@@ -51,7 +52,7 @@ ANALYSIS_TEMPLATES = {
         "key_tests": [
             "Pooled effect size with 95% CI",
             "Forest plot generation",
-            "Funnel plot + Egger's test for publication bias — only if ≥10 studies (Cochrane §10.4.3.1)",
+            "Funnel plot + a test for small-study effects — only if ≥10 studies (Cochrane Handbook, chapter 13)",
             "I² > 75% → investigate heterogeneity sources",
             "Sensitivity analysis (leave-one-out)",
             "Subgroup analysis by study characteristics"
@@ -97,7 +98,7 @@ ANALYSIS_TEMPLATES = {
         "heterogeneity":     "Not applicable for single RCT",
         "software":          ["SPSS", "R (lme4, emmeans)", "Stata", "SAS"],
         "reporting":         "SPIRIT 2025 (protocol); CONSORT 2025 at completed-trial report stage",
-        "icc_model":         "ICC (2,1) — two-way mixed model, absolute agreement — for reliability of outcome measures",
+        "icc_model":         "ICC (2,1) — two-way random-effects model, absolute agreement, single rater — for reliability of outcome measures",
         "mixed_model":       "Linear Mixed Model (LMM) for repeated measures outcomes",
         "key_tests": [
             # CONSORT 2025 E&E (Hopewell et al., BMJ 2025; PMC11995452), Item 16a:
@@ -143,16 +144,103 @@ ANALYSIS_TEMPLATES = {
 
 
 # ============================================================
-# OUTCOME TYPE MAP PER RESEARCH TYPE
+# OUTCOME TYPE (chosen by the researcher)
+# The method, the effect measure, the tests and the R code follow from it.
 # ============================================================
 
-OUTCOME_TYPE_MAP = {
-    "SYSTEMATIC_REVIEW": "mixed",
-    "META_ANALYSIS":      "mixed",
-    "SCOPING_REVIEW":     "mixed",
-    "UMBRELLA_REVIEW":    "mixed",
-    "RCT":                "mixed",
-    "COHORT_STUDY":       "mixed"   # time-to-event, rate or risk — chosen by the outcome
+OUTCOME_LABELS = {
+    "binary":        "Yes/no (an event happens or not)",
+    "continuous":    "Measurement (a score or a value)",
+    "time_to_event": "Time to event",
+    "rate":          "Number of events over time",
+}
+
+# Scoping and umbrella reviews estimate no effect of their own.
+NO_OUTCOME_TYPE = {"SCOPING_REVIEW", "UMBRELLA_REVIEW"}
+
+# Effect measures: Cochrane Handbook, chapter 6 (6.4.1, 6.5.1, 6.7.1, 6.8.1).
+EFFECTS = {
+    "binary":        ["Risk Ratio (RR)", "Odds Ratio (OR)", "Risk Difference (RD)"],
+    "continuous":    ["Mean Difference (MD)", "Standardised Mean Difference (SMD)"],
+    "time_to_event": ["Hazard Ratio (HR)"],
+    "rate":          ["Incidence Rate Ratio (IRR)"],
+}
+
+_SMALL_STUDY = "Funnel plot and {test} for small-study effects — only if ≥10 studies (Cochrane Handbook, chapter 13)"
+_META_TESTS = [
+    "Pooled {effect} with 95% CI, and a forest plot",
+    "Heterogeneity: I², τ² and Cochran's Q",
+    _SMALL_STUDY,
+    "Sensitivity analysis (leave-one-out)",
+    "Subgroup analysis by study characteristics, if pre-specified",
+]
+_TRIAL_TESTS = [
+    "A priori sample size calculation (stated assumptions; no post hoc power)",
+    "Baseline characteristics by arm (Table 1) — descriptive only, no significance tests",
+    "{main}",
+    "Primary analysis population defined (all randomised participants, in the group assigned — CONSORT 2025 Item 21b); any per-protocol analysis as a sensitivity analysis",
+    "Missing data handling, pre-specified",
+    "Adverse event frequency reporting",
+    "Subgroup analyses if pre-specified",
+]
+_COHORT_TESTS = [
+    "Characteristics by exposure group (Table 1)",
+    "Follow-up time summarised — average and total person-time (STROBE 14c)",
+    "{main} — unadjusted, and adjusted for the pre-specified confounders, stating which and why (STROBE 16a)",
+    "{extra}",
+    "Loss to follow-up and missing data handling (STROBE 12c, 12d); sensitivity analysis (complete cases vs imputed)",
+]
+
+# (method, why it fits this outcome, tests)
+OUTCOME_PLANS = {
+    "SYSTEMATIC_REVIEW": {
+        kind: ("Narrative synthesis",
+               f"Results are reported per study as {effect}, which is the effect measure for this type of outcome, and compared without pooling (SWiM). "
+               "If the studies turn out to be similar enough to pool, a meta-analysis can be considered.",
+               ["Descriptive statistics for study characteristics", "Tabular summary of findings",
+                f"{effect[0].upper() + effect[1:]} with 95% CI of each study, side by side and not pooled",
+                "Narrative comparison across studies"])
+        for kind, effect in (("binary", "risk ratio or odds ratio"), ("continuous", "mean difference or standardised mean difference"),
+                             ("time_to_event", "hazard ratio"), ("rate", "incidence rate ratio"))
+    },
+    "META_ANALYSIS": {
+        kind: (f"Random-effects meta-analysis (DerSimonian-Laird) of {effect}s",
+               f"{why} A random-effects model is used because some real variation between studies is expected across populations and settings.",
+               [t.format(effect=effect, test=test) for t in _META_TESTS])
+        for kind, effect, test, why in (
+            ("binary", "risk ratio", "Harbord's or Peters' test", "The outcome is yes/no, so each study gives events and participants per arm."),
+            ("continuous", "mean difference", "Egger's test", "The outcome is a measurement, so each study gives a mean and a standard deviation per arm. If the studies use different scales, the standardised mean difference is used instead."),
+            ("time_to_event", "hazard ratio", "Egger's test", "The outcome is a time to event, so the log hazard ratio of each study and its standard error are pooled."),
+            ("rate", "incidence rate ratio", "Egger's test", "The outcome is a number of events over time, so each study gives events and person-time per arm."))
+    },
+    "RCT": {
+        kind: (method + "; all randomised participants in the group assigned", why, [t.format(main=method) for t in _TRIAL_TESTS])
+        for kind, method, why in (
+            ("binary", "Modified Poisson regression for the risk ratio, with the odds ratio (logistic regression) and the risk difference",
+             "The outcome is yes/no. The risk ratio and the risk difference give the relative and the absolute effect."),
+            ("continuous", "ANCOVA (outcome at follow-up, adjusted for the baseline value)",
+             "The outcome is a measurement. Adjusting for the baseline value increases power and accounts for chance imbalance between the arms. With repeated measurements a linear mixed model is used."),
+            ("time_to_event", "Cox proportional hazards regression with Kaplan-Meier curves",
+             "The outcome is a time to event, and participants without the event are censored. The proportional hazards assumption is checked."),
+            ("rate", "Poisson regression with person-time (negative binomial if the counts vary more than Poisson allows)",
+             "The outcome is a number of events during the time each participant was observed."))
+    },
+    "COHORT_STUDY": {
+        kind: (method, why, [t.format(main=method, extra=extra) for t in _COHORT_TESTS])
+        for kind, method, why, extra in (
+            ("binary", "Modified Poisson regression (risk ratio)",
+             "The outcome is yes/no over a fixed period that is the same for everyone.",
+             "Absolute risks per exposure group, where relevant (STROBE 16c)"),
+            ("continuous", "Linear regression (mean difference)",
+             "The outcome is a measurement at follow-up. With repeated measurements a linear mixed model is used.",
+             "Check of the regression assumptions"),
+            ("time_to_event", "Cox proportional hazards regression (hazard ratio)",
+             "The outcome is a time to event, and follow-up differs between participants.",
+             "Kaplan-Meier curves and proportional hazards check (Schoenfeld residuals); absolute rates (STROBE 16c)"),
+            ("rate", "Poisson or negative binomial regression with person-time (incidence rate ratio)",
+             "The outcome is a number of events over person-time.",
+             "Absolute rates per 1,000 units of person-time (STROBE 16c)"))
+    },
 }
 
 SOFTWARE_MAP = {
@@ -214,7 +302,7 @@ CONSIDERATIONS_MAP = {
     ],
     "META_ANALYSIS": [
         "I² > 75% indicates substantial heterogeneity — investigate sources before pooling",
-        "Assess publication bias with a funnel plot and Egger's test ONLY if ≥10 studies (Cochrane §10.4.3.1); with fewer, the tests are underpowered — omit them or report the funnel descriptively. Egger's is also unreliable for OR/RR; prefer Harbord's or Peto's test for binary outcomes",
+        "Assess publication bias with a funnel plot and a statistical test only with 10 studies or more (Cochrane Handbook, chapter 13). For a yes/no outcome use Harbord's or Peters' test instead of Egger's",
         "Use random-effects rather than fixed-effects model given expected between-study heterogeneity"
     ],
     "SCOPING_REVIEW": [
@@ -245,19 +333,23 @@ CONSIDERATIONS_MAP = {
 # STEP 1: SELECT BASE ANALYSIS PLAN
 # ============================================================
 
-def select_base_plan(research_type: str) -> Dict:
+def select_base_plan(research_type: str, outcome_type: str = "") -> Dict:
     """
-    Selects the base statistical analysis template
-    for the given research type.
+    Selects the base statistical analysis template for the research type and,
+    when the researcher has chosen one, the type of the primary outcome.
     """
     # A COMPLETED RCT (CONSORT) is analysed exactly like an RCT (the trial's own
     # ANCOVA/logistic/Cox analysis of the collected data) — reuse the RCT plan.
     if research_type == "RCT_COMPLETED":
         research_type = "RCT"
-    template = ANALYSIS_TEMPLATES.get(research_type)
-    if not template:
-        return ANALYSIS_TEMPLATES["SYSTEMATIC_REVIEW"]
-    return dict(template)
+    template = dict(ANALYSIS_TEMPLATES.get(research_type) or ANALYSIS_TEMPLATES["SYSTEMATIC_REVIEW"])
+    plan = OUTCOME_PLANS.get(research_type, {}).get(outcome_type)
+    if plan:
+        template["primary_method"], template["rationale"], template["key_tests"] = plan
+        template["effect_measures"] = EFFECTS[outcome_type]
+        if outcome_type != "continuous":
+            template["icc_model"] = template["mixed_model"] = None   # for measurements only
+    return template
 
 
 # ============================================================
@@ -270,7 +362,8 @@ def customise_analysis_plan(
     summary:            Dict,
     playbook:           Dict,
     framework_elements: Dict,
-    base_plan:          Dict
+    base_plan:          Dict,
+    outcome_type:       str = ""
 ) -> Dict:
     """
     Customises the statistical plan for the specific research.
@@ -279,9 +372,8 @@ def customise_analysis_plan(
     research_type = playbook.get("research_id", "SYSTEMATIC_REVIEW")
 
     # Get reliable static values
-    outcome_type      = OUTCOME_TYPE_MAP.get(research_type, "mixed")
     recommended_sw    = SOFTWARE_MAP.get(research_type, "R")
-    rationale         = RATIONALE_MAP.get(research_type, "Selected based on research design.")
+    rationale         = base_plan.get("rationale") or RATIONALE_MAP.get(research_type, "Selected based on research design.")
     secondary         = SECONDARY_ANALYSES_MAP.get(research_type, [])
     considerations    = CONSIDERATIONS_MAP.get(research_type, [])
 
@@ -297,6 +389,7 @@ Type: {research_type}
 Population: {population}
 Intervention: {intervention}
 Outcome: {outcome}
+Type of the primary outcome: {OUTCOME_LABELS.get(outcome_type, "not chosen yet" if research_type not in NO_OUTCOME_TYPE else "not applicable")}
 Primary method: {base_plan.get('primary_method')}
 
 Base your answer ONLY on the research details above. Do not invent or state any study data, effect size, or specific sample-size figure.
@@ -308,7 +401,7 @@ Return ONLY valid JSON:
     sample_size_note = f"For {playbook.get('research_label', 'this research type')}, consult a statistician to determine required sample size based on expected effect size and desired power."
 
     try:
-        raw = call_llm(prompt, max_tokens=300)
+        raw = call_llm(prompt, max_tokens=1500)
         json_match = re.search(r'\{.*\}', raw, re.DOTALL)
         if json_match:
             result = json.loads(json_match.group())
@@ -316,6 +409,8 @@ Return ONLY valid JSON:
                 specific_considerations = result["specific_considerations"] + considerations
             if result.get("sample_size_note"):
                 sample_size_note = result["sample_size_note"]
+        else:
+            print("  ⚠️  No usable answer from Claude, using the standard considerations")
     except Exception as e:
         print(f"  ⚠️  Claude customisation failed, using static maps: {e}")
 
@@ -335,361 +430,8 @@ Return ONLY valid JSON:
 # ============================================================
 
 def generate_r_code_template(research_type: str, customisation: Dict) -> str:
-    """
-    Generates a basic R code template for the analysis.
-    """
-    if research_type == "RCT_COMPLETED":
-        research_type = "RCT"   # same single-trial analysis template as the RCT
-    if research_type == "META_ANALYSIS":
-        return """# Astra-Pub: Meta-Analysis R Template
-# Install: install.packages(c("meta", "metafor", "dmetar"))
-
-library(meta)
-library(metafor)
-
-# Load your extracted data (from vFINAL Excel)
-# data <- read.xlsx("AstraPub_vFINAL.xlsx", sheet = "Data_Extraction")
-
-# ── Pick the model that matches YOUR outcome type ──
-#   Binary outcome (events / N, e.g. incidence) -> metabin (OR / RR)
-#   Continuous outcome (means / SDs)             -> metacont (SMD / MD)
-
-# ── Binary outcomes (OR / RR) ──
-m.bin <- metabin(
-  event.e = events_intervention,
-  n.e     = n_intervention,
-  event.c = events_control,
-  n.c     = n_control,
-  studlab = study_id,
-  data    = data,
-  sm      = "OR",          # or "RR" for risk ratio
-  method  = "MH",          # Mantel-Haenszel (preferred for sparse / rare events)
-  method.tau = "DL",       # DerSimonian-Laird
-  random  = TRUE
-)
-
-# ── Continuous outcomes (SMD / MD) ──
-m.cont <- metacont(
-  n.e = n_intervention,
-  mean.e = mean_intervention,
-  sd.e = sd_intervention,
-  n.c = n_control,
-  mean.c = mean_control,
-  sd.c = sd_control,
-  studlab = study_id,
-  data = data,
-  sm = "SMD",          # or "MD" for mean difference
-  method.tau = "DL",   # DerSimonian-Laird
-  random = TRUE
-)
-
-# Set `m` to the model matching your outcome (binary -> m.bin, continuous -> m.cont)
-m <- m.bin
-
-# ── Forest plot ──
-forest(m)
-
-# ── Funnel plot + Egger's test — ONLY if >=10 studies ──
-# With fewer than 10 studies these are underpowered and misleading
-# (Cochrane Handbook section 10.4.3.1). For binary (OR / RR) outcomes prefer
-# Harbord's or Peto's test over Egger's.
-if (m$k >= 10) {
-  funnel(m)
-  metabias(m, method.bias = "egger")
-} else {
-  message("Publication-bias tests skipped: fewer than 10 studies (k = ", m$k, ").")
-}
-
-# ── Heterogeneity ──
-# I2, tau2 and the Q-test are in: m$I2, m$tau2, m$Q, m$pval.Q
-
-# ── Sensitivity analysis ──
-metainf(m, pooled = "random")
-"""
-
-    elif research_type == "RCT":
-        return """# Astra-Pub: RCT Analysis R Template
-# Install: install.packages(c("lme4", "emmeans", "irr", "mice", "survival"))
-
-library(lme4)
-library(emmeans)
-library(irr)       # for ICC
-library(mice)      # for multiple imputation
-library(survival)  # for Cox / Kaplan-Meier (time-to-event outcomes)
-
-# Pick the model matching YOUR primary outcome type:
-#   continuous    -> ANCOVA / Linear Mixed Model
-#   binary        -> logistic (OR) or log-binomial (RR)
-#   time-to-event -> Cox proportional hazards (HR)
-
-# Load data (from vFINAL Excel)
-# data <- read.xlsx("AstraPub_vFINAL.xlsx", sheet = "Data_Extraction")
-
-# ── Primary Analysis: ANCOVA ──
-model_ancova <- lm(outcome_post ~ outcome_pre + group, data = data)
-summary(model_ancova)
-emmeans(model_ancova, ~ group)
-
-# ── Linear Mixed Model (repeated measures) ──
-model_lmm <- lmer(
-  outcome ~ time * group + (1 | participant_id),
-  data = data_long,
-  REML = TRUE
-)
-summary(model_lmm)
-
-# Binary outcome: logistic regression (odds ratio)
-model_logit <- glm(event ~ group, data = data, family = binomial)
-exp(cbind(OR = coef(model_logit), confint(model_logit)))
-
-# Binary outcome: log-binomial regression (risk ratio)
-# if convergence fails, use modified Poisson (family = poisson) with robust SEs
-model_rr <- glm(event ~ group, data = data, family = binomial(link = "log"))
-exp(cbind(RR = coef(model_rr), confint(model_rr)))
-
-# Time-to-event outcome: Cox proportional hazards (hazard ratio)
-model_cox <- coxph(Surv(time, event) ~ group, data = data)
-summary(model_cox)
-survfit(Surv(time, event) ~ group, data = data)   # Kaplan-Meier curves
-
-# ── ICC (reliability) — two-way mixed, absolute agreement ──
-icc_data <- data[, c("rater1_score", "rater2_score")]
-icc(icc_data, model = "twoway", type = "agreement", unit = "single")
-
-# ── Missing Data: Multiple Imputation ──
-imp <- mice(data, m = 5, method = "pmm", seed = 123)
-fit <- with(imp, lm(outcome_post ~ outcome_pre + group))
-pool(fit)
-"""
-
-    elif research_type == "COHORT_STUDY":
-        return """# Astra-Pub: Cohort Study R Template
-# Install: install.packages(c("survival", "survminer", "tableone"))
-
-library(survival)
-library(survminer)
-library(tableone)
-
-# Load data
-# data <- read.xlsx("AstraPub_vFINAL.xlsx", sheet = "Data_Extraction")
-
-# ── Table 1: Baseline characteristics ──
-vars <- c("age", "sex", "bmi", "exposure")
-table1 <- CreateTableOne(vars = vars, strata = "group", data = data)
-print(table1, smd = TRUE)
-
-# ── Kaplan-Meier survival curves ──
-km_fit <- survfit(Surv(time, event) ~ group, data = data)
-ggsurvplot(km_fit, data = data, risk.table = TRUE, pval = TRUE)
-
-# ── Follow-up time (STROBE 14c) ──
-summary(data$time); sum(data$time)   # average and total person-time
-
-# Pick the block that matches the outcome (STROBE 16a: unadjusted AND adjusted).
-
-# ── (a) Time-to-event: Cox regression → hazard ratio ──
-cox_unadj <- coxph(Surv(time, event) ~ exposure, data = data)
-cox_adj   <- coxph(Surv(time, event) ~ exposure + age + sex + bmi, data = data)
-summary(cox_adj)
-cox.zph(cox_adj)   # proportional hazards assumption
-
-# ── (b) Event rates: Poisson with a person-time offset → incidence rate ratio ──
-pois_adj <- glm(event ~ exposure + age + sex + bmi + offset(log(time)),
-                family = poisson, data = data)
-exp(cbind(IRR = coef(pois_adj), confint.default(pois_adj)))
-# Over-dispersed counts: MASS::glm.nb(event ~ exposure + ... + offset(log(time)), data = data)
-
-# ── (c) Risk over a fixed period: modified Poisson → risk ratio ──
-# library(sandwich); library(lmtest)
-rr_adj <- glm(event ~ exposure + age + sex + bmi, family = poisson, data = data)
-# coeftest(rr_adj, vcov = vcovHC(rr_adj, type = "HC0"))   # robust SEs
-
-# ── Absolute risk / rate difference (STROBE 16c) ──
-rates <- aggregate(cbind(event, time) ~ exposure, data = data, FUN = sum)
-rates$rate_per_1000py <- 1000 * rates$event / rates$time
-rates
-"""
-
-    elif research_type == "SYSTEMATIC_REVIEW":
-        return """# Astra-Pub: Systematic Review R Template
-# For descriptive analysis and narrative synthesis support
-
-library(readxl)
-library(dplyr)
-library(ggplot2)
-library(tableone)
-
-# Load extraction data
-# data <- read_xlsx("AstraPub_vFINAL.xlsx", sheet = "Data_Extraction")
-
-# ── Study characteristics ──
-table(data$study_design)
-table(data$country)
-summary(data$year)
-summary(data$sample_size)
-
-# ── Table 1: Study characteristics ──
-vars <- c("year", "study_design", "sample_size", "country")
-CreateTableOne(vars = vars, data = data)
-
-# ── Publication trend ──
-ggplot(data, aes(x = year)) +
-  geom_histogram(binwidth = 1, fill = "steelblue", colour = "white") +
-  labs(title = "Publication Trend", x = "Year", y = "Count") +
-  theme_minimal()
-
-# ── Risk of bias summary ──
-# table(data$risk_of_bias)
-
-# ── Outcome summary by study ──
-data %>%
-  group_by(study_design) %>%
-  summarise(
-    n_studies    = n(),
-    mean_n       = mean(sample_size, na.rm = TRUE),
-    median_year  = median(year, na.rm = TRUE)
-  )
-"""
-
-    elif research_type == "SCOPING_REVIEW":
-        return """# Astra-Pub: Scoping Review R Template
-
-library(readxl)
-library(dplyr)
-library(ggplot2)
-library(janitor)   # clean_names(): make the vFINAL headers R-friendly
-
-# Load charting data. The vFINAL workbook's charting sheet is named "Extraction".
-# That sheet has a 4-row title banner + 1 blank row, so the real column headers are
-# on row 6 -> skip = 5 lands read_xlsx on them. clean_names() then converts headers
-# like "Country / setting" -> country_setting so the references below resolve.
-data <- read_xlsx("AstraPub_vFINAL.xlsx", sheet = "Extraction", skip = 5) %>% clean_names()
-
-# ── Frequency counts (map the breadth of the evidence) ──
-table(data$study_design)
-table(data$country_setting)
-
-# ── Publication trend ──
-# 'year' is not a separate charting column; derive it from the citation first:
-# data <- data %>% mutate(year = as.integer(stringr::str_extract(citation, "[0-9]{4}")))
-# ggplot(data, aes(x = year)) +
-#   geom_bar(fill = "steelblue") +
-#   labs(title = "Sources by Year", x = "Year", y = "Count") +
-#   theme_minimal()
-
-# ── Thematic categorisation ──
-# Add a 'theme' column during charting, then tabulate:
-# table(data$theme)
-
-# ── Country mapping ──
-data %>% count(country_setting, sort = TRUE)
-
-# ── Reproducibility: analysis software + package versions ──
-# Scoping reviews report HOW charted data were handled/summarised (PRISMA-ScR
-# Item 13) and, per PRISMA 2020 / data-availability best practice, where/how the
-# analysis is reproducible. Paste this output into the manuscript to state the
-# exact software and package versions used.
-sessionInfo()
-"""
-
-    elif research_type == "UMBRELLA_REVIEW":
-        return """# Astra-Pub: Umbrella Review R Template
-# The unit of synthesis is each INCLUDED REVIEW, not primary studies —
-# no statistical re-pooling of primary data. This template covers what
-# PRIOR 2022 asks an overview to report: the risk of bias / quality of each
-# review (Item 18a — here AMSTAR 2 confidence), the extent of primary-study
-# overlap (Item 17 — here the CCA), and certainty of evidence (Item 21 —
-# here a GRADE summary-of-findings table). PRIOR does not mandate these
-# particular tools; they are common choices.
-
-library(readxl)
-library(dplyr)
-library(ggplot2)
-
-# Load extraction data (one row per included review)
-# data <- read_xlsx("AstraPub_vFINAL.xlsx", sheet = "Data_Extraction")
-
-# ── AMSTAR-2 confidence tabulation ──
-table(data$amstar2_confidence)
-data %>%
-  count(amstar2_confidence) %>%
-  mutate(pct = round(100 * n / sum(n), 1))
-
-# ── Corrected Covered Area (CCA) — primary study overlap ──
-# Build the citation matrix from a long table with ONE ROW PER (review,
-# primary study) pair, e.g. columns review_id and primary_study_id:
-# overlap_long <- read_xlsx("AstraPub_vFINAL.xlsx", sheet = "Overlap")
-overlap_matrix <- as.matrix(table(overlap_long$review_id, overlap_long$primary_study_id))
-overlap_matrix[overlap_matrix > 1] <- 1   # a study counts once per review
-# CCA = (N - r) / (r * c - r) * 100
-# N = total citations (sum of 1s in the review x primary-study matrix)
-# r = number of UNIQUE PRIMARY STUDIES, c = number of included reviews.
-# (Pieper 2014: the correction subtracts r because each unique primary study
-#  appears at least once.) overlap_matrix: rows = reviews, cols = primary
-# studies, cells = 0/1 — so r = ncol (studies) and n_reviews = nrow (reviews).
-r <- ncol(overlap_matrix)         # unique primary studies
-n_reviews <- nrow(overlap_matrix) # included reviews (named, not `c`, which would mask base R's c())
-N <- sum(overlap_matrix)
-cca <- (N - r) / (r * n_reviews - r) * 100
-cca  # Pieper et al. 2014 thresholds: slight <5%, moderate 5-10%, high 10-15%, very high >15%
-# (CCA measures overlap, not heterogeneity.)
-
-# Per-primary-study citation frequency (identifies heavily shared studies)
-colSums(overlap_matrix) %>% sort(decreasing = TRUE)
-
-# ── Structured narrative synthesis across reviews ──
-# PRIOR/JBI: synthesise NARRATIVELY and tabulate the reviews side by side — do
-# NOT vote-count or pool effect estimates across overlapping reviews (that
-# double-counts the shared primary trials; see the CCA above). Present each
-# review's effect estimate next to its AMSTAR-2 confidence and GRADE certainty,
-# and read agreement in light of the overlap, not as independent corroboration.
-# AMSTAR-2 confidence is ordinal — make it an ordered factor so desc() sorts by
-# severity (High → Critically low), not alphabetically (its default for a string).
-amstar2_levels <- c("Critically low confidence", "Low confidence",
-                    "Moderate confidence", "High confidence")
-data %>%
-  mutate(amstar2_confidence = factor(amstar2_confidence, levels = amstar2_levels, ordered = TRUE)) %>%
-  arrange(condition_domain, desc(amstar2_confidence)) %>%
-  select(citation, condition_domain, overall_effect_estimate,
-         amstar2_confidence, certainty_of_evidence)
-
-# ── GRADE summary-of-findings table ──
-grade_table <- data.frame(
-  outcome              = character(),
-  n_reviews            = integer(),
-  amstar2_confidence   = character(),
-  certainty_of_evidence = character(),   # GRADE: High / Moderate / Low / Very low
-  summary_effect        = character()
-)
-# Populate one row per outcome/condition domain, then:
-# print(grade_table)
-"""
-
-    else:
-        return """# Astra-Pub: Descriptive Analysis R Template
-
-library(readxl)
-library(dplyr)
-library(ggplot2)
-
-# Load extraction data
-# data <- read_xlsx("AstraPub_vFINAL.xlsx", sheet = "Data_Extraction")
-
-# ── Study characteristics ──
-table(data$study_design)
-summary(data$year)
-summary(data$sample_size)
-
-# ── Publication trend ──
-ggplot(data, aes(x = year)) +
-  geom_histogram(binwidth = 1, fill = "steelblue") +
-  labs(title = "Publication Trend", x = "Year", y = "Count")
-
-# ── Summary table ──
-data %>%
-  group_by(study_design) %>%
-  summarise(n = n(), mean_sample = mean(sample_size, na.rm = TRUE))
-"""
+    """The R template for this research type and outcome type (r_templates.py)."""
+    return r_template(research_type, customisation.get("outcome_type", ""))
 
 
 # ============================================================
@@ -786,10 +528,12 @@ def build_reporting_checklist(research_type: str, checklist: str) -> List[Dict]:
 def run_statistical_synthesizer(
     summary:            Dict,
     playbook:           Dict,
-    framework_elements: Dict
+    framework_elements: Dict,
+    outcome_type:       str = ""
 ) -> Dict:
     """
     Main function — generates the complete statistical analysis plan.
+    `outcome_type` is one of OUTCOME_LABELS, chosen by the researcher.
     """
     print(f"\n{'='*60}")
     print(f"ASTRA-PUB: STATISTICAL SYNTHESIZER — Objective 5")
@@ -797,6 +541,10 @@ def run_statistical_synthesizer(
 
     research_type = playbook.get("research_id", "SYSTEMATIC_REVIEW")
     checklist     = playbook.get("checklist", "PRISMA 2020")
+    if research_type in NO_OUTCOME_TYPE:
+        outcome_type = "not_applicable"
+    elif outcome_type not in OUTCOME_LABELS:
+        outcome_type = ""   # not chosen: the plan stays general and says so
 
     print(f"  Research Type : {playbook.get('research_label')}")
     print(f"  Checklist     : {checklist}")
@@ -804,13 +552,13 @@ def run_statistical_synthesizer(
 
     # Step 1: Select base plan
     print("📊 Selecting base analysis plan...")
-    base_plan = select_base_plan(research_type)
+    base_plan = select_base_plan(research_type, outcome_type)
     print(f"  ✅ Base method: {base_plan.get('primary_method')}")
 
     # Step 2: Customise
     print("🔍 Customising plan for your specific research...")
     customisation = customise_analysis_plan(
-        summary, playbook, framework_elements, base_plan
+        summary, playbook, framework_elements, base_plan, outcome_type
     )
     print(f"  ✅ Outcome type: {customisation.get('outcome_type')}")
     print(f"  ✅ Method: {customisation.get('primary_method_confirmed')}")
@@ -884,5 +632,5 @@ if __name__ == "__main__":
         "outcome":      "LDL cholesterol, blood pressure, BMI"
     }
 
-    result = run_statistical_synthesizer(test_summary, test_playbook, test_framework)
+    result = run_statistical_synthesizer(test_summary, test_playbook, test_framework, "continuous")
     print(json.dumps(result, indent=2, ensure_ascii=False))

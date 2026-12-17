@@ -22,6 +22,7 @@ from dialogue import start_dialogue, continue_dialogue, get_last_message, refine
 from router import load_playbook, FRAMEWORKS, RESEARCH_TYPES
 from innovation_audit import run_innovation_audit
 from evidence_gatekeeper import run_evidence_gatekeeper
+from reference_checker import check_reference_list
 from screening import run_screening
 from statistical_synthesizer import run_statistical_synthesizer
 from quality_engine import run_quality_engine
@@ -101,6 +102,9 @@ class GatekeeperRequest(BaseModel):
     summary: dict
     audit: dict
 
+class ReferencesRequest(BaseModel):
+    references: str
+
 class ScreeningRequest(BaseModel):
     summary: dict
     playbook: dict
@@ -109,6 +113,8 @@ class SynthesizerRequest(BaseModel):
     summary: dict
     playbook: dict
     framework_elements: dict
+    # "binary", "continuous", "time_to_event" or "rate", chosen by the researcher
+    outcome_type: Optional[str] = ""
 
 class QualityRequest(BaseModel):
     summary: dict
@@ -116,6 +122,9 @@ class QualityRequest(BaseModel):
     playbook: dict
     screening: dict
     synthesizer: dict
+    # The saved project (without paper lists) and the ethics items ticked so far.
+    project: Optional[dict] = None
+    ethics_checks: Optional[dict] = None
 
 class PackagerRequest(BaseModel):
     # Optional (default {}): only required by the AI-drafting fallback, not
@@ -548,6 +557,17 @@ async def gatekeeper_run(req: GatekeeperRequest):
         raise HTTPException(status_code=504, detail="Evidence Gatekeeper timed out")
 
 
+@app.post("/references/check")
+async def references_check(req: ReferencesRequest):
+    """Checks the reference list of the manuscript against CrossRef and Europe PMC."""
+    loop = asyncio.get_event_loop()
+    try:
+        return await asyncio.wait_for(
+            loop.run_in_executor(executor, check_reference_list, req.references[:200000]), timeout=280.0)
+    except asyncio.TimeoutError:
+        raise HTTPException(status_code=504, detail="The reference check took too long")
+
+
 @app.post("/gatekeeper/citations.xlsx")
 async def gatekeeper_citations_excel(req: GatekeeperRequest):
     # Use the already-verified gatekeeper result stored in audit (_gatekeeper_result)
@@ -676,7 +696,7 @@ async def synthesizer_run(req: SynthesizerRequest):
     loop = asyncio.get_event_loop()
     try:
         result = await asyncio.wait_for(
-            loop.run_in_executor(executor, run_statistical_synthesizer, req.summary, req.playbook, req.framework_elements),
+            loop.run_in_executor(executor, run_statistical_synthesizer, req.summary, req.playbook, req.framework_elements, req.outcome_type or ""),
             timeout=60.0
         )
         return result
@@ -692,7 +712,7 @@ async def synthesizer_run(req: SynthesizerRequest):
 async def quality_run(req: QualityRequest):
     loop = asyncio.get_event_loop()
     def _run():
-        return run_quality_engine(req.summary, req.audit, req.playbook, req.screening, req.synthesizer)
+        return run_quality_engine(req.summary, req.audit, req.playbook, req.screening, req.synthesizer, req.project, req.ethics_checks)
     try:
         result = await asyncio.wait_for(loop.run_in_executor(executor, _run), timeout=60.0)
         return result

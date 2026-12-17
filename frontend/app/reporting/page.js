@@ -17,6 +17,74 @@ import { autoDetectChecklistItems } from '../lib/checklistAutodetect'
 import { API_BASE } from '../lib/apiBase'
 import { PRISMA_2020_CHECKLIST_VERSION, migratePrismaChecks } from '../lib/prismaChecklistMigration'
 
+const REFERENCE_STATUS = {
+  verified:    { label: 'Verified',        style: 'bg-green-950 text-green-300 border-green-700' },
+  check:       { label: 'Details differ',  style: 'bg-yellow-950 text-yellow-300 border-yellow-700' },
+  not_found:   { label: 'Not found',       style: 'bg-red-950 text-red-300 border-red-700' },
+  not_checked: { label: 'Not checked',     style: 'bg-gray-800 text-gray-400 border-gray-700' },
+}
+
+// Check of the manuscript's own reference list (reference_checker.py). It is
+// required before the manuscript step can be completed, again after each change.
+function ReferenceCheck({ references, check, current, checking, error, onCheck, onContinueWithout }) {
+  const c = check?.counts
+  return (
+    <div className="bg-gray-950 border border-gray-800 rounded-xl p-4 space-y-3">
+      <div>
+        <p className="text-sm text-white font-medium">Reference check (required)</p>
+        <p className="text-gray-500 text-xs mt-0.5 leading-relaxed">
+          Looks up every reference in CrossRef and Europe PMC and compares title, authors, year and journal. No AI is used.
+        </p>
+      </div>
+      <button onClick={onCheck} disabled={checking || !references.trim()}
+        className="w-full bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-sm font-medium py-2.5 rounded-xl transition">
+        {checking ? 'Checking the references… (up to a few minutes)' : check && !check.failed ? '↺ Check the references again' : 'Check the references'}
+      </button>
+      {!references.trim() && <p className="text-gray-500 text-xs">Write your reference list first.</p>}
+      {error && (
+        <div className="space-y-1">
+          <p className="text-red-400 text-xs">{error}</p>
+          <button onClick={onContinueWithout} className="text-gray-400 hover:text-white text-xs underline transition">
+            Continue without the check (this is recorded in your audit trail)
+          </button>
+        </div>
+      )}
+      {check && !current && !checking && references.trim() && (
+        <p className="text-yellow-400 text-xs">⚠ The reference list changed after this check. Please check it again.</p>
+      )}
+      {check?.failed && current && (
+        <p className="text-yellow-400 text-xs">⚠ You continued without the check. These references are not verified.</p>
+      )}
+      {c && (
+        <>
+          <p className="text-gray-300 text-xs">
+            {c.total} references: {c.verified} verified, {c.check} with different details, {c.not_found} not found{c.not_checked > 0 ? `, ${c.not_checked} not checked` : ''}.
+            {(c.check > 0 || c.not_found > 0) && ' Correct these, or check them by hand.'}
+          </p>
+          <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
+            {(check.results || []).map(r => {
+              const s = REFERENCE_STATUS[r.status] || REFERENCE_STATUS.not_checked
+              return (
+                <div key={r.n} className="bg-gray-900 border border-gray-800 rounded-lg p-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="text-xs text-gray-300 leading-relaxed min-w-0 break-words">{r.n}. {r.reference}</p>
+                    <span className={`shrink-0 text-[10px] font-medium px-2 py-0.5 rounded-full border ${s.style}`}>{s.label}</span>
+                  </div>
+                  {(r.notes || []).map((note, i) => <p key={i} className="text-xs text-yellow-400/80 mt-1 break-words">{note}</p>)}
+                  {r.record?.doi && (
+                    <a href={`https://doi.org/${r.record.doi}`} target="_blank" rel="noopener noreferrer"
+                      className="text-xs text-blue-400 hover:text-blue-300 underline break-all">{r.record.source} record</a>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
 // Which step numbers this page (/reporting) covers, per research type.
 // SR, Umbrella Review, RCT: 11,12. Meta-Analysis: 12,13. Scoping Review:
 // 9,10. Cohort Study: 10,11 (labelled "results & flow" + manuscript).
@@ -604,6 +672,10 @@ export default function ReportingPage() {
   const [activeStepNumber, setActiveStepNumber] = useState(11)
   const [reportingStepNumbers, setReportingStepNumbers] = useState([11, 12])
   const [staleWarning, setStaleWarning] = useState(null)
+  const [referenceCheck, setReferenceCheck]     = useState(null)   // last check of the reference list
+  const [referencesToSave, setReferencesToSave] = useState(null)
+  const [checkingRefs, setCheckingRefs]         = useState(false)
+  const [refError, setRefError]                 = useState('')
 
   const router = useRouter()
   const hasRun = useRef(false)
@@ -644,6 +716,7 @@ export default function ReportingPage() {
       setRctFlow(d.rctFlow || rctFlow)
       setCohortFlow(d.cohortFlow || cohortFlow)
       setSections(d.sections || {})
+      setReferenceCheck(d.referenceCheck || null)
       // Seed from auto-detected items ONCE: only if the researcher has no saved
       // checks yet AND we have not already seeded. A returning researcher's own
       // checks/unchecks are kept exactly — auto-detect never re-clobbers them.
@@ -921,7 +994,7 @@ ${JSON.stringify(grounding, _draftReplacer, 2)}`
   }, {})
 
   // ── Save ──────────────────────────────────────────────────────
-  const saveData = () => {
+  const saveData = (refCheck = referenceCheck) => {
     const id = sessionStorage.getItem('active_research_id')
     if (!id) return
     const data = {
@@ -954,11 +1027,52 @@ ${JSON.stringify(grounding, _draftReplacer, 2)}`
       // every item (addressed and not), not only the ticked ones.
       authorChecklistFull:  checklistItems.map(i => ({ item: i.item, label: i.label, checked: !!checkedItems[i.item], optional: !!i.optional })),
       checks,
+      referenceCheck: refCheck || undefined,
     }
     saveStepData(id, 'reporting', data)
     markDependentsStale(id, 'reporting')
     sessionStorage.setItem('reporting', JSON.stringify(data))
   }
+
+  // ── Check of the reference list ───────────────────────────────
+  const referenceText     = (sections.references || '').trim()
+  const referencesCurrent = !!referenceText && referenceCheck?.text === referenceText
+  const checkReferences = async () => {
+    setCheckingRefs(true)
+    setRefError('')
+    try {
+      const res = await fetch(`${API_BASE}/references/check`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ references: referenceText }),
+      })
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      const data = await res.json()
+      if (!data.counts?.total) throw new Error('no references')
+      if (data.counts.not_checked === data.counts.total) throw new Error('no answer')
+      const result = { ...data, text: referenceText, checkedAt: Date.now() }
+      setReferenceCheck(result)
+      setReferencesToSave(result)
+    } catch (e) {
+      setRefError(e.message === 'no references'
+        ? 'No references were recognised in the text. Write one reference per line, or number them.'
+        : 'The references could not be checked: the check service did not answer. Please try again.')
+    }
+    setCheckingRefs(false)
+  }
+  const continueWithoutReferenceCheck = () => {
+    const result = { failed: true, text: referenceText, checkedAt: Date.now() }
+    setReferenceCheck(result)
+    setReferencesToSave(result)
+    setRefError('')
+  }
+  // Saved here, and not inside the request above, so that text written while
+  // the check was running is saved with it.
+  useEffect(() => {
+    if (!referencesToSave) return
+    saveData(referencesToSave)
+    setReferencesToSave(null)
+  }, [referencesToSave])
 
   const dismissStaleWarning = () => {
     const id = sessionStorage.getItem('active_research_id')
@@ -1221,6 +1335,7 @@ VERDICT: NEEDS WORK`
 
   // ── User's own action: complete the reporting cluster for this research's type ──
   const confirmComplete = () => {
+    if (!referencesCurrent) return
     saveData()
     const id = sessionStorage.getItem('active_research_id')
     if (id) reportingStepNumbers.forEach(n => markStepComplete(id, n))
@@ -1544,8 +1659,8 @@ VERDICT: NEEDS WORK`
             </div>
             <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-6">
               {MANUSCRIPT_SECTIONS.map(s => (
+                <div key={s.key} className="space-y-3">
                 <ManuscriptSection
-                  key={s.key}
                   label={s.label}
                   required={s.required}
                   value={sections[s.key] || ''}
@@ -1553,6 +1668,11 @@ VERDICT: NEEDS WORK`
                   onDraft={() => draftSection(s.key, s.label)}
                   rows={s.key === 'methods' || s.key === 'results' ? 8 : 5}
                 />
+                {s.key === 'references' && (
+                  <ReferenceCheck references={sections.references || ''} check={referenceCheck} current={referencesCurrent}
+                    checking={checkingRefs} error={refError} onCheck={checkReferences} onContinueWithout={continueWithoutReferenceCheck} />
+                )}
+                </div>
               ))}
             </div>
           </div>
@@ -1768,11 +1888,17 @@ Yours sincerely,
               className="flex-1 bg-purple-700 hover:bg-purple-600 disabled:opacity-50 text-white text-sm font-medium py-3 rounded-xl transition">
               {reviewing ? 'Reviewing...' : reviewResult ? '↺ Re-run Review' : '🔍 Review'}
             </button>
-            <button onClick={confirmComplete}
-              className="flex-1 bg-green-600 hover:bg-green-500 text-white text-sm font-medium py-3 rounded-xl transition">
+            <button onClick={confirmComplete} disabled={!referencesCurrent}
+              className="flex-1 bg-green-600 hover:bg-green-500 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-medium py-3 rounded-xl transition">
               ✓ Verify &amp; Complete {stepRangeLabel}
             </button>
           </div>
+        )}
+
+        {canReview && !referencesCurrent && (
+          <p className="text-yellow-400 text-xs">
+            ⚠ Check the reference list before you complete this step: Manuscript tab, under References.
+          </p>
         )}
 
         {!hasMinData && (

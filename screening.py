@@ -329,7 +329,7 @@ def build_vfinal_schema(
                 "columns": fulltext_columns,
                 "rows":    []
             },
-            "Data_Extraction": {
+            "Extraction": {
                 "columns": extraction_columns,
                 "rows":    []
             },

@@ -26,8 +26,10 @@ function doiHref(doi) {
 // each cited number to the real paper (title, year, source, DOI) so the
 // researcher can open and check the evidence. Older saved audits don't have
 // this field, so nothing is rendered for them.
-function ReferencedPapers({ papers }) {
+function ReferencedPapers({ papers, raw }) {
   if (!papers?.length) return null
+  // Result of the Evidence Gatekeeper for the same paper, once it has run
+  const checked = new Map((raw || []).filter(p => typeof p.verified === 'boolean').map(p => [p.title, p.verified]))
   return (
     <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-2">
       <h2 className="text-sm font-medium text-gray-400">Papers referenced above</h2>
@@ -40,6 +42,12 @@ function ReferencedPapers({ papers }) {
             {href && (
               <> · <a href={href} target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:text-blue-300 underline">DOI</a></>
             )}
+            {' · '}
+            {checked.get(p.title) === true
+              ? <span className="text-green-400">verified</span>
+              : checked.get(p.title) === false
+              ? <span className="text-yellow-500">not verified</span>
+              : <span className="text-gray-500">not checked yet</span>}
           </div>
         )
       })}
@@ -101,7 +109,7 @@ function AuditView({ audit, onContinue }) {
           </div>
         )}
 
-        <ReferencedPapers papers={audit?.referenced_papers} />
+        <ReferencedPapers papers={audit?.referenced_papers} raw={audit?._raw_papers} />
 
         <button onClick={onContinue}
           className="w-full bg-blue-600 hover:bg-blue-500 text-white font-medium py-3 rounded-xl text-sm transition">
@@ -111,6 +119,11 @@ function AuditView({ audit, onContinue }) {
     </main>
   )
 }
+
+// The Evidence Gatekeeper run in progress, per project. It lives outside the
+// page because a run goes on when the researcher opens another page. After a
+// browser reload it is empty, so a run that was cut off starts again.
+const gatekeeperRuns = new Map()
 
 export default function Audit() {
   const [summary, setSummary] = useState(null)
@@ -236,11 +249,13 @@ export default function Audit() {
         // still in progress when the researcher last navigated away, pick
         // up where it left off instead of showing a clickable button.
         const gk = r?.data?.gatekeeper
-        if (gk?._pending) {
+        if (gk?._pending && gatekeeperRuns.has(id)) {
           setGkLoading(true)
           startGatekeeperPoll(id)
-        } else if (gk) {
+        } else if (gk && !gk._pending) {
           setGatekeeper(gk)
+        } else {
+          runGatekeeper(r.data.audit, s)
         }
         setLoading(false)
         return
@@ -253,6 +268,11 @@ export default function Audit() {
 
   const runAudit = async (s) => {
     setLoading(true)
+    // A check of the previous papers that is still running no longer counts.
+    const projectId = sessionStorage.getItem('active_research_id')
+    gatekeeperRuns.delete(projectId)
+    if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null }
+    setGkLoading(false)
 
     // Database choice for this run, in priority order:
     //   1. the researcher's own selection (set on the Database Selector page);
@@ -335,8 +355,8 @@ export default function Audit() {
       const { _scored_sample, ...slimData } = data
       const dataWithKeywords = { ...slimData, _keywords_used: s.keywords }
       setAudit(dataWithKeywords)
-      const id = sessionStorage.getItem('active_research_id')
-      if (id) saveStepData(id, 'audit', dataWithKeywords)
+      if (projectId) saveStepData(projectId, 'audit', dataWithKeywords)
+      runGatekeeper(dataWithKeywords, s)
 
     } catch (err) {
       setError(err?.code === 'STORAGE_FULL'
@@ -363,27 +383,23 @@ export default function Audit() {
       const requestFailed = (data.failed_databases || []).includes(dbId)
       const sourceLabel = SOURCE_KEYS[dbId]
 
-      setAudit(prev => {
-        if (!prev) return prev
+      const id   = sessionStorage.getItem('active_research_id')
+      const prev = getResearch(id)?.data?.audit || audit
+      if (!requestFailed && prev) {
         const updated = {
           ...prev,
-          failed_databases: requestFailed
-            ? prev.failed_databases
-            : (prev.failed_databases || []).filter(id => id !== dbId),
-          database_breakdown: requestFailed
-            ? prev.database_breakdown
-            : { ...prev.database_breakdown, [sourceLabel]: (data.papers || []).length },
+          failed_databases: (prev.failed_databases || []).filter(d => d !== dbId),
+          database_breakdown: { ...prev.database_breakdown, [sourceLabel]: (data.papers || []).length },
           // Replace any earlier (failed/stale) entries from this database
           // with the fresh ones, so continuing to Database Selector later
           // sees the retried results instead of the original failure.
-          _raw_papers: requestFailed
-            ? prev._raw_papers
-            : [...(prev._raw_papers || []).filter(p => p.source !== sourceLabel), ...(data.papers || [])],
+          _raw_papers: [...(prev._raw_papers || []).filter(p => p.source !== sourceLabel), ...(data.papers || [])],
         }
-        const id = sessionStorage.getItem('active_research_id')
+        setAudit(updated)
         if (id) saveStepData(id, 'audit', updated)
-        return updated
-      })
+        // New papers: check the whole list again.
+        if (data.papers?.length) runGatekeeper(updated, summary)
+      }
     } catch {
       // Leave the failed state as-is — the Retry button stays visible.
     }
@@ -391,9 +407,15 @@ export default function Audit() {
   }
 
   // --- Evidence Gatekeeper: run CrossRef verification on the audit papers ---
-  const runGatekeeper = async () => {
+  // Starts by itself after every audit. The papers are given as arguments,
+  // because the page state may still hold the previous audit.
+  const runGatekeeper = async (audit, summary) => {
     if (!audit) return
-    const id = sessionStorage.getItem('active_research_id')
+    const id  = sessionStorage.getItem('active_research_id')
+    const run = Symbol('gatekeeper run')
+    gatekeeperRuns.set(id, run)
+    const isCurrent = () => gatekeeperRuns.get(id) === run
+    setGatekeeper(null)
     setGkLoading(true)
     setGkError('')
     // Persist a pending marker immediately, before awaiting the fetch. This
@@ -411,7 +433,7 @@ export default function Audit() {
       })
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const data = await res.json()
-      setGatekeeper(data)
+      if (!isCurrent()) return   // the papers changed meanwhile
 
       // Carry the per-paper relevance judgment (and now stance) back onto
       // audit._raw_papers (same index alignment citation_export.py relies
@@ -434,21 +456,34 @@ export default function Audit() {
           doi:              verifiedPapers[i]?.doi,
         })),
       }
-      setAudit(updatedAudit)
-
       // Persist into research state (standing rule: each step saves its result)
       if (id) {
-        saveStepData(id, 'gatekeeper', data)
         saveStepData(id, 'audit', updatedAudit)
+        saveStepData(id, 'gatekeeper', data)
       }
+      setAudit(updatedAudit)
+      setGatekeeper(data)
 
     } catch (err) {
-      setGkError('Verification failed. Make sure the API is running and try again.')
-      // Clear the pending marker so a return visit (or this same mount)
-      // shows the button as retryable instead of stuck "still verifying".
+      if (!isCurrent()) return
+      setGkError(err?.code === 'STORAGE_FULL'
+        ? 'The check finished, but your browser storage is full, so its result could not be saved. Delete or export an older project and run it again.'
+        : 'The check did not finish. Make sure the API is running and try again.')
+      // Clear the pending marker so a return visit starts the check again.
       if (id) saveStepData(id, 'gatekeeper', null)
     }
+    gatekeeperRuns.delete(id)
     setGkLoading(false)
+  }
+
+  // The check service could not be reached: the researcher may go on, and the
+  // project keeps a record that the papers were not checked.
+  const continueWithoutCheck = () => {
+    const record = { _failed: true, _failedAt: Date.now() }
+    setGatekeeper(record)
+    const id = sessionStorage.getItem('active_research_id')
+    if (id) saveStepData(id, 'gatekeeper', record)
+    confirmComplete()
   }
 
   // --- Download the verified-citations Excel from the backend route ---
@@ -590,6 +625,7 @@ export default function Audit() {
 
   // Gatekeeper verification numbers (safe optional chaining)
   const pv = gatekeeper?.paper_verification
+  const papersChecked = !!pv || !!gatekeeper?._failed
   const gkVerified = pv?.verified ?? 0
   // QA fix V1: off-topic papers are no longer sent to CrossRef, so the
   // rate is over papers actually CHECKED. Older results (no `checked` key)
@@ -611,7 +647,7 @@ export default function Audit() {
     Contrasts: 'bg-orange-950 text-orange-300 border-orange-700',
     Mentions:  'bg-gray-800 text-gray-400 border-gray-700',
   }
-  const classifiedPapers = gatekeeper ? (audit?._raw_papers || []) : []
+  const classifiedPapers = pv ? (audit?._raw_papers || []) : []
   const matchedPapers = classifiedPapers
     .filter(p => p.domain_relevant === true)
     .slice()
@@ -726,7 +762,7 @@ export default function Audit() {
           </div>
         )}
 
-        <ReferencedPapers papers={audit?.referenced_papers} />
+        <ReferencedPapers papers={audit?.referenced_papers} raw={audit?._raw_papers} />
 
         {/* ============================================================ */}
         {/* Evidence Gatekeeper (Objective 2) — Zero-Hallucination check */}
@@ -735,13 +771,14 @@ export default function Audit() {
           <div>
             <h2 className="text-sm font-medium text-gray-200">Evidence Gatekeeper — Zero-Hallucination Verification</h2>
             <p className="text-xs text-gray-500 mt-1">
-              Every citation is cross-checked against CrossRef and Europe PMC (DOI, title and first author) to confirm it is a real, published work.
+              The papers that fit your topic, and every paper cited above, are looked up in CrossRef and Europe PMC (DOI, title and
+              first author) to confirm that they are real, published works. The check starts by itself and must finish before you continue.
             </p>
           </div>
 
           {/* Run button (shown until a result exists; allows re-running too) */}
           <button
-            onClick={runGatekeeper}
+            onClick={() => runGatekeeper(audit, summary)}
             disabled={gkLoading || !audit}
             className="w-full bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-medium py-3 rounded-xl text-sm transition flex items-center justify-center gap-2"
           >
@@ -751,7 +788,7 @@ export default function Audit() {
                 Verifying citations against CrossRef...
               </>
             ) : (
-              gatekeeper ? 'Re-run Verification' : 'Verify Citations — Evidence Gatekeeper'
+              pv ? 'Re-run Verification' : 'Verify Citations — Evidence Gatekeeper'
             )}
           </button>
 
@@ -763,6 +800,17 @@ export default function Audit() {
 
           {gkError && (
             <p className="text-red-400 text-xs">{gkError}</p>
+          )}
+          {gkError && !gkLoading && !papersChecked && (
+            <button
+              onClick={continueWithoutCheck}
+              className="text-gray-400 hover:text-white text-xs underline transition"
+            >
+              Continue without the check (this is recorded in your audit trail)
+            </button>
+          )}
+          {gatekeeper?._failed && !gkLoading && (
+            <p className="text-yellow-400 text-xs">⚠ You continued without the check. The papers of this audit are not verified.</p>
           )}
 
           {/* Verification result panel */}
@@ -793,6 +841,7 @@ export default function Audit() {
                   (often preprints, conference abstracts, or very recent records not yet indexed) and are flagged rather
                   than presented as confirmed.
                   {pv?.author_mismatch > 0 && ` ${pv.author_mismatch} of them have a matching record with a different author: check these first.`}
+                  {pv?.journal_differs > 0 && ` For ${pv.journal_differs} verified paper(s) the journal name in the record differs from the one in the database.`}
                 </p>
                 {gkNotChecked > 0 && (
                   <p className="text-gray-500 text-xs mt-2 leading-relaxed">
@@ -906,11 +955,18 @@ export default function Audit() {
           </button>
           <button
             onClick={selectedField ? refineDirection : confirmComplete}
-            className="flex-1 bg-blue-600 hover:bg-blue-500 text-white font-medium py-3 rounded-xl text-sm transition"
+            disabled={!selectedField && !papersChecked}
+            className="flex-1 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-medium py-3 rounded-xl text-sm transition"
           >
-            {selectedField ? 'Search This Direction →' : 'Continue with Original Idea →'}
+            {selectedField ? 'Search This Direction →' : !papersChecked && gkLoading ? 'Checking the papers…' : 'Continue with Original Idea →'}
           </button>
         </div>
+
+        {!selectedField && !papersChecked && (
+          <p className="text-gray-500 text-xs text-center">
+            You can continue when the papers have been checked.
+          </p>
+        )}
 
         {selectedField && (
           <p className="text-green-500 text-xs text-center">

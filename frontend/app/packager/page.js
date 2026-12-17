@@ -212,6 +212,7 @@ export default function Packager() {
     setAuthorChecklist(data.author_checklist || data.prisma_checklist || [])
     setAuthorChecklistFull(data.author_checklist_full || [])
     setUserNotes(data.user_notes || '')
+    setUserEdits(data.user_edits || [])
     if (data.flow_diagram) setFlowNumbers(prev => ({ ...prev, ...data.flow_diagram }))
     if (data.checks) setChecks(data.checks)
   }
@@ -297,7 +298,7 @@ export default function Packager() {
   }
 
   const recordEdit = (field, oldVal, newVal) => setUserEdits(prev => [...prev, { field, oldValue: String(oldVal || '').slice(0,100), newValue: String(newVal || '').slice(0,100), timestamp: new Date().toISOString() }])
-  const updateSection = (key, value) => { recordEdit(`section.${key}`, sections[key]?.slice(0,80), value.slice(0,80)); setSections(prev => ({ ...prev, [key]: value })) }
+  const updateSection = (key, value) => { recordEdit(`section.${key}`, sections[key]?.slice(0,80), value.slice(0,80)); setSections(prev => ({ ...prev, [key]: value })); syncToReporting({ sections: { ...sections, [key]: value } }) }
   const updateFlowNumber = (key, value) => {
     recordEdit(`flow.${key}`, flowNumbers[key], value)
     setFlowNumbers(prev => {

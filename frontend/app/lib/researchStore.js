@@ -245,10 +245,20 @@ export function updateResearch(id, changes) {
 export function saveStepData(id, stepKey, data) {
   const research = getResearch(id)
   if (!research) return null
+  const now = Date.now()
   const updated = {
     ...research,
-    lastUpdated: Date.now(),
-    data: { ...research.data, [stepKey]: data }
+    lastUpdated: now,
+    data: { ...research.data, [stepKey]: data },
+    // When each step was saved, for the audit trail. Projects saved before
+    // this existed have no first date, so it is left out instead of guessed.
+    stepLog: {
+      ...research.stepLog,
+      [stepKey]: {
+        firstSaved: research.stepLog?.[stepKey]?.firstSaved ?? (research.data?.[stepKey] ? null : now),
+        lastSaved: now,
+      },
+    },
   }
   safeSetItem(researchKey(id), JSON.stringify(updated))
   return updated
@@ -302,7 +312,9 @@ export function markStepComplete(id, stepNumber) {
     : [...research.completedSteps, stepNumber].sort((a, b) => a - b)
 
   const nextStep = Math.max(research.currentStep, stepNumber + 1)
-  return updateResearch(id, { completedSteps, currentStep: nextStep })
+  // The date of the last confirmation, for the audit trail.
+  const completedAt = { ...research.completedAt, [stepNumber]: Date.now() }
+  return updateResearch(id, { completedSteps, completedAt, currentStep: nextStep })
 }
 
 // ============================================================

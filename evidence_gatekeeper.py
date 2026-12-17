@@ -164,9 +164,10 @@ def verify_paper_crossref(paper: Dict) -> Dict:
 
                 surnames    = [a.get("family") or a.get("name") or "" for a in work.get("author", [])]
                 author_ok   = _authors_match(paper.get("authors"), surnames)
+                # A lower title match is enough only when the author agrees too.
                 if similarity > 0.3 and author_ok is False:
                     mismatch = mismatch or (f"DOI {doi}", surnames)
-                elif similarity > 0.3:
+                elif similarity > (0.3 if author_ok else 0.6):
                     return {
                         "author_match":  author_ok,
                         "verified":      True,
@@ -334,6 +335,45 @@ def _epmc_surnames(rec: Dict) -> List[str]:
     return [re.sub(r"\s+[A-Z][A-Z\-]{0,4}$", "", n) for n in names if n]
 
 
+def journals_match(record: str, other: str, inside: bool = False):
+    """True / False, or None when one side has no journal. Abbreviated names
+    count as equal ("Arch Pediatr Adolesc Med"), and so do initials ("JAMA").
+    With inside=True, `other` is a whole reference that should contain it."""
+    small = {"the", "of", "and", "in", "for", "on", "a", "an", "de", "la", "der", "und", "et", "journal", "j", "official", "international", "int"}
+
+    def words(text):
+        text = unicodedata.normalize("NFKD", str(text or ""))
+        plain = "".join(c for c in text if not unicodedata.combining(c)).lower().replace("paed", "ped")
+        return re.findall(r"[^\W_]+", plain)
+
+    def letters(ws):
+        return "".join(w[0] for w in ws if w not in ("the", "of", "and", "in", "for", "on"))
+
+    # Databases add to the name: "Lung India : official organ of ...", "Autism (London)"
+    main = re.split(r"\s[:=]\s|\(", str(record or ""))[0]
+    if not main.strip() or not str(other or "").strip() or "N/A" in (record, other):
+        return None
+    a, b = words(main), words(other)
+    if len(letters(a)) > 2 and letters(a) in b or not inside and len(letters(b)) > 2 and letters(b) in a or "".join(a) in (b if inside else ["".join(b)]):
+        return True
+    a, b = [w for w in a if w not in small] or a, [w for w in b if w not in small] or b
+
+    def in_order(short, long):
+        at = 0
+        for w in short:
+            while at < len(long) and not (long[at].startswith(w) or (len(long[at]) > 1 and w.startswith(long[at]))):
+                at += 1
+            if at == len(long):
+                return False
+            at += 1
+        return True
+
+    if not inside:
+        return in_order(a, b) or in_order(b, a)
+    # In a reference the journal words stand next to each other, maybe abbreviated.
+    return any(in_order(a, b[i:i + len(a)]) for i in range(len(b) - len(a) + 1))
+
+
 def _title_similarity(title1: str, title2: str) -> float:
     """Simple word overlap similarity between two titles."""
     words1 = set(title1.lower().split())
@@ -379,7 +419,7 @@ def verify_paper_europepmc(paper: Dict) -> Dict:
     """Fallback verification against Europe PMC (PubMed/MEDLINE + more).
 
     Tries DOI then title; applies the SAME similarity gate as the CrossRef
-    path (DOI lookup: >0.3 title-sanity; title search: >0.6). Returns a
+    path (DOI lookup: >0.6, or >0.3 when the author agrees; title search: >0.6). Returns a
     verified result dict on a confident match, or None so the caller falls
     through to the normal "unverified" result. Never raises.
     """
@@ -400,10 +440,10 @@ def verify_paper_europepmc(paper: Dict) -> Dict:
 
     def _record(best, gate, method_label):
         sim, rec = best
-        if rec is None or sim <= gate:
+        if rec is None:
             return None
         author_ok = _authors_match(paper.get("authors"), _epmc_surnames(rec))
-        if author_ok is False:
+        if author_ok is False or sim <= (gate if author_ok else 0.6):
             return None
         pmid    = rec.get("pmid") or rec.get("id") or ""
         # Take the DOI only from the paper's OWN metadata, never from Europe
@@ -432,7 +472,7 @@ def verify_paper_europepmc(paper: Dict) -> Dict:
         }
 
     try:
-        # DOI lookup first (a strong identifier -> lenient 0.3 title-sanity gate)
+        # DOI lookup first (a strong identifier -> lower title gate when the author agrees)
         if doi.startswith("10."):
             m = _record(_best(_europepmc_get({"query": f'DOI:"{doi}"', "format": "json",
                                               "pageSize": 5, "resultType": "lite"})), 0.3, "DOI")
@@ -724,7 +764,7 @@ def build_audit_trail(
             "papers_found":        audit.get("papers_found", 0),
             "existing_research":   audit.get("existing_research", "N/A"),
             "assessment":          audit.get("assessment", "N/A"),
-            "databases_searched":  ["PubMed", "Semantic Scholar"],
+            "databases_searched":  audit.get("databases_searched") or [],
         },
         "paper_verification": {
             "total_papers":    total_papers,
@@ -733,6 +773,7 @@ def build_audit_trail(
             "verified":        verified_count,
             "unverified":      unverified_count,
             "author_mismatch": sum(1 for p in verified_papers if p.get("author_match") is False),
+            "journal_differs": sum(1 for p in verified_papers if p.get("journal_match") is False),
             "verification_rate": f"{(verified_count/checked_count*100):.1f}%" if checked_count > 0 else "N/A",
             "papers":          verified_papers
         },
@@ -1040,6 +1081,8 @@ def run_evidence_gatekeeper(summary: Dict, audit: Dict) -> Dict:
     print(f"  ℹ️  CrossRef responses (status: count): {stats}")
 
     for vp, p in zip(verified_papers, papers):
+        # The journal of the record against the journal the database gave.
+        vp["journal_match"]    = journals_match(vp.get("journal"), p.get("journal")) if vp.get("verified") else None
         vp["domain_relevant"]  = p.get("domain_relevant")
         vp["stance"]           = p.get("stance", "")
         vp["relevance_reason"] = p.get("relevance_reason", "")

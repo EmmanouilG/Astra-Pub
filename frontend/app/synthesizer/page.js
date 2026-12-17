@@ -16,6 +16,43 @@ function getSynthesizerStepNumbers(researchTypeKey) {
   return nums.length ? nums : [10]
 }
 
+// Types of primary outcome (keys as in statistical_synthesizer.py). The method,
+// the effect measure, the tests and the R code follow from this choice.
+const OUTCOME_TYPES = [
+  { key: 'binary',        label: 'Yes/no',           hint: 'An event happens or not: cured, died, admitted to hospital' },
+  { key: 'continuous',    label: 'Measurement',      hint: 'A score or a value: pain score, blood pressure, days' },
+  { key: 'time_to_event', label: 'Time to event',    hint: 'How long until it happens: survival, time to relapse' },
+  { key: 'rate',          label: 'Events over time', hint: 'How often it happens in a period: falls per year' },
+]
+// Scoping and umbrella reviews estimate no effect of their own.
+const needsOutcomeType = (typeKey) => !['SCOPING_REVIEW', 'UMBRELLA_REVIEW'].includes(typeKey)
+
+function OutcomeTypePicker({ value, outcome, onPick, busy }) {
+  return (
+    <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-4">
+      <div>
+        <h2 className="text-sm font-medium text-white mb-1">What type is your primary outcome?</h2>
+        <p className="text-gray-500 text-xs">The method, the effect measure, the tests and the R code follow from this choice.</p>
+      </div>
+      {outcome && (
+        <div className="bg-gray-800 rounded-xl px-4 py-3">
+          <p className="text-gray-500 text-xs mb-1">Your outcome, from the research question step</p>
+          <p className="text-gray-200 text-xs leading-relaxed whitespace-pre-wrap">{outcome}</p>
+        </div>
+      )}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {OUTCOME_TYPES.map(t => (
+          <button key={t.key} onClick={() => onPick(t.key)} disabled={busy} aria-pressed={value === t.key}
+            className={`text-left p-4 rounded-xl border transition disabled:opacity-50 ${value === t.key ? 'border-blue-500 bg-blue-950' : 'border-gray-700 bg-gray-800 hover:border-gray-500'}`}>
+            <p className="text-sm text-white font-medium">{value === t.key ? '✓ ' : ''}{t.label}</p>
+            <p className="text-xs text-gray-400 mt-1 leading-relaxed">{t.hint}</p>
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 function EditableField({ label, value, onSave, hint, mono = false }) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft]     = useState(value || '')
@@ -125,6 +162,9 @@ export default function Synthesizer() {
   const hasRun = useRef(false)
   const [isCohortView, setIsCohortView] = useState(false)
   const [isRctCompletedView, setIsRctCompletedView] = useState(false)
+  const [typeKey, setTypeKey]         = useState('SYSTEMATIC_REVIEW')
+  const [outcomeText, setOutcomeText] = useState('')      // the outcome written in the PICO step
+  const [planError, setPlanError]     = useState('')
 
   useEffect(() => {
     if (hasRun.current) return
@@ -136,6 +176,8 @@ export default function Synthesizer() {
       if (r) setIsRctCompletedView(r.researchTypeKey === 'RCT_COMPLETED')
       if (r) setTotalSteps(getStepCount(r.researchTypeKey || 'SYSTEMATIC_REVIEW'))
       if (r) setSynthStepNumbers(getSynthesizerStepNumbers(r.researchTypeKey))
+      if (r) setTypeKey(r.researchTypeKey || 'SYSTEMATIC_REVIEW')
+      if (r) setOutcomeText(r.data?.cohortOutcomes?.definition || r.data?.rctOutcomes?.primary || r.data?.pico?.O || '')
       if (r?.data?.synthesizer) {
         loadData(r.data.synthesizer)
         const synthSteps = getSynthesizerStepNumbers(r.researchTypeKey)
@@ -144,9 +186,10 @@ export default function Synthesizer() {
         return
       }
     }
-    const stored = sessionStorage.getItem('final_summary')
-    if (!stored) { router.push('/'); return }
-    runSynthesizer(JSON.parse(stored))
+    if (!sessionStorage.getItem('final_summary')) { router.push('/'); return }
+    // The researcher chooses the outcome type first; the plan follows from it.
+    if (needsOutcomeType(id ? getResearch(id)?.researchTypeKey : undefined)) { setLoading(false); return }
+    runSynthesizer('')
   }, [])
 
   const loadData = (data) => {
@@ -164,34 +207,59 @@ export default function Synthesizer() {
     setRCode(data.r_code_template || '')
     setReportingChecklist(data.reporting_checklist || [])
     setUserNotes(data.user_notes || '')
+    setUserEdits(data.user_edits || [])
     if (data.checks) setChecks(data.checks)
   }
 
-  const runSynthesizer = async (summary) => {
+  // Makes the plan for an outcome type. An existing plan is replaced; notes and
+  // the list of edits stay, and the checklist starts again.
+  const runSynthesizer = async (outcomeType) => {
     setLoading(true)
+    setPlanError('')
     try {
-      const screening     = sessionStorage.getItem('screening')
-      const playbook      = sessionStorage.getItem('playbook')
-      const screeningData = screening ? JSON.parse(screening) : {}
+      const id       = sessionStorage.getItem('active_research_id')
+      const saved    = (id && getResearch(id)?.data) || {}
+      const summary  = JSON.parse(sessionStorage.getItem('final_summary') || 'null') || saved.dialogue?.summary || {}
+      const playbook = JSON.parse(sessionStorage.getItem('playbook') || 'null') || saved.playbook || {}
+      const pico     = saved.pico || {}
       const res = await fetch(`${API_BASE}/synthesizer/run`, {
         method:  'POST',
         headers: { 'Content-Type': 'application/json' },
         body:    JSON.stringify({
           summary,
-          screening:          screeningData,
-          playbook:           playbook ? JSON.parse(playbook) : {},
-          framework_elements: screeningData.framework_elements || {}
+          playbook,
+          framework_elements: { population: pico.P, intervention: pico.I, comparator: pico.C, outcome: outcomeText || pico.O },
+          outcome_type: outcomeType,
         })
       })
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const data = await res.json()
+      if (synthesizer) {
+        const label = (key) => OUTCOME_TYPES.find(t => t.key === key)?.label || 'not chosen'
+        data.user_notes = userNotes
+        data.user_edits = [...userEdits, {
+          field: 'outcome_type', oldValue: label(synthesizer.customisation?.outcome_type), newValue: label(outcomeType),
+          timestamp: new Date().toISOString(),
+        }]
+        data.checks = Object.fromEntries(Object.keys(checks).map(k => [k, false]))
+        setReviewResult(null)
+      }
       loadData(data)
-      const id = sessionStorage.getItem('active_research_id')
       if (id) saveStepData(id, 'synthesizer', data)
     } catch {
+      setPlanError('The analysis plan could not be made. Make sure the API is running and choose the outcome type again, or write the plan yourself.')
       // If the backend route is unavailable, allow manual entry rather than blocking.
-      setSynthesizer({})
+      if (!synthesizer && !needsOutcomeType(typeKey)) setSynthesizer({})
     }
     setLoading(false)
+  }
+
+  const chosenOutcome = OUTCOME_TYPES.some(t => t.key === synthesizer?.customisation?.outcome_type)
+    ? synthesizer.customisation.outcome_type : ''
+  const pickOutcomeType = (key) => {
+    if (key === chosenOutcome) return
+    if (synthesizer && !window.confirm('This makes a new analysis plan for this outcome type. Your own changes to the method, the tests and the R code are replaced, and you confirm the checklist again. Continue?')) return
+    runSynthesizer(key)
   }
 
   const recordEdit = (field, oldVal, newVal) => setUserEdits(prev => [...prev, {
@@ -307,6 +375,8 @@ Do NOT ask for meta-analysis, pooling, heterogeneity (I²), funnel plots or publ
 Reviewing ${synthStepsLabel} (${isCohortS ? 'Statistical analysis plan' : 'Synthesise Results / Statistical Synthesizer'}).
 
 Research Title: ${r?.title || 'Unknown'}
+Primary outcome: ${outcomeText || 'not recorded'}
+Type of the primary outcome: ${needsOutcomeType(typeKey) ? (OUTCOME_TYPES.find(t => t.key === chosenOutcome)?.label || 'not chosen') : 'not applicable to this review type'}
 Primary Analysis Method: ${primaryMethod}
 Rationale: ${rationale}
 Key Tests (${keyTests.length}): ${keyTests.join(', ')}
@@ -381,6 +451,23 @@ VERDICT: NEEDS WORK`
           <p className="text-gray-400 text-xs leading-relaxed">Your analysis plan must be decided <span className="text-white font-medium">before</span> {(isCohortView || isRctCompletedView) ? 'any results are seen' : 'screening results are seen'}. Changing the primary method after seeing results is outcome switching and must be disclosed.</p>
         </div>
 
+        {planError && (
+          <div className="bg-red-950 border border-red-800 rounded-xl px-4 py-3 flex items-center justify-between gap-4">
+            <p className="text-red-300 text-xs leading-relaxed">{planError}</p>
+            {!synthesizer && (
+              <button onClick={() => { setSynthesizer({}); setPlanError('') }} className="text-red-300 hover:text-white text-xs underline shrink-0 transition">Write it myself</button>
+            )}
+          </div>
+        )}
+
+        {needsOutcomeType(typeKey) && (
+          <OutcomeTypePicker value={chosenOutcome} outcome={outcomeText} onPick={pickOutcomeType} busy={loading} />
+        )}
+        {needsOutcomeType(typeKey) && synthesizer && !chosenOutcome && (
+          <p className="text-yellow-400 text-xs">⚠ No outcome type is chosen yet, so the plan below is general. Choose one to get the matching method and R code.</p>
+        )}
+
+        {synthesizer && <>
         {userEdits.length > 0 && (
           <div className="bg-blue-950 border border-blue-800 rounded-xl px-4 py-3 flex items-center justify-between">
             <p className="text-blue-300 text-xs">✎ {userEdits.length} edit{userEdits.length > 1 ? 's' : ''} recorded</p>
@@ -408,7 +495,7 @@ VERDICT: NEEDS WORK`
         {activeTab === 'r code' && (
           <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-3">
             <div className="bg-gray-800 border border-gray-700 rounded-xl px-4 py-3">
-              <p className="text-gray-400 text-xs">Edit the R code template to match your data structure. All changes are recorded.</p>
+              <p className="text-gray-400 text-xs leading-relaxed">A starting point for your own analysis: Astra-Pub does not run R. The comments say which file and which columns the code needs. Your changes are recorded.</p>
             </div>
             <EditableField label="R Code Template" value={rCode} onSave={updateRCode} hint="Edit to match your data structure." mono={true} />
           </div>
@@ -492,6 +579,7 @@ VERDICT: NEEDS WORK`
             ⚠ Confirm a primary analysis method and complete the checklist to continue.
           </p>
         )}
+        </>}
 
         <button onClick={() => router.push('/playbook')}
           className="w-full bg-gray-900 border border-gray-800 hover:border-gray-600 text-gray-400 hover:text-white text-sm font-medium py-3 rounded-2xl transition">
