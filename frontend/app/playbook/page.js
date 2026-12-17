@@ -58,9 +58,17 @@ export default function Playbook() {
       setPlaybook(r.data.playbook)
     }
 
-    const dbs = sessionStorage.getItem('selected_databases')
-    if (dbs) {
-      try { setSelectedDatabases(JSON.parse(dbs)) } catch { /* ignore */ }
+    // The project's own saved choice comes first: sessionStorage is not
+    // restored by Continue Research and can still hold another project's
+    // choice from earlier in the same tab.
+    const savedDbs = r.data?.databases?.selectedDatabases
+    if (Array.isArray(savedDbs) && savedDbs.length > 0) {
+      setSelectedDatabases(savedDbs)
+    } else {
+      const dbs = sessionStorage.getItem('selected_databases')
+      if (dbs) {
+        try { setSelectedDatabases(JSON.parse(dbs)) } catch { /* ignore */ }
+      }
     }
 
     setLoading(false)
