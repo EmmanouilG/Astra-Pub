@@ -530,7 +530,7 @@ export const RCT_STEPS = [
   {
     number: 2,
     key: 'registration',
-    label: 'Trial registration (ClinicalTrials.gov / WHO ICTRP)',
+    label: 'Trial registration (ClinicalTrials.gov or a WHO primary registry)',
     page: '/registration',
     pageStatus: 'exists',
     reviewFocus:
@@ -774,7 +774,7 @@ export const RCT_COMPLETED_STEPS = [
   {
     number: 2,
     key: 'registration',
-    label: 'Trial registration (ClinicalTrials.gov / WHO ICTRP)',
+    label: 'Trial registration (ClinicalTrials.gov or a WHO primary registry)',
     page: '/registration',
     pageStatus: 'exists',
     reviewFocus:
