@@ -19,8 +19,9 @@ PROGRESS_NOTES.md
 qa_local_changes.diff
 crossref_cache.json
 
-# Claude Code session/harness dir (local config + auto-memory)
+# Local development-assistant settings (not part of the application)
 .claude/
+CLAUDE.md
 
 # Editor
 .vscode/

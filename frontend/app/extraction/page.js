@@ -223,7 +223,7 @@ const [totalSteps, setTotalSteps]     = useState(13)
     }
 
     setFields(defaultFields)
-    // Default limitation (thesis context). Review types (SR/meta/scoping/
+    // Default limitation (editable by the researcher). Review types (SR/meta/scoping/
     // umbrella) screen and extract from included studies, so the single-
     // reviewer caveat concerns screening/extraction. Primary-study types
     // (cohort, RCT) have no literature screening, so use a study-conduct
@@ -231,8 +231,8 @@ const [totalSteps, setTotalSteps]     = useState(13)
     const isPrimaryStudy = r.researchTypeKey === 'COHORT_STUDY' || r.researchTypeKey === 'RCT'
     setLimitations([
       isPrimaryStudy
-        ? 'Single-investigator study conducted as an MSc thesis (protocol design and analysis by one researcher); no external data-monitoring committee'
-        : 'Single-reviewer screening and data extraction (thesis context)'
+        ? 'Single-investigator study (protocol design and analysis by one researcher); no external data-monitoring committee'
+        : 'Single-reviewer screening and data extraction'
     ])
   }, [])
 
