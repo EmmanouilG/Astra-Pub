@@ -1,7 +1,4 @@
-import json
-import re
 from typing import Dict
-from llm_client import call_llm
 
 # ============================================================
 # ASTRA-PUB: ROUTER — Phase 4
@@ -368,53 +365,6 @@ FRAMEWORK_REQUIREMENTS = {
 
 
 # ============================================================
-# DISPLAY FUNCTIONS
-# ============================================================
-
-def display_frameworks():
-    """Displays Level 1 framework options."""
-    print(f"\n{'='*60}")
-    print(f"SELECT YOUR RESEARCH FRAMEWORK")
-    print(f"{'='*60}")
-    for key, fw in FRAMEWORKS.items():
-        print(f"  {key}. {fw['label']}")
-        print(f"     {fw['description']}")
-    print(f"{'='*60}")
-
-
-def display_research_types():
-    """Displays Level 2 research type options."""
-    print(f"\n{'='*60}")
-    print(f"SELECT YOUR RESEARCH TYPE")
-    print(f"{'='*60}")
-    for key, rt in RESEARCH_TYPES.items():
-        print(f"  {key}. {rt['label']}")
-        print(f"     Checklist: {rt['checklist']}")
-    print(f"{'='*60}")
-
-
-def display_playbook(combined: Dict):
-    """Displays the loaded combined playbook."""
-    print(f"\n{'='*60}")
-    print(f"PLAYBOOK LOADED")
-    print(f"{'='*60}")
-    print(f"  Framework  : {combined['framework_label']}")
-    print(f"  Research   : {combined['research_label']}")
-    print(f"  Checklist  : {combined['checklist']}")
-    print(f"\n📋 REQUIRED SECTIONS ({len(combined['sections'])}):")
-    for i, section in enumerate(combined['sections'], 1):
-        print(f"  {i:2}. {section}")
-    print(f"\n📌 STEPS TO FOLLOW ({len(combined['steps'])}):")
-    for i, step in enumerate(combined['steps'], 1):
-        print(f"  {i:2}. {step}")
-    if combined.get("framework_steps"):
-        print(f"\n🏛️  FRAMEWORK-SPECIFIC REQUIREMENTS:")
-        for step in combined["framework_steps"]:
-            print(f"    → {step}")
-    print(f"{'='*60}\n")
-
-
-# ============================================================
 # CORE ROUTER FUNCTION
 # ============================================================
 
@@ -424,7 +374,7 @@ def load_playbook(framework_key: str, research_type_key: str) -> Dict:
 
     Args:
         framework_key    : "1"-"5" (from FRAMEWORKS)
-        research_type_key: "1"-"6" (from RESEARCH_TYPES)
+        research_type_key: "1"-"7" (from RESEARCH_TYPES)
 
     Returns:
         Combined playbook dict with all sections and steps
@@ -453,83 +403,3 @@ def load_playbook(framework_key: str, research_type_key: str) -> Dict:
     }
 
     return combined
-
-
-def run_router(summary: Dict = None) -> Dict:
-    """
-    Interactive router — guides user through Level 1 + Level 2 selection.
-
-    Args:
-        summary: research summary from dialogue.py (optional)
-                 Used to pre-fill framework if already known.
-
-    Returns:
-        Combined playbook dict
-    """
-    print(f"\n{'='*60}")
-    print(f"ASTRA-PUB: RESEARCH TYPE ROUTER — Phase 4")
-    print(f"{'='*60}")
-
-    # Check if framework already known from dialogue
-    framework_key = None
-    if summary and summary.get("framework"):
-        fw_map = {
-            "publication": "1",
-            "bsc":         "2",
-            "msc":         "3",
-            "phd":         "4",
-            "grant":       "5"
-        }
-        detected = summary["framework"].lower()
-        for keyword, key in fw_map.items():
-            if keyword in detected:
-                framework_key = key
-                print(f"\n  ✅ Framework detected from input: {FRAMEWORKS[key]['label']}")
-                break
-
-    # Level 1 — Framework selection
-    if not framework_key:
-        display_frameworks()
-        while True:
-            framework_key = input("\nYour choice (1-5): ").strip()
-            if framework_key in FRAMEWORKS:
-                break
-            print("  ⚠️  Please enter a number between 1 and 5.")
-
-    # Level 2 — Research type selection
-    display_research_types()
-    while True:
-        research_type_key = input("\nYour choice (1-6): ").strip()
-        if research_type_key in RESEARCH_TYPES:
-            break
-        print("  ⚠️  Please enter a number between 1 and 6.")
-
-    # Load combined playbook
-    combined = load_playbook(framework_key, research_type_key)
-
-    if "error" in combined:
-        print(f"  ❌ {combined['error']}")
-        return combined
-
-    display_playbook(combined)
-    return combined
-
-
-# ============================================================
-# STANDALONE TEST
-# ============================================================
-
-if __name__ == "__main__":
-    print("=" * 60)
-    print("ROUTER TEST — Phase 4")
-    print("=" * 60)
-
-    test_summary = {
-        "framework": "Publication"
-    }
-
-    result = run_router(test_summary)
-    print(f"\nPlaybook loaded for: {result.get('framework_label')} + {result.get('research_label')}")
-    print(f"Checklist: {result.get('checklist')}")
-    print(f"Sections : {len(result.get('sections', []))}")
-    print(f"Steps    : {len(result.get('steps', []))}")

@@ -41,7 +41,6 @@ export default function RctResultsPage() {
     baseline: '', harms: '', ancillary: '',
     outcomes: [emptyOutcome()],
   })
-  const [loading, setLoading]     = useState(false)
   const [review, setReview]       = useState(null)
   const [verifying, setVerifying] = useState(false)
   const [complete, setComplete]   = useState(false)

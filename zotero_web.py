@@ -269,7 +269,7 @@ def read_collection(
 
 
 if __name__ == "__main__":
-    import sys, json
+    import sys
     if len(sys.argv) < 2:
         print("usage: python zotero_web.py <API_KEY> [collection_key]")
         sys.exit(1)

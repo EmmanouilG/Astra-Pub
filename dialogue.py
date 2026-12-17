@@ -1,6 +1,6 @@
 import json
 import re
-from typing import Dict, List
+from typing import Dict
 from llm_client import call_llm_conversation, call_llm
 
 VALID_DATABASE_IDS = {
@@ -229,30 +229,3 @@ def get_last_message(state: Dict) -> str:
                 clean = clean[:json_match.start()].strip()
             return clean
     return ""
-
-
-# ============================================================
-# STANDALONE TEST
-# ============================================================
-
-if __name__ == "__main__":
-    print("=" * 60)
-    print("ASTRA-PUB: DIALOGUE TEST — Phase 1")
-    print("=" * 60)
-
-    print("\nResearcher: ", end="")
-    user_input = input()
-
-    state = start_dialogue(user_input)
-
-    while not state["ready"]:
-        print(f"\nAstra-Pub: {get_last_message(state)}")
-        print("\nResearcher: ", end="")
-        user_reply = input()
-        state = continue_dialogue(state, user_reply)
-
-    print(f"\nAstra-Pub: {get_last_message(state)}")
-    print("\n" + "=" * 60)
-    print("RESEARCH SUMMARY EXTRACTED:")
-    print("=" * 60)
-    print(json.dumps(state["summary"], indent=2, ensure_ascii=False))

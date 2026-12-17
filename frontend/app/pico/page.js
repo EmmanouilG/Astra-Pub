@@ -148,7 +148,6 @@ export default function PicoPage() {
   const [zKey, setZKey]               = useState('')
   const [zUser, setZUser]             = useState('')
   const [zConnected, setZConnected]   = useState(false)
-  const [zLibCount, setZLibCount]     = useState(0)
   const [zDir, setZDir]               = useState('')
   const [zColls, setZColls]           = useState([])
   const [zSel, setZSel]               = useState(null)
@@ -620,7 +619,7 @@ VERDICT: NEEDS WORK`
         setZBusy(false); return
       }
       const data = await res.json()
-      setZDir(data.dir || ''); setZUser(data.user || ''); setZLibCount(data.library_count || 0)
+      setZDir(data.dir || ''); setZUser(data.user || '')
       const cols = (data.collections || []).filter(c => c.item_count > 0)
       // Web: papers often sit in "My Library" with no collection — offer the whole library.
       if (mode === 'web' && data.library_count > 0)

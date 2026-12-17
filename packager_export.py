@@ -25,11 +25,9 @@ import io
 import re
 import textwrap
 from typing import List
-from datetime import datetime
 
 from docx import Document
-from docx.shared import Pt, RGBColor
-from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.shared import Pt
 
 
 # Resolution of the exported figures. Journals commonly ask for at least 300 dpi

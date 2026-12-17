@@ -11,7 +11,6 @@ import html
 import requests
 import xml.etree.ElementTree as ET
 import feedparser
-from urllib.parse import quote_plus
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -935,12 +934,6 @@ def accessible_databases(suggested=None):
     return out
 
 
-def inaccessible_databases():
-    """Key-gated databases whose key is NOT set — i.e. the ones that need a key
-    before they can be searched (so the UI/logs can say which, and why)."""
-    return [db for db in _KEY_GATED if not _KEY_GATED[db]()]
-
-
 def fetch_abstract_by_doi(doi: str, timeout: int = 15) -> str:
     """Fetch a paper's abstract from Europe PMC by DOI (free, no key — the same
     REST service used for the Cochrane / Europe PMC searches). Returns plain
@@ -1191,9 +1184,6 @@ def fetch_citation_meta_by_doi(doi: str, timeout: int = 15) -> dict:
     except Exception:
         pass
     return out
-
-
-enrich_missing_abstracts = enrich_abstracts
 
 
 def search_databases(keywords, selected_databases, max_results_per_db=10):

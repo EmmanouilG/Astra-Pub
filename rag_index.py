@@ -8,7 +8,7 @@ the model whole. Collections that fit are sent whole, without this index (see
 paper_reading.py); the index is for the ones that do not.
 
 RAG is the fix: ingest EVERY paper's full text (nothing skipped, nothing
-truncated at ingestion) into a per-project vector index at Zotero-connect, then
+truncated at ingestion) into a per-project vector index, then
 for each step retrieve ONLY the passages relevant to that step's query and feed
 those. The model effectively reads the whole library, but any one call stays
 small. Every retrieved passage keeps its paper citation, so drafts stay
@@ -16,10 +16,10 @@ auditable (Objective 2 / Evidence Gatekeeper).
 
 DESIGN
 ------
-- Local-first embeddings: sentence-transformers runs on-device. No API key, no
-  per-use cost, the researcher's papers never leave the machine. The embedder
-  is behind a single function (`embed_texts`) so a hosted embedder (Voyage /
-  OpenAI) can replace it later WITHOUT touching the chunker, store, or retriever.
+- Embeddings: a hosted embedder (Voyage or OpenAI) when its key is set, as in
+  the deployment; otherwise sentence-transformers runs on-device, with no key,
+  no per-use cost and no text leaving the machine. All of them sit behind one
+  function (`embed_texts`), so the chunker, store and retriever do not change.
 - Store: a per-project numpy index on disk (embeddings.npy + chunks.json +
   manifest.json). No external vector DB. Normalised vectors mean cosine = dot
   product; brute-force over a few thousand chunks is milliseconds. Swap for
@@ -394,23 +394,6 @@ def passages_per_paper(query: str, project_id: str, paper_ids: List[str], max_ch
             used += size
         out[pid] = "\n[...]\n".join(records[i]["text"] for i in sorted(chosen))
     return out
-
-
-def grounding_block(hits: List[Dict]) -> str:
-    """Render retrieved passages as a citable grounding block for a prompt. Each
-    passage is tagged [#n Author Year] so the model cites its source and a
-    reviewer can trace every claim back to a real passage."""
-    out = []
-    for h in hits:
-        m = h["meta"]
-        cite = f"[#{m.get('paper_n')} {m.get('author_year', '')}".strip() + "]"
-        out.append(f"{cite} {h['text']}")
-    return "\n\n".join(out)
-
-
-def retrieve_grounding(query: str, project_id: str, top_k: int = 8) -> str:
-    """Convenience: retrieve + render in one call for a generator step."""
-    return grounding_block(retrieve(query, project_id, top_k=top_k))
 
 
 # ----------------------------------------------------------- web orchestration --

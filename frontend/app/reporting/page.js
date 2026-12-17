@@ -807,7 +807,6 @@ export default function ReportingPage() {
   // ── Flow consistency (RCT — planned/target numbers) ───
   const afterExclusion   = rctFlow.assessedEligibility - rctFlow.excludedPreRandomisation
   const allocatedTotal   = rctFlow.allocatedIntervention + rctFlow.allocatedComparator
-  const analysedTotal    = rctFlow.analysedIntervention + rctFlow.analysedComparator
   const rctFlowConsistent =
     afterExclusion >= 0 &&
     // CONSORT flow: randomised = assessed − excluded. Enforced for a completed

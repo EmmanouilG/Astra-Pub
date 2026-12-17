@@ -3,9 +3,7 @@ import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import {
   saveStepData,
-  markStepComplete,
   getResearch,
-  requiresProspero,
   updateResearch,
 } from '../lib/researchStore'
 import { API_BASE } from '../lib/apiBase'
@@ -43,7 +41,6 @@ export default function RouterPage() {
   const [researchType, setResearchType] = useState(null)
   const [confirmed, setConfirmed]       = useState(false)
   const [loading, setLoading]           = useState(false)
-  const [prosperoWarning, setProsperoWarning] = useState(false)
   // Locked once methodology work has actually started — the framework/type
   // choice becomes a record to review, not a form to resubmit (resubmitting
   // re-fetches /playbook/load and silently overwrites the active playbook).
@@ -64,17 +61,6 @@ export default function RouterPage() {
     // was confirmed when saved.
     setConfirmed(true)
   }, [])
-
-  useEffect(() => {
-    if (!researchType) { setProsperoWarning(false); return }
-    const rt = RESEARCH_TYPES.find(r => r.key === researchType)
-    if (!rt?.prospero) { setProsperoWarning(false); return }
-    const id = sessionStorage.getItem('active_research_id')
-    if (!id) { setProsperoWarning(true); return }
-    const r = getResearch(id)
-    const prosperoComplete = r?.completedSteps?.includes(2)
-    setProsperoWarning(!prosperoComplete)
-  }, [researchType])
 
   // Reset confirmation only on an actual user click (see onClick handlers
   // below), not via a blanket effect — a reactive effect watching

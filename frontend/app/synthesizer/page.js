@@ -138,7 +138,6 @@ function EditableList({ label, items, onSave, addLabel }) {
 export default function Synthesizer() {
   const [synthesizer, setSynthesizer] = useState(null)
   const [loading, setLoading]         = useState(true)
-  const [error, setError]             = useState('')
   const [activeTab, setActiveTab]     = useState('plan')
   const [primaryMethod, setPrimaryMethod]         = useState('')
   const [rationale, setRationale]                 = useState('')
@@ -425,12 +424,6 @@ VERDICT: NEEDS WORK`
       <div className="w-8 h-8 border-2 border-blue-400 border-t-transparent rounded-full animate-spin" />
       <p className="text-blue-400 text-sm">Building analysis plan...</p>
       <p className="text-gray-500 text-xs">Selecting statistical method and generating R code</p>
-    </main>
-  )
-
-  if (error) return (
-    <main className="min-h-screen bg-gray-950 text-white flex items-center justify-center">
-      <p className="text-red-400">{error}</p>
     </main>
   )
 

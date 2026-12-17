@@ -1,7 +1,7 @@
 'use client'
 import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
-import { saveStepData, markStepComplete, getResearch } from '../lib/researchStore'
+import { saveStepData, getResearch } from '../lib/researchStore'
 import { API_BASE } from '../lib/apiBase'
 
 // ── Read-only view — shown once methodology work has started ──

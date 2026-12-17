@@ -179,7 +179,7 @@ def verify_paper_crossref(paper: Dict) -> Dict:
                         "year":          str(work.get("published", {}).get("date-parts", [[None]])[0][0]),
                         "reason":        "Verified via CrossRef DOI lookup"
                     }
-        except Exception as e:
+        except Exception:
             pass
 
     # Try title search. CrossRef's own relevance ranking doesn't always put
@@ -237,7 +237,7 @@ def verify_paper_crossref(paper: Dict) -> Dict:
                         "year":       str(work.get("published", {}).get("date-parts", [[None]])[0][0]),
                         "reason":     f"Verified via title search (similarity: {similarity:.0%})"
                     }
-        except Exception as e:
+        except Exception:
             pass
 
     # CrossRef couldn't confirm it — consult Europe PMC (PubMed/MEDLINE and
@@ -581,7 +581,7 @@ Return ONLY valid JSON:
                     "reason":            result.get("reason", "N/A")
                 })
                 continue
-        except Exception as e:
+        except Exception:
             pass
 
         verified_fields.append({
@@ -1126,30 +1126,3 @@ def run_evidence_gatekeeper(summary: Dict, audit: Dict) -> Dict:
     print(f"{'='*60}\n")
 
     return audit_trail
-
-
-# ============================================================
-# STANDALONE VIEW — For Tools Menu
-# ============================================================
-
-def view_latest_report() -> None:
-    """
-    Finds and displays the latest Evidence Gatekeeper report.
-    Used when user accesses from Tools Menu.
-    """
-    import glob
-    import os
-
-    files = sorted(glob.glob("AstraPub_Evidence_*.md"), reverse=True)
-
-    if not files:
-        print("\n  ⚠️  No Evidence Gatekeeper report found.")
-        print("  Run the full pipeline first to generate a report.")
-        return
-
-    latest = files[0]
-    print(f"\n  📄 Latest report: {latest}")
-    print(f"{'='*60}\n")
-
-    with open(latest, "r", encoding="utf-8") as f:
-        print(f.read())

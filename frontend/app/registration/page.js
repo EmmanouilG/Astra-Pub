@@ -179,7 +179,7 @@ export default function RegistrationPage() {
   const requestReview = async () => {
     setError('')
     setReviewing(true)
-    const data = saveData()
+    saveData()
     const id   = sessionStorage.getItem('active_research_id')
     const r    = id ? getResearch(id) : null
 

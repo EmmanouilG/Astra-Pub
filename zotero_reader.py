@@ -170,7 +170,7 @@ def read_collection(zdir: str, collection_id: int, include_subcollections: bool 
 
 
 if __name__ == "__main__":
-    import sys, json
+    import sys
     zdir = find_zotero_dir(sys.argv[2] if len(sys.argv) > 2 and sys.argv[1] == "--dir" else None)
     if not zdir:
         print("No Zotero library found (looked for ~/Zotero/zotero.sqlite).")

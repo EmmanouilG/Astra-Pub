@@ -1,5 +1,3 @@
-import json
-import re
 from typing import Dict, List
 from datetime import datetime
 from llm_client import call_llm
@@ -130,7 +128,7 @@ Return the abstract as plain text (no JSON), using **Section:** format.
     try:
         raw = call_llm(prompt, max_tokens=600)
         return f"## Abstract\n\n{raw}\n\n**Keywords:** {', '.join(summary.get('keywords', [])[:6])}\n\n---\n"
-    except Exception as e:
+    except Exception:
         return f"## Abstract\n\n*[Abstract to be written following {checklist} structured format: {abstract_format}]*\n\n**Keywords:** {', '.join(summary.get('keywords', [])[:6])}\n\n---\n"
 
 
@@ -169,7 +167,7 @@ Return as plain text with ## subsection headers.
     try:
         raw = call_llm(prompt, max_tokens=800)
         return f"## Introduction\n\n{raw}\n\n---\n"
-    except Exception as e:
+    except Exception:
         return f"## Introduction\n\n### Background\n\n*[To be written]*\n\n### Rationale\n\n*[To be written]*\n\n### Objectives\n\n*[To be written]*\n\n---\n"
 
 
@@ -490,7 +488,7 @@ Return as plain text with ### subsection headers.
     try:
         raw = call_llm(prompt, max_tokens=700)
         return f"## Discussion\n\n{raw}\n\n---\n"
-    except Exception as e:
+    except Exception:
         return f"""## Discussion
 
 ### Summary of Findings

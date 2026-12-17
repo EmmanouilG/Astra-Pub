@@ -93,7 +93,6 @@ function FlowNumber({ label, value, onChange, hint }) {
 export default function Packager() {
   const [packager, setPackager]   = useState(null)
   const [loading, setLoading]     = useState(true)
-  const [error, setError]         = useState('')
   const [activeTab, setActiveTab] = useState('manuscript')
   const [sections, setSections]   = useState({})
   const [isRCT, setIsRCT] = useState(false)
@@ -389,7 +388,7 @@ export default function Packager() {
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const blob = await res.blob(); const url = URL.createObjectURL(blob)
       const a = document.createElement('a'); a.href = url; a.download = filename; a.click(); URL.revokeObjectURL(url)
-    } catch { alert(`Could not download ${filename}. The packager download routes may not be available yet on the backend.`) }
+    } catch { alert(`Could not download ${filename}. Check that the API is reachable and try again.`) }
   }
 
   const requestReview = async () => {
@@ -544,7 +543,6 @@ VERDICT: NEEDS WORK`
   const sectionKeys = Object.keys(sections)
 
   if (loading) return <main className="min-h-screen bg-gray-950 text-white flex flex-col items-center justify-center gap-4"><div className="w-8 h-8 border-2 border-blue-400 border-t-transparent rounded-full animate-spin" /><p className="text-blue-400 text-sm">Generating publication package...</p></main>
-  if (error)   return <main className="min-h-screen bg-gray-950 text-white flex items-center justify-center"><p className="text-red-400">{error}</p></main>
 
   return (
     <main className="min-h-screen bg-gray-950 text-white px-4 py-10">

@@ -107,7 +107,7 @@ export default function Playbook() {
           <p className="text-blue-400 text-xs font-medium uppercase tracking-widest mb-1">Methodology Protocol</p>
           <h1 className="text-2xl font-bold mb-1">{typeMeta?.label || 'Research'} — Steps</h1>
           <p className="text-gray-400 text-sm">
-            Complete each step in order. Each step is verified by Claude (review) before the next unlocks.
+            Complete each step in order. At each step Claude can review your work against the reporting standard and give honest feedback. You decide whether to continue, or to revise and review again.
           </p>
         </div>
 

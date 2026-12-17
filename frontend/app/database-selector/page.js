@@ -401,7 +401,6 @@ export default function DatabaseSelector() {
   // true / undefined           -> approved / not-yet-classified (shown)
   const approvedPapers = (list) => Array.isArray(list) ? list.filter(p => p.domain_relevant !== false) : []
   const offTopicPapers = (list) => Array.isArray(list) ? list.filter(p => p.domain_relevant === false) : []
-  const hasAnyPapers   = (dbId) => Array.isArray(papersByDb[dbId]) && papersByDb[dbId].length > 0
 
   // Paper-type filter: what is displayed, not what is kept.
   const matchesType  = (p) => typeFilter === 'all' || getPaperTypes(p).includes(typeFilter)

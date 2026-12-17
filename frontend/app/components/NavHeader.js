@@ -155,7 +155,6 @@ export default function NavHeader() {
             const isCurrent   = pathname === phase.path
             const isCompleted = stepIsCompleted(phase)
             const isPast      = i < currentIndex
-            const isClickable = isCurrent || isCompleted || isPast
             const isFuture    = !isCurrent && !isCompleted && !isPast
             const viewOnly    = isViewOnly(phase)
 

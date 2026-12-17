@@ -527,9 +527,9 @@ def _classify_and_annotate(papers: List[Dict], summary: Dict) -> None:
     chunks = [papers[i:i + CHUNK_SIZE] for i in range(0, len(papers), CHUNK_SIZE)]
     # 4 -> 6 concurrent Claude calls. Measured in QA (2026-10-15): this step
     # was 127.8 s of a 163.3 s audit (895 papers, 23 calls, 4 at a time),
-    # pushing the run close to the /audit/run limit. 6 is well inside
-    # Anthropic's published Sonnet 4.x limits even at the lowest tier
-    # (1,000 RPM / 400k OTPM). Not 8: evidence_gatekeeper.py records that 8
+    # pushing the run close to the /audit/run limit. 6 was well inside
+    # Anthropic's published rate limits at the time (Sonnet 4.x, lowest tier:
+    # 1,000 RPM / 400k OTPM). Not 8: evidence_gatekeeper.py records that 8
     # concurrent classification calls crashed the smaller production
     # container on Railway ("upstream error") while working locally, so 6 is
     # a deliberate compromise between speed and that memory ceiling. This
@@ -726,8 +726,6 @@ def run_innovation_audit(summary: Dict, selected_databases: List[str] = None) ->
     print(f"  Searching for: {summary.get('title', 'N/A')}")
     print(f"  Keywords: {', '.join(summary.get('keywords', []))}")
     print(f"{'='*60}\n")
-
-    keywords = summary.get("keywords", [])
 
     # Stage timings (logging only — no behaviour change). Printed at the end
     # so the slowest stage of a run can be identified from the backend log.

@@ -37,7 +37,7 @@ from packager_export import (
 from database_search import search_databases, enrich_abstracts
 from paper_export import papers_excel_bytes, ris_bytes
 
-# RESEARCH_TYPES (router.py) is keyed by numeric selector "1"-"6", not by the
+# RESEARCH_TYPES (router.py) is keyed by numeric selector "1"-"7", not by the
 # type id string ("META_ANALYSIS" etc.) that PackagerRequest.research_type
 # actually carries — re-index by id for lookups like "what's this type's
 # declared checklist standard".
