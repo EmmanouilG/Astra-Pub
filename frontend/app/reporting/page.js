@@ -321,7 +321,7 @@ const STROBE_CHECKLIST_ITEMS = [
 ]
 
 // MOOSE (Meta-analyses Of Observational Studies in Epidemiology) checklist —
-// 34 items across 6 reporting domains, transcribed verbatim from the official
+// 35 items across 6 reporting domains, transcribed verbatim from the official
 // Elsevier fillable MOOSE checklist (the publisher version editors/reviewers
 // use). Original standard: Stroup DF, Berlin JA, Morton SC, et al. Meta-analysis
 // of Observational Studies in Epidemiology (MOOSE): a proposal for reporting.
